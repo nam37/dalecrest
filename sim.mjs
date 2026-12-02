@@ -31,6 +31,7 @@ import { addStock, cottageBatches, foodMix, nextFreshExpiry, produceFoods, spoil
 import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute, mealRecord, relieveHunger } from './engine/nutrition.mjs';
 import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from './engine/smallholding.mjs';
 import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.mjs';
+import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
 import { walkingFatigue } from './engine/footwear.mjs';
 
 export const FOCUSES = ['work', 'social', 'rest', 'food'];
@@ -286,7 +287,8 @@ function choose(actor, state, menu, diagnostics) {
   if (!place(map, actor.home)) actor.home = 'hall';
   function offer(kind, label, target, duration, score, reason, extra = {}) {
     if (menu) {
-      const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') || (extra.company && 'company'), target].filter(Boolean).join(':');
+      const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') ||
+        (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target].filter(Boolean).join(':');
       menu.set(id, { kind, label, target, remaining: duration, ...extra });
       return;
     }
@@ -420,8 +422,11 @@ function choose(actor, state, menu, diagnostics) {
   }
   if (friend) offer('social', 'Visiting ' + friend.name.split(' ')[0], friend.action.target, 28, loneliness + (actor.traits.includes('gregarious') ? 13 : 0) - (night ? 28 : 0), 'I could use some company and know where to find ' + friend.name + '.', { friendId: friend.id });
   const alehouse = dayTime >= 960 && nearest(actor, map, 'alehouse');
+  const hosted = alehouse && hostedEveningFor(actor, state);
   if (alehouse) offer('leisure', 'Sitting in ' + alehouse.name, alehouse.id, 50, 26 + loneliness * 0.4 + (actor.traits.includes('gregarious') ? 8 : 0) - (night ? 12 : 0), 'The day’s work is done and there will be company at ' + alehouse.name + '.');
-  if (menu && alehouse) offer('leisure', 'Spending time with whoever is at the alehouse', alehouse.id, 50, 0, '', { company: true });
+  if (hosted) offer('leisure', 'Joining the hosted evening', hosted.site.id, hosted.duration, 44 + loneliness * 0.45 - weary,
+    'The keeper has opened the alehouse for the trial.', { company: true, alehouseEvening: hosted.openedAt });
+  else if (menu && alehouse) offer('leisure', 'Spending time with whoever is at the alehouse', alehouse.id, 50, 0, '', { company: true });
   const feast = feastOn(world.minute);
   if (feast) offer('leisure', 'Keeping ' + feast + ' at the feast on the green', 'green', Math.max(20, FEAST_HOURS[1] - dayTime), 64 + loneliness * 0.3 - weary * 0.5,
     'The village keeps ' + feast + ' with a feast on the green this afternoon.', { feast });
@@ -664,7 +669,7 @@ function finishShift(actor, state, emit, sky) {
   }
   if (worn) job = { ...job, makes: Object.fromEntries(Object.entries(job.makes).map(([k, v]) => [k, v - worn])),
     result: job.result.replace(/\b(five|four|three)\b(?= (loaves|of flour|buckets))/, w => ({ five: 'four', four: 'three', three: 'two' })[w]) + ', the ' + what + ' being in poor repair' };
-  const localObstacle = villageWorkObstacle(actor, world, sky);
+  const localObstacle = villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
   const obstacle = localObstacle || stockObstacle(world, job);
   if (obstacle) {
@@ -909,6 +914,15 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       action.remaining = teachMinute(actor, state) ? action.remaining - 1 : 0;
       continue;
     }
+    if (action.job === 'hostAlehouse' && (tooIll(actor) || !beginHostedEvening(actor, state, emit))) {
+      endShiftEarly(actor, state, emit, 'blocked', 'the trial evening could no longer open');
+      action.remaining = 0;
+      continue;
+    }
+    if (action.alehouseEvening && action.alehouseEvening !== world.alehouseTrial?.current?.openedAt) {
+      action.remaining = 0;
+      continue;
+    }
     advanceForageShift(actor);
     if (action.kind === 'compose') action.songStarted ??= minute;
     action.remaining--;
@@ -965,6 +979,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: mealRecord(actor.home, item, relief, amounts) });
     } else if (action.kind === 'leisure') {
       n.fatigue = clamp(n.fatigue - 7);
+      if (place(map, action.target)?.kind === 'alehouse') actor.lastAlehouseVisit = { minute, site: action.target };
       if (action.feast) {
         // Everyone at the feast eats from the common stores while there is bread or salt fish to share.
         const shared = world.supplies.bread > 0 ? 'bread' : world.supplies.preserved > 0 ? 'preserved' : null;
@@ -980,6 +995,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (action.target !== 'green') n.loneliness = clamp(n.loneliness - 8);
     }
   }
+  tickAlehouse(state, emit);
   // Conversations need physical proximity. Both parties remember the same encounter.
   for (const actor of actors) {
     if (actor.action.phase !== 'working' || actor.action.kind === 'rest' || minute - actor.lastChat < 135) continue;
@@ -1008,7 +1024,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     } else if (actor.action.kind === 'work' || other.action.kind === 'work') {
       const worker = actor.action.kind === 'work' ? actor : other;
       const helper = worker === actor ? other : actor;
-      if (jobs[worker.action.job] && !['hunt', 'fish'].includes(worker.action.job) && worker.action.remaining > 4) {
+      if (jobs[worker.action.job] && !['hunt', 'fish', 'hostAlehouse'].includes(worker.action.job) && worker.action.remaining > 4) {
         worker.action.remaining -= 4;
         helper.needs.fatigue = clamp(helper.needs.fatigue + 2);
         if (tracksShift(worker.action)) {

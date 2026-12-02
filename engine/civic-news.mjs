@@ -2,6 +2,8 @@ import { agendaTitle, BYLAWS, concerns, isLodger, WORKS } from './civic.mjs';
 import { remember } from './memory.mjs';
 import { placeAt } from './roads.mjs';
 import { isFamilyCottage } from './families.mjs';
+import { tooIll } from './lives.mjs';
+import { ALEHOUSE_EVENINGS, ALEHOUSE_MOTION, MIN_ALEHOUSE_FOOD_DAYS, alehouseJobs, alehouseProposal } from './alehouse.mjs';
 
 // An issue can return to the moot. A witness to last year's motion knows nothing of this one yet.
 const edition = p => p.since + ':' + p.key;
@@ -19,10 +21,13 @@ function motionsFor(actor, world) {
 
 function terms(p) {
   const work = WORKS[p.kind];
+  if (p.kind === ALEHOUSE_MOTION) return { evenings: ALEHOUSE_EVENINGS, weeklyOn: 'Saturday', suppliesPerEvening: alehouseJobs.brewAle.takes,
+    keeper: p.keeperName || p.by, minFoodDays: MIN_ALEHOUSE_FOOD_DAYS };
   return work ? { shifts: work.need, wood: work.wood } : { adultBread: BYLAWS[p.kind].adultBread };
 }
 
 function termsText(claim) {
+  if (claim.evenings) return 'one small batch each Saturday for three weeks, using a measure of barley, a bucket of water and a bundle of wood per batch while keeping two days of food in reserve';
   return claim.adultBread != null ? claim.adultBread + ' loaves a day per adult'
     : claim.shifts + ' shifts of work and ' + claim.wood + ' bundles of wood';
 }
@@ -122,10 +127,10 @@ export function civicObservationKeys(actor, world) {
 function possibleMotions(actor, state) {
   const { world, actors } = state;
   const motions = [];
-  const add = (kind, localScore, key = kind) => {
+  const add = (kind, localScore, key = kind, details = {}) => {
     if (world.cooldown?.[key] > world.minute || world.proposals.some(p => p.key === key) ||
         world.projects.some(p => p.key === key)) return;
-    motions.push({ key, kind, localScore });
+    motions.push({ key, kind, localScore, ...details });
   };
   const grain = actor.observations?.grain;
   const shortage = item => actor.memories.some(m => m.shortage === item && world.minute - m.minute <= 2880);
@@ -146,6 +151,8 @@ function possibleMotions(actor, state) {
     add(c.kind, c.weight, c.key);
   }
   if (world.bylaws?.allowance == null) add('allowance', actor.trade === 'keep' ? 50 : 20);
+  const site = !tooIll(actor) && alehouseProposal(actor, state);
+  if (site) add(ALEHOUSE_MOTION, 64, ALEHOUSE_MOTION, { site });
   return motions.sort((a, b) => b.localScore - a.localScore);
 }
 
@@ -164,7 +171,9 @@ export function civicChoices(actor, state, menu) {
     const title = agendaTitle(p, state);
     menu.set('civic:raise:' + p.key, { kind: 'civic', verb: 'raise', proposalKey: p.key, proposalKind: p.kind,
       label: 'Proposing ' + title + ' to the moot', onSpot: true, target, remaining: 1,
-      localScore: p.localScore, reason: 'I can bring this matter before the village.' });
+      localScore: p.localScore, reason: p.kind === ALEHOUSE_MOTION
+        ? 'I have spent time at the alehouse and can volunteer to host. ' + termsText(terms({ ...p, by: actor.id })) + '.'
+        : 'I can bring this matter before the village.' });
   }
   for (const p of state.world.proposals) {
     const news = accountOf(actor, p);
@@ -187,8 +196,10 @@ export function enactCivicChoice(actor, state, emit) {
   let p = world.proposals.find(p => p.key === action.proposalKey);
   const traceId = action.decisionTraceId ?? null;
   if (action.verb === 'raise') {
-    if (!possibleMotions(actor, state).some(m => m.key === action.proposalKey && m.kind === action.proposalKind)) return;
-    p = { key: action.proposalKey, kind: action.proposalKind, by: actor.id, since: world.minute, supporters: [], heard: [], positions: {} };
+    const motion = possibleMotions(actor, state).find(m => m.key === action.proposalKey && m.kind === action.proposalKind);
+    if (!motion) return;
+    p = { key: motion.key, kind: motion.kind, by: actor.id, since: world.minute, supporters: [], heard: [], positions: {},
+      ...(motion.site && { site: motion.site, keeperName: actor.name }) };
     if (['granary', 'field'].includes(p.kind) && actor.observations?.grain) p.grainCount = { ...actor.observations.grain };
     world.proposals.push(p);
   } else if (action.verb !== 'position' || !Object.hasOwn(positions, action.position) ||
@@ -204,7 +215,8 @@ export function enactCivicChoice(actor, state, emit) {
   const details = { civic: raised ? 'proposal' : 'position', proposalKey: p.key, title, position, traceId, observationKeys };
   const words = raised ? ' put forward ' : position === 'support' ? ' spoke for ' : position === 'oppose' ? ' spoke against ' : ' reserved judgment on ';
   const cited = raised && p.grainCount ? ', citing a count of ' + p.grainCount.grain + ' measures of barley' : '';
-  const text = actor.name + words + title + (raised ? ', calling for ' + termsText(terms(p)) : '') + cited + '.';
+  const text = actor.name + words + title + (raised ? ', calling for ' + termsText(terms(p)) : '') + cited + '.'
+    + (raised && p.kind === ALEHOUSE_MOTION ? ' ' + actor.name + ' volunteered to keep the alehouse for the trial.' : '');
   const witnesses = [actor];
   if (raised) witnessProposal(actor, p, state, { traceId, place: action.target, announcement: text });
   if (raised) for (const other of state.actors) {

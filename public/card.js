@@ -3,6 +3,8 @@
 import { dateOf, formatDate } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
 import { mootLink } from './record-links.js';
+import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
+import { adultAllowance } from '../engine/storehouse.mjs';
 
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -169,6 +171,79 @@ export function mootCard(moot) {
   const footer = el('p', 'map-card-part');
   footer.append(record);
   card.append(head, business, footer);
+  return card;
+}
+
+const buildingUses = {
+  alehouse: 'An evening meeting place, with a loft where an arriving family can lodge.',
+  hall: 'The village gathers here for moots, meals and lessons.',
+  oven: 'Bakers turn flour and firewood into bread for the village.',
+  mill: 'The watermill grinds barley into flour for the bakers.',
+  storehouse: 'Residents draw bread and other finished goods here for their households.',
+  barn: 'The village keeps barley here. An arriving family can lodge here while it waits for a cottage.',
+  granary: 'Adds space to the village’s common barley reserve.',
+  well: 'Water drawn here replenishes the common reserve.',
+};
+
+export const isCardBuilding = site => Boolean(site && Object.hasOwn(buildingUses, site.kind));
+
+function houseStats(site, world) {
+  const { supplies, capacity } = world;
+  const reserve = item => Math.floor(supplies[item]) + ' / ' + capacity[item];
+  if (site.kind === 'storehouse') return [['Bread on shelves', reserve('bread')], ['Adult bread allowance per day', adultAllowance(world) + ' loaves'],
+    ['Preserved portions', reserve('preserved')], ['Lengths of linen', reserve('cloth')], ['Pieces of leather', reserve('leather')]];
+  if (site.kind === 'oven') return [['Common flour reserve', reserve('flour')], ['Common firewood reserve', reserve('wood')], ['Bread on Storehouse shelves', reserve('bread')]];
+  if (site.kind === 'mill') return [['Common barley reserve', reserve('grain')], ['Common flour reserve', reserve('flour')]];
+  if (site.kind === 'barn' || site.kind === 'granary') return [['Common barley reserve', reserve('grain')]];
+  if (site.kind === 'well') return [['Common water reserve', reserve('water')]];
+  if (site.kind === 'hall') return [['Prepared portions', reserve('cooked')]];
+  return [];
+}
+
+export function buildingCard(site, { world, name, people }) {
+  const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
+  title.append(el('h3', '', name || site.name), el('p', 'role', buildingUses[site.kind]));
+  head.append(title);
+  card.append(head);
+  const works = world.projects?.find(project => project.id === site.id);
+  if (site.stage < 2) {
+    const progress = works ? `${Math.min(works.need, Math.floor(works.done))} of ${works.need} shifts finished` : 'Under construction';
+    card.append(el('p', 'map-card-part', progress));
+    return card;
+  }
+  const rows = houseStats(site, world);
+  const condition = world.condition?.[site.id];
+  if (Number.isFinite(condition)) rows.push(['Condition', Math.round(condition) + ' / 100']);
+  if (people.length) rows.push(['Here now', people.map(person => person.name).join(', ')]);
+  if (site.kind === 'hall') {
+    const moot = world.moot;
+    if (moot) rows.push(moot.agenda ? ['Moot in session', moot.attendees.length + ' present · ' + moot.quorum + ' needed']
+      : ['Next moot', when(moot.at, world.minute)]);
+  }
+  const trial = world.alehouseTrial;
+  if (site.kind === 'alehouse' && trial?.site === site.id) {
+    const current = trial.current, previous = trial.evenings.at(-1);
+    const guests = count => count + (count === 1 ? ' guest' : ' guests');
+    rows.push(['Trial keeper', trial.keeperName], ['Evenings held', trial.evenings.filter(item => item.status === 'held').length + ' of ' + ALEHOUSE_EVENINGS]);
+    if (current) rows.push(['Hosted evening', guests(current.attendees.length) + ' so far']);
+    else if (trial.nextAt != null) rows.push(['Next trial evening', when(trial.nextAt, world.minute)]);
+    else rows.push(['Trial', 'Complete']);
+    if (previous) rows.push(['Last trial evening', previous.status === 'held'
+      ? guests(previous.attendees.length) + ' · ' + previous.cups + (previous.cups === 1 ? ' cup served' : ' cups served')
+      : 'Missed · ' + previous.reason]);
+  }
+  if (rows.length) {
+    const stats = el('dl', 'map-card-part map-card-stats');
+    for (const [label, value] of rows) stats.append(el('dt', '', label), el('dd', '', value));
+    card.append(stats);
+  }
+  const mootId = site.kind === 'hall' && world.moot ? world.moot.id ?? 'moot-' + world.moot.at
+    : site.kind === 'alehouse' && trial?.site === site.id ? trial.mootId : null;
+  if (mootId) {
+    const record = el('p', 'map-card-part');
+    record.append(Object.assign(el('a', 'where', site.kind === 'hall' ? 'Moot record' : 'Trial’s moot record'), { href: mootLink(mootId) }));
+    card.append(record);
+  }
   return card;
 }
 

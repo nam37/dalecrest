@@ -3,7 +3,7 @@ import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate } from '/engine/calendar.mjs';
 import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
-import { residentCard, eventCard, mootCard, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
+import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
 import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
@@ -47,6 +47,8 @@ const map = createMap($('map'), choose, {
     pets: state.world.pets ?? [], recordHref: actor.child ? null : residentLink(actor) }),
   event: (events, spot) => eventCard(events, { names: state.locations, minute: state.world.minute, place: spot.id }),
   moot: mootCard,
+  canOpenBuilding: isCardBuilding,
+  building: (site, people) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name, people }),
   steered: () => watch(false),
 });
 const residentHeat = createResidentHeat($('detail'));

@@ -10,6 +10,7 @@ import { villageJobs } from './village-work.mjs';
 import { isOwnTrade } from './workday.mjs';
 import { knownShelfCount } from './storehouse.mjs';
 import { wornShoes } from './footwear.mjs';
+import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
 
 const TARGET_SIZE = 12;
 const VISIT_LIMIT = 4;
@@ -99,6 +100,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const protect = (id, reason) => { if (id && !protectedChoices.has(id)) protectedChoices.set(id, reason); };
   protect(rows.find(([, action]) => action.kind === 'civic' && action.verb === 'raise')?.[0], 'proposal');
   for (const [id, action] of rows) {
+    if (action.proposalKind === ALEHOUSE_MOTION || Object.hasOwn(alehouseJobs, action.job) || action.alehouseEvening) protect(id, 'alehouse_trial');
     if (action.kind === 'civic' && action.verb === 'position') protect(id, 'position');
     if (action.kind === 'ballot') protect(id, 'ballot');
     if (action.kind === 'review' || action.requestId || action.commitmentId || action.verb === 'ask' ||

@@ -330,6 +330,8 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 .map-card-part .eyebrow { font-size: .75rem; line-height: 1.25; }
 .map-card-part .activity { font-size: 1.22rem; margin: 2px 0 0; }
 .map-card-part .reason { margin-top: 2px; font-size: .94rem; line-height: 1.38; }
+.map-card-stats { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; margin-bottom: 0; font-size: .92rem; line-height: 1.28; }
+.map-card-stats dd { max-width: 155px; margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .map-card-context { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
 .map-card-context .basis { margin: 0; padding: 1px 6px; border: 0; border-radius: 2px; font-size: .76rem; line-height: 1.2; letter-spacing: .045em; }
 .map-card-others { margin-top: 7px; font-size: .86rem; font-style: italic; color: var(--muted); }

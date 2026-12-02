@@ -8,6 +8,7 @@ import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './store
 import { witnessProposal } from './civic-news.mjs';
 import { weatherAt } from './seasons.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
+import { ALEHOUSE_MOTION, enactAlehouseTrial, viableAlehouseMotion } from './alehouse.mjs';
 
 // Shifts of labour and bundles of wood each kind of work needs.
 export const WORKS = {
@@ -150,6 +151,10 @@ function describe(project, state) {
 const ownerWords = (owner, world) => lodgingFamilyOf(world, owner.id) ? 'the ' + owner.name.split(' ').at(-1) + ' family' : owner.name;
 
 export function agendaTitle(proposal, state) {
+  if (proposal.kind === ALEHOUSE_MOTION) {
+    const venue = place(state.map, proposal.site);
+    return 'three weekly hosted evenings at ' + (venue?.name || 'the alehouse');
+  }
   if (proposal.kind === 'cottage') {
     if (isFamilyCottage(proposal.key)) return 'a cottage for an arriving family';
     const owner = state.actors.find(a => a.id === proposal.key.split(':')[1]);
@@ -166,6 +171,7 @@ function eligible(p, state) {
   const { world, actors } = state;
   if (!ready(p, actors) || world.cooldown[p.key] > world.minute) return false;
   if (isFamilyCottage(p.key) && familyCottageNeeded(state) !== p.key) return false;
+  if (p.kind === ALEHOUSE_MOTION) return viableAlehouseMotion(p, state);
   if (Object.hasOwn(BYLAWS, p.kind)) return !world.bylaws?.[p.kind] && p.key === p.kind;
   return Object.hasOwn(WORKS, p.kind) && world.projects.length < slots(actors);
 }
@@ -233,7 +239,13 @@ function settleItem(p, state, moot, emit, random) {
   else if (item.missing) item.reason = 'ballots outstanding';
   else if (item.oppose * 2 > moot.attendees.length) item.status = 'rejected';
   else if (item.support * 2 <= moot.attendees.length) item.reason = 'no majority';
-  else if (Object.hasOwn(BYLAWS, p.kind)) {
+  else if (p.kind === ALEHOUSE_MOTION) {
+    if (!viableAlehouseMotion(p, state)) item.reason = 'the keeper or alehouse was no longer available';
+    else {
+      enactAlehouseTrial(p, state, moot.id);
+      item.status = 'enacted';
+    }
+  } else if (Object.hasOwn(BYLAWS, p.kind)) {
     world.bylaws ??= {};
     world.bylaws[p.kind] = { adultBread: BYLAWS[p.kind].adultBread, enactedAt: world.minute, mootId: moot.id };
     item.status = 'enacted';
@@ -284,8 +296,8 @@ function closeMoot(state, emit, random) {
 // What is being built and debated, in words, for whoever shows the village to a visitor.
 export function affairs(state) {
   const { world, actors, map } = state;
-  const title = (kind, key) => {
-    const words = agendaTitle({ kind, key }, state);
+  const title = proposal => {
+    const words = agendaTitle(proposal, state);
     return words[0].toUpperCase() + words.slice(1);
   };
   return {
@@ -294,10 +306,10 @@ export function affairs(state) {
     bylaws: world.bylaws || {},
     works: (world.projects || []).map(p => {
       const site = place(map, p.id);
-      return { id: p.id, title: p.kind === 'field' ? site.name : title(p.kind, p.key), where: lane(map, site) || '', done: Math.min(p.need, Math.floor(p.done)), need: p.need, stage: site.stage };
+      return { id: p.id, title: p.kind === 'field' ? site.name : title(p), where: lane(map, site) || '', done: Math.min(p.need, Math.floor(p.done)), need: p.need, stage: site.stage };
     }),
     talk: (world.proposals || []).map(p => ({
-      title: title(p.kind, p.key), voices: p.supporters.length,
+      title: title(p), voices: p.supporters.length,
       opposed: Object.values(p.positions || {}).filter(s => s.position === 'oppose').length,
       undecided: Object.values(p.positions || {}).filter(s => s.position === 'undecided').length,
       needed: p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3)),

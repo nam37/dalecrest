@@ -13,6 +13,7 @@ import { restockingPreference } from './engine/action-menu.mjs';
 import { nextFreshExpiry } from './engine/fresh-food.mjs';
 import { songwritingContext } from './engine/songwriting.mjs';
 import { dogNeedingScraps } from './engine/pets.mjs';
+import { ALEHOUSE_MOTION, alehouseJobs } from './engine/alehouse.mjs';
 
 // The memories put before the action model: what bears on the people the resident's goals, marriage and
 // open requests concern and on where they are, weighed against recency and importance.
@@ -39,6 +40,7 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
+  if (action.verb === 'raise' && action.proposalKind === ALEHOUSE_MOTION) return action.label + '. ' + action.reason;
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
   if (action.kind === 'report') return action.label + ' and taking eyewitness notes (' + action.remaining + ' village minutes).';
@@ -66,6 +68,10 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     return [{ choice, effect: work.effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }) }];
   });
   const ballot = [...menu.values()].find(action => action.kind === 'ballot');
+  const isAlehouseBallot = ballot?.proposalKey === ALEHOUSE_MOTION;
+  const lastAlehouseVisit = isAlehouseBallot && actor.lastAlehouseVisit;
+  const trial = world.alehouseTrial;
+  const keepingEvening = trial?.keeper === actor.id && [...menu.values()].some(action => Object.hasOwn(alehouseJobs, action.job));
   const civic = civicContext(actor, world);
   const songwriting = songwritingContext(actor, world);
   const dog = [...menu.values()].some(action => action.job === 'fetchBread') && dogNeedingScraps(world, actor);
@@ -82,6 +88,9 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...((ballot || civic.civicNews || [...menu.values()].some(action => action.kind === 'civic')) &&
       { home: names[actor.home]?.name || actor.home }),
     ...(ballot && { ballot: { moot: ballot.mootId, motion: ballot.title, proposalKey: ballot.proposalKey } }),
+    ...(lastAlehouseVisit && { lastAlehouseVisit: { place: names[lastAlehouseVisit.site]?.name, at: villageTime(lastAlehouseVisit.minute) } }),
+    ...(keepingEvening && { alehouseTrial: { place: names[trial.site]?.name, nextEvening: villageTime(trial.nextAt),
+      volunteered: true, ...(trial.batch && { aleReady: villageTime(trial.batch.readyAt) }) } }),
     ...(world.moot && !ballot && { mootMeets: villageTime(world.moot.at) }),
     needs: Object.fromEntries(Object.entries(actor.needs).map(([need, value]) => [need, Math.round(value)])),
     lastActivity: last && { kind: last.kind, label: last.label, place: names[last.target]?.name || last.target },

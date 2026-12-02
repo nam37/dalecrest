@@ -8,6 +8,7 @@ import { normalizeFreshFood } from './fresh-food.mjs';
 import { shoeJob, shoeRepair, wornShoes } from './footwear.mjs';
 import { seeShelves, storehouseOf } from './storehouse.mjs';
 import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from './smallholding.mjs';
+import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -16,6 +17,7 @@ export const villageJobs = {
   ...householdJobs,
   ...visitorJobs,
   ...farmJobs,
+  ...alehouseJobs,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
   waterBarley: { label: 'Watering the barley strip', task: 'watering', duration: 29, takes: { water: 2 }, makes: {} },
@@ -104,10 +106,13 @@ export function ownWorkChoices(actor, state, offer, weary) {
   farmChoices(actor, state, offer, weary, daylight);
   householdChoices(actor, { world, map }, offer, weary, world.hearthRate || 0);
   visitorChoices(actor, { world, map }, offer, weary);
+  alehouseWorkChoices(actor, state, offer, weary);
 }
 
-export function villageWorkObstacle(actor, world, sky) {
+export function villageWorkObstacle(actor, state, sky) {
+  const { world } = state;
   const { job, target, commitmentId } = actor.action;
+  if (job === 'brewAle') return brewObstacle(actor, state);
   if (Object.hasOwn(householdJobs, job)) return householdObstacle(actor, world);
   if (Object.hasOwn(visitorJobs, job)) return visitorObstacle(actor, world);
   if (Object.hasOwn(farmJobs, job)) return farmObstacle(world, job);
@@ -126,6 +131,8 @@ export function villageWorkObstacle(actor, world, sky) {
 
 export function finishVillageWork(actor, { world, map }, spec) {
   const { job, target } = actor.action;
+  if (job === 'brewAle') return finishBrew(world);
+  if (job === 'hostAlehouse') return 'hosted the trial evening at ' + place(map, target).name;
   if (Object.hasOwn(householdJobs, job)) return finishHousehold(actor, world, spec.takes);
   if (Object.hasOwn(visitorJobs, job)) return finishVisitor(actor, { world, map });
   if (Object.hasOwn(farmJobs, job)) return finishFarmWork(world, job, spec.makes);
