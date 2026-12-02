@@ -413,6 +413,7 @@ h3 { font-size: 1.75rem; line-height: 1.1; }
 .affair .num { color: var(--muted); font-size: .88rem; white-space: nowrap; }
 .affair-note { line-height: 1.4; padding: 4px 0 9px; color: var(--rust); font-style: italic; }
 footer { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; color: var(--muted); margin: 22px 0 18px; padding: 12px 0; border-top: 3px double var(--rule); font-size: .9rem; font-style: italic; }
+footer:has(> :only-child) { justify-content: center; text-align: center; }
 
 /* Residents and chronicle pages */
 .roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
