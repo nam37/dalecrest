@@ -2,9 +2,10 @@
 // village records say about why. It reports what is stored and does not guess at motives.
 import { dateOf, formatDate } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
-import { mootLink } from './record-links.js';
+import { mootLink, residentLink } from './record-links.js';
 import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
 import { adultAllowance } from '../engine/storehouse.mjs';
+import { COBBLER_ID, cobblerJob } from '../engine/footwear.mjs';
 
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -92,7 +93,7 @@ export function residentCaption(actor, names = {}) {
   const current = activityPhrase(a.label), previous = activityPhrase(recorded);
   const after = previous && previous !== current ? 'After ' + previous + ', ' : '';
   const travelling = a.phase === 'travelling';
-  const friend = a.kind === 'social' && current.startsWith('visiting ') && current.slice('visiting '.length);
+  const friend = a.kind === 'social' && /^(?:visiting|stopping by to see) (.+)$/.exec(current)?.[1];
   let what;
   if (a.kind === 'waiting') what = 'is deciding what to do next';
   else if (friend) {
@@ -175,6 +176,7 @@ export function mootCard(moot) {
 }
 
 const buildingUses = {
+  cobblerBench: 'Residents can ask for shoe repairs here and collect their re-soled pair when it’s ready.',
   alehouse: 'An evening meeting place, with a loft where an arriving family can lodge.',
   hall: 'The village gathers here for moots, meals and lessons.',
   oven: 'Bakers turn flour and firewood into bread for the village.',
@@ -200,7 +202,7 @@ function houseStats(site, world) {
   return [];
 }
 
-export function buildingCard(site, { world, name, people }) {
+export function buildingCard(site, { world, name, people, actors }) {
   const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
   title.append(el('h3', '', name || site.name), el('p', 'role', buildingUses[site.kind]));
   head.append(title);
@@ -219,6 +221,11 @@ export function buildingCard(site, { world, name, people }) {
     const moot = world.moot;
     if (moot) rows.push(moot.agenda ? ['Moot in session', moot.attendees.length + ' present · ' + moot.quorum + ' needed']
       : ['Next moot', when(moot.at, world.minute)]);
+  }
+  if (site.kind === 'cobblerBench') {
+    const waiting = Object.values(world.helpRequests || {}).filter(order => order.job === cobblerJob && order.status === 'accepted').length;
+    const ready = actors.filter(actor => actor.shoeRepairReady?.site === site.home).length;
+    rows.push(['Repairs promised', waiting], ['Pairs ready to collect', ready]);
   }
   const trial = world.alehouseTrial;
   if (site.kind === 'alehouse' && trial?.site === site.id) {
@@ -243,6 +250,14 @@ export function buildingCard(site, { world, name, people }) {
     const record = el('p', 'map-card-part');
     record.append(Object.assign(el('a', 'where', site.kind === 'hall' ? 'Moot record' : 'Trial’s moot record'), { href: mootLink(mootId) }));
     card.append(record);
+  }
+  if (site.kind === 'cobblerBench') {
+    const cobbler = actors.find(actor => actor.id === COBBLER_ID);
+    if (cobbler) {
+      const owner = el('p', 'map-card-part');
+      owner.append(Object.assign(el('a', 'where', cobbler.name + ' · part-time cobbler'), { href: residentLink(cobbler) }));
+      card.append(owner);
+    }
   }
   return card;
 }

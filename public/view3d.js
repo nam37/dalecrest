@@ -16,7 +16,7 @@ import { createPets } from './pets.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { ricksOf } from './touches.js';
-import { animalCoats, animalPose, appleSpots, createAnglers, createPlay, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 import { sameGround } from './village-update.js';
@@ -39,6 +39,30 @@ function box(w, h, d, color, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
   m.position.set(x, y, z); m.castShadow = m.receiveShadow = true;
   return m;
+}
+
+function buildCobblerBench(bench, map) {
+  const g = new THREE.Group();
+  g.position.set(bench.x, heightAt(map, bench.x, bench.y), bench.y);
+  g.rotation.y = -bench.a;
+  for (const x of [-0.47, 0.47]) for (const z of [-0.19, 0.19]) g.add(box(0.075, 0.29, 0.075, '#795331', x, 0.14, z));
+  g.add(box(bench.w, 0.06, bench.d, '#bd945e', 0, 0.29),
+    box(0.98, 0.055, 0.09, '#775034', 0, 0.13),
+    box(0.27, 0.018, 0.2, '#75432b', -0.29, 0.33),
+    box(0.17, 0.032, 0.1, '#523627', 0.05, 0.34, 0.09),
+    box(0.045, 0.81, 0.045, '#705137', 0.55, 0.4, -0.19),
+    box(0.27, 0.24, 0.032, '#e9d7a7', 0.40, 0.69, -0.19));
+  const boot = new THREE.Shape();
+  boot.moveTo(-0.067, 0.072); boot.lineTo(0.005, 0.072); boot.lineTo(0.005, -0.021);
+  boot.quadraticCurveTo(0.086, -0.023, 0.087, -0.068);
+  boot.lineTo(-0.073, -0.068); boot.closePath();
+  const shape = new THREE.ShapeGeometry(boot);
+  for (const z of [-0.207, -0.173]) {
+    const sign = new THREE.Mesh(shape, mat('#67432c', { side: THREE.DoubleSide }));
+    sign.position.set(0.40, 0.69, z);
+    g.add(sign);
+  }
+  return g;
 }
 
 const animalShape = new THREE.SphereGeometry(1, 8, 6);
@@ -943,6 +967,12 @@ export function createWalk(container, onSelect, onNote) {
       if (wheel) wheels.push(wheel);
     }
     for (const garden of parish.gardens) reuse('garden:' + garden.id, garden, () => ({ object: buildGarden(garden) }));
+    if (parish.bench) reuse('cobbler-bench', parish.bench, () => {
+      const { bench } = parish, label = textSprite(bench.name);
+      label.position.set(bench.x, ground(bench.x, bench.y) + 1.02, bench.y);
+      label.userData.reach = 18; label.userData.size = 0.18;
+      return { object: buildCobblerBench(bench, map), label };
+    });
     // The chopping block and the chips about it.
     if (parish.block) reuse('block', parish.block, () => {
       const g = new THREE.Group(), { x, y, chips } = parish.block, base = ground(x, y);
@@ -1244,7 +1274,7 @@ export function createWalk(container, onSelect, onNote) {
     actors.forEach((actor, index) => {
       const at = motion.at(actor.id, now);
       if (!at) return;
-      const p = play.place(actor.id, anglers.place(actor.id, at, calm.matches ? 10 : dt), calm.matches ? 10 : dt);
+      const p = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, calm.matches ? 10 : dt), calm.matches ? 10 : dt), actor, parish.bench);
       let f = figures.get(actor.id);
       if (!f) {
         f = makeFigure(actor, index);

@@ -12,6 +12,8 @@ test('what residents carry on the way follows their errand', () => {
   assert.equal(carry({ kind: 'work', job: 'weave', phase: 'travelling', carrying: { cloth: 1 } }), 'bolt');
   assert.equal(carry({ kind: 'work', job: 'cut', phase: 'travelling' }), 'axe', 'the tool of the work they are going to');
   assert.equal(carry({ kind: 'carrying', phase: 'travelling' }), 'bundle', 'a child taking kindling home');
+  assert.equal(carry({ kind: 'chore', job: 'draw', phase: 'travelling' }), 'pail', 'a child heading to the well');
+  assert.equal(toolFor(residentActivity({ action: { kind: 'chore', job: 'draw', phase: 'working' } }, false)), 'pail');
   assert.equal(carry({ kind: 'social', phase: 'travelling' }), null);
   assert.equal(residentActivity({ action: { kind: 'work', job: 'cut', phase: 'travelling' } }, false).carry, null, 'nothing is carried standing still');
   assert.equal(toolFor({ working: true, job: 'harvest', carry: 'basket' }), 'sickle', 'at work the tool of the work wins');

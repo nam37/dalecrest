@@ -14,7 +14,7 @@ import { atOven, inspectOven, observeGrain } from './engine/observations.mjs';
 import { requestIsOpen } from './engine/request-review.mjs';
 import { appointReporter, reportingGoal, offerReporting, takeFieldNotes } from './engine/reporting.mjs';
 import { finishSongSession, offerSongwriting, prepareSongwriter } from './engine/songwriting.mjs';
-import { bedConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, expireHelp } from './engine/exchanges.mjs';
+import { repairConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, settleShoeWork, expireHelp } from './engine/exchanges.mjs';
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
 import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
 import { advanceForageShift, finishForageShift, outingResult } from './engine/foraging.mjs';
@@ -32,7 +32,8 @@ import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute, mealRecord, relie
 import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from './engine/smallholding.mjs';
 import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.mjs';
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
-import { walkingFatigue } from './engine/footwear.mjs';
+import { cobblerJob, shoeJob, shoePickupJob, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
+import { DROP_IN_MINUTES, finishWorkplaceVisit, isWorkplaceVisit, mayVisitAgain, personAtVisitSite } from './engine/visits.mjs';
 
 export const FOCUSES = ['work', 'social', 'rest', 'food'];
 export const DEFAULT_SEED = 26111;
@@ -148,6 +149,7 @@ function normalize({ world, actors, map }) {
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });
+  syncCobblerBench({ actors, map });
 }
 
 export function createVillage(seed = DEFAULT_SEED, { songwriting = false } = {}) {
@@ -288,7 +290,8 @@ function choose(actor, state, menu, diagnostics) {
   function offer(kind, label, target, duration, score, reason, extra = {}) {
     if (menu) {
       const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') ||
-        (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target].filter(Boolean).join(':');
+        (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target,
+        extra.job === cobblerJob ? extra.commitmentId : null].filter(Boolean).join(':');
       menu.set(id, { kind, label, target, remaining: duration, ...extra });
       return;
     }
@@ -332,7 +335,7 @@ function choose(actor, state, menu, diagnostics) {
       offer(kind, label, target, remaining, localScore - weary, reason, details);
     }
     const conversations = new Map();
-    if (!ill) bedConversationChoices(actor, state, conversations);
+    if (!ill) repairConversationChoices(actor, state, conversations);
     // Courtship under local rules: the asking and the answer weighed on warmth.
     lifeChoices(actor, state, (id, action, score) => {
       const { kind, label, target, remaining, ...extra } = action;
@@ -340,8 +343,11 @@ function choose(actor, state, menu, diagnostics) {
     });
     for (const action of conversations.values()) {
       const { kind, label, target, remaining, verb, ...extra } = action;
-      const score = verb === 'ask' ? 46 + (action.onSpot ? 12 : 0) : verb === 'accept' ? 72 : 40;
-      offer(kind, label, target, remaining, score - weary, 'There is a broken bed that needs attention.', { verb, ...extra });
+      const shoes = action.item === 'shoes' || actor.helpBook?.[action.requestId]?.job === cobblerJob;
+      const ask = shoes ? 40 + (actor.traits.includes('gregarious') ? 6 : 0) : 46;
+      const score = verb === 'ask' ? ask + (action.onSpot ? 12 : 0) : verb === 'accept' ? 72 : 40;
+      offer(kind, label, target, remaining, score - weary, shoes ? 'There is a pair of worn shoes that needs mending.'
+        : 'There is a broken bed that needs attention.', { verb, ...extra });
     }
   }
   const build = !ill && tradeOpen('build', world.minute) && civic.buildChoice(actor, { ...state, world: perceived });
@@ -406,21 +412,28 @@ function choose(actor, state, menu, diagnostics) {
     fatigue + (night ? 48 : -9) + (chilled ? (actor.needs.cold - 45) * 0.9 : 0),
     night ? 'It is time to sleep and recover for tomorrow.' : chilled ? 'I am chilled through and there is a fire at home.' : 'My fatigue has reached ' + Math.round(fatigue) + ' out of 100.');
   // Seek a friend with a reachable destination. Recent pleasant meetings favor a return visit.
-  let friend, best = -Infinity;
+  let visit, best = -Infinity;
   for (const other of actors) {
-    if (other === actor || !canContact(actor, other, world.minute)) continue;
+    if (other === actor || !canContact(actor, other, world.minute) || !mayVisitAgain(actor, other, world.minute)) continue;
     const site = place(map, other.action.target);
     if (!site) continue;
+    const workplaceVisit = isWorkplaceVisit(site, other, world.minute);
+    if (workplaceVisit && !personAtVisitSite(other, site)) continue;
+    const label = (workplaceVisit ? 'Stopping by to see ' : 'Visiting ') + (menu ? other.name : other.name.split(' ')[0]);
+    const duration = workplaceVisit ? DROP_IN_MINUTES : 28;
+    const extra = { friendId: other.id, ...(workplaceVisit && { workplaceVisit }) };
     if (menu) {
-      offer('social', 'Visiting ' + other.name, other.action.target, 28, 0, '', { friendId: other.id });
+      offer('social', label, site.id, duration, 0, '', extra);
       continue;
     }
     const recent = actor.memories.slice(-5).some(m => m.kind === 'social' && m.actorIds.includes(other.id));
     const appeal = (actor.relationships[other.id] || 0) * 0.35 + desireWeight(actor, 'social', other.id) + (recent ? 6 : 0)
       - Math.hypot(site.at[0] - actor.position.x, site.at[1] - actor.position.y) * 0.17 + random(world) * 16;
-    if (appeal > best) { best = appeal; friend = other; }
+    if (appeal > best) { best = appeal; visit = { label, target: site.id, duration, extra, name: other.name }; }
   }
-  if (friend) offer('social', 'Visiting ' + friend.name.split(' ')[0], friend.action.target, 28, loneliness + (actor.traits.includes('gregarious') ? 13 : 0) - (night ? 28 : 0), 'I could use some company and know where to find ' + friend.name + '.', { friendId: friend.id });
+  if (visit) offer('social', visit.label, visit.target, visit.duration,
+    loneliness + (actor.traits.includes('gregarious') ? 13 : 0) - (night ? 28 : 0),
+    visit.extra.workplaceVisit ? 'I can stop for a quick word.' : 'I could use some company and know where to find ' + visit.name + '.', visit.extra);
   const alehouse = dayTime >= 960 && nearest(actor, map, 'alehouse');
   const hosted = alehouse && hostedEveningFor(actor, state);
   if (alehouse) offer('leisure', 'Sitting in ' + alehouse.name, alehouse.id, 50, 26 + loneliness * 0.4 + (actor.traits.includes('gregarious') ? 8 : 0) - (night ? 12 : 0), 'The day’s work is done and there will be company at ' + alehouse.name + '.');
@@ -483,7 +496,7 @@ export function availableActions(actor, state, diagnostics) {
   if (menu.size) return menu;
   choose(actor, state, menu, diagnostics);
   civicChoices(actor, state, menu);
-  bedConversationChoices(actor, state, menu);
+  repairConversationChoices(actor, state, menu);
   conversationChoices(actor, state, menu);
   lifeChoices(actor, state, (id, action) => menu.set(id, action));
   const ill = tooIll(actor);
@@ -526,6 +539,7 @@ const brief = ({ kind, label, target, job }) => ({ kind, label, target, ...(job 
 function atBoundary(actor, state, records, pilot) {
   const minute = state.world.minute, waiting = actor.action.kind === 'waiting';
   const finished = waiting ? actor.action.previous : actor.action;
+  if (!waiting) finishWorkplaceVisit(actor, minute);
   const verdict = standing.consider(actor, state, availableActions(actor, state), finished, pilot);
   for (const end of verdict.ended) records?.push({ actorId: actor.id, minute, basis: 'instruction_ended', routine: end.routine, reason: end.reason, traceId: end.trace });
   if (!verdict.follow) {
@@ -583,7 +597,8 @@ function recordWork(actor, minute, emit, text, status, stockDelta, reason) {
     status, stockDelta, ...(reason && { reason }),
     ...(action.basis && { basis: action.basis.kind }),
     traceId: action.basis?.trace ?? action.decisionTraceId ?? null,
-    ...(action.commitmentId != null && { commitmentId: action.commitmentId })
+    ...(action.commitmentId != null && { commitmentId: action.commitmentId }),
+    ...(action.shoeOrderId && { requestId: action.shoeOrderId })
   } : undefined;
   // A storekeeper's count is already remembered, with its shortage, as what was seen.
   const last = actor.memories.at(-1);
@@ -722,7 +737,8 @@ function settleShift(actor, state, emit, text, stockDelta, key) {
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
   if (key !== 'keep') noteWork(actor, world, text, stockDelta);
-  if (actor.action.commitmentId) settleHelp(actor, world, stockDelta, emit);
+  if (actor.action.commitmentId) settleHelp(actor, state, stockDelta, emit);
+  if (key === shoeJob || key === shoePickupJob) settleShoeWork(actor, state, emit);
 }
 
 const GOODS = { bread: ['loaf', 'loaves'], cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
@@ -884,9 +900,15 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     n.fatigue = clamp(n.fatigue + (resting ? recovery * (actor.illness ? 0.7 : 1) : (action.kind === 'work' ? 0.074 : 0.043) * (actor.illness ? 1.5 : 1)));
     n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
+    if (action.workplaceVisit && !personAtVisitSite(actors.find(other => other.id === action.friendId), place(map, action.target))) {
+      action.remaining = 0;
+    }
     if (action.remaining <= 0) {
       if (externalActions) atBoundary(actor, state, records, pilot);
-      else choose(actor, state);
+      else {
+        finishWorkplaceVisit(actor, minute);
+        choose(actor, state);
+      }
       continue;
     }
     if (action.phase === 'travelling') {
@@ -1067,6 +1089,7 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
     stepMinute(state, events, externalActions, records, pilot, songDrafts);
     observe?.(state);
   }
+  syncCobblerBench(state);
   state.world.mapRevision = state.map.revision;
   return events;
 }

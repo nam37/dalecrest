@@ -129,8 +129,8 @@ test('residents age, fall ill from hunger, mend when fed, and a long illness tak
   const agnes = resident(village, 'agnes');
   assert.equal(ageOf(agnes, world.minute), 34);
   assert.equal(agnes.sex, 'f');
-  // Days of hunger at dawn bring illness.
-  world.minute = 2 * DAY + 300;
+  // Set hunger at the dawn boundary so a meal chosen on the way there cannot mask it.
+  world.minute = 2 * DAY + 359;
   world.supplies.bread = 0;
   let ill = false;
   for (let d = 0; d < 8 && !ill; d++) {
@@ -138,10 +138,11 @@ test('residents age, fall ill from hunger, mend when fed, and a long illness tak
     // Nothing in the larder at home, nothing due at the storehouse and nothing cooked at the hall.
     Object.assign(world.cottages[agnes.home], { larder: 0, ration: 0 });
     Object.assign(world.supplies, { cooked: 0, preserved: 0 });
-    tick(village, DAY);
+    tick(village, 1, true);
     ill = Boolean(agnes.illness);
+    if (!ill) world.minute += DAY - 1;
   }
-  assert.ok(ill, 'hunger did not make Agnes ill');
+  assert.equal(agnes.illness?.cause, 'hungry');
   assert.ok(![...availableActions(agnes, village).values()].some(a => a.kind === 'work') || agnes.illness.severity < 2);
   assert.ok(JSON.parse(actionBody(agnes, world, availableActions(agnes, village))).input[0].content[0].data.life.ill);
   // Fed, warm and rested, she mends.

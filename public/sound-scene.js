@@ -3,7 +3,7 @@ import { animalPose } from './parish.js';
 import { residentActivity } from './resident-pose.js';
 
 const jobs = {
-  cut: 'chop', build: 'mallet', mend: 'mallet', repairBed: 'mallet', repairFloor: 'mallet',
+  cut: 'chop', build: 'mallet', mend: 'mallet', repairBed: 'mallet', repairFloor: 'mallet', cobbleShoes: 'mallet',
   harvest: 'stalks', weed: 'stalks', sweep: 'stalks', bake: 'peel', draw: 'bucket', waterBarley: 'bucket',
   mill: 'stone', weave: 'loom', fetchWood: 'mallet', keep: 'scratch', report: 'scratch',
 };

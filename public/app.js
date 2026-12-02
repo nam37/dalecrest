@@ -48,7 +48,7 @@ const map = createMap($('map'), choose, {
   event: (events, spot) => eventCard(events, { names: state.locations, minute: state.world.minute, place: spot.id }),
   moot: mootCard,
   canOpenBuilding: isCardBuilding,
-  building: (site, people) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name, people }),
+  building: (site, people) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name, people, actors: state.actors }),
   steered: () => watch(false),
 });
 const residentHeat = createResidentHeat($('detail'));

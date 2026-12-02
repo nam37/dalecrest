@@ -20,13 +20,14 @@ export const isNight = minute => { const t = minute % 1440; return t >= 1260 || 
 // visit is to one person, so it matches only the same friend in the same place.
 const matchOf = action => action.kind + ':' + (action.job || action.target) + (action.meal ? ':' + action.meal : '')
   + (action.kind === 'social' && action.friendId ? ':' + action.friendId : '')
+  + (action.workplaceVisit ? ':drop-in' : '')
   + (action.alehouseEvening ? ':hosted-evening' : action.company ? ':company' : '');
 const goalsKey = actor => JSON.stringify(actor.goals || []);
 
 // The routine a chosen action answers, or null for something that is always a choice. Staying on with
 // the same friend is another stretch of the same visit. Choosing whom to visit stays a choice.
 export function routineOf(action, minute) {
-  if (!action || action.commitmentId || action.alehouseEvening || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'arrive', 'waiting', 'idle'].includes(action.kind)) return null;
+  if (!action || action.commitmentId || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'arrive', 'waiting', 'idle'].includes(action.kind)) return null;
   if (action.kind === 'rest' && isNight(minute)) return 'sleep';
   if (action.kind === 'food') return 'meal';
   return 'again:' + matchOf(action);

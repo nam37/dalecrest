@@ -1,8 +1,8 @@
 import { dateOf } from './calendar.mjs';
 import { ageOf, COMES_OF_AGE, tooIll } from './lives.mjs';
-import { WOODPILE_HOLDS } from './households.mjs';
+import { sweepCottage, WOODPILE_HOLDS } from './households.mjs';
 import { place, route, walkingSegment, walkingSpeed } from './roads.mjs';
-import { restDay } from './workday.mjs';
+import { repairLoss, restDay } from './workday.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
 
 const DAY = 1440;
@@ -93,35 +93,65 @@ const actionFor = {
   rest: { label: 'Staying at home' },
   play: { label: 'Playing on the green' },
   lesson: { label: 'Learning letters at the hall', indoors: true },
-  kindling: { label: 'Gathering kindling', remaining: 12 },
-  carrying: { label: 'Taking kindling home' },
+  sweep: { kind: 'chore', job: 'sweep', label: 'Sweeping the cottage', remaining: 19, indoors: true, reason: 'The cottage floor is due for a sweep.' },
+  draw: { kind: 'chore', job: 'draw', label: 'Drawing a pail of water', remaining: 12, reason: 'The common water reserve is low.' },
+  kindling: { label: 'Gathering kindling', remaining: 12, reason: 'The woodpile at home is running low.' },
+  carrying: { label: 'Taking kindling home', reason: 'The woodpile at home is running low.' },
 };
 
-function chooseChild(child, home, cottage, world, age, lesson, weather) {
+const choreOf = action => action?.kind === 'chore' ? action.job : action?.kind === 'carrying' ? 'kindling' : action?.kind;
+
+function waterNeeded(world, map) {
+  return world.supplies.water + 1 <= world.capacity.water / 2
+    && place(map, 'well')?.stage === 2 && repairLoss(world, 'well') !== Infinity;
+}
+
+function chooseChore(child, home, cottage, { world, map }, age, day, time, outdoors) {
+  const available = job => (time < 900 || choreOf(child.action) === job)
+    && !cottage.children.some(sibling => sibling !== child && choreOf(sibling.action) === job);
+  if (age >= 10 && outdoors && available('draw') && waterNeeded(world, map)) return ['draw', 'well'];
+  if (age >= 8 && outdoors && available('kindling') && cottage.lastKindling !== day
+      && !cottage.lodging && cottage.woodpile < 5 && world.supplies.wood > 2) return ['kindling', 'wood'];
+  if (available('sweep') && world.minute >= cottage.sweepDue) return ['sweep', home];
+}
+
+function chooseChild(child, home, cottage, state, age, lesson, weather) {
+  const { world } = state;
   const { minute } = world, time = sunTime(minute);
   if (child.action.kind === 'arrive' && child.action.phase === 'travelling') return ['arrive', home];
   if (child.action.kind === 'carrying') return ['carrying', home];
   if (age < 5 || time >= 1080) return ['rest', home];
   if (lesson && age >= 6 && age < COMES_OF_AGE && !cottage.hungry) return ['lesson', 'hall'];
-  if (time < 500 || (cottage.hungry && time < 680) || weather.rain > 0.7 || weather.snow > 0.5) return ['rest', home];
-  const day = dayOf(minute), order = Number(child.id.split('-').at(-1));
-  if (age >= 8 && time >= 720 + order % 8 * 10 && time < 972 && !restDay(minute) && cottage.lastKindling !== day
-      && !cottage.lodging && cottage.woodpile < 5 && world.supplies.wood > 2) return ['kindling', 'wood'];
-  if (time >= 565 + order % 8 * 10) return ['play', 'green'];
+  if (cottage.hungry && time < 680) return ['rest', home];
+  const day = dayOf(minute), offset = Number(child.id.split('-').at(-1)) % 8 * 8;
+  const outdoors = !(weather.rain > 0.7 || weather.snow > 0.5);
+  if (age >= 6 && time >= 540 + offset && child.lastChoreDay !== day && !restDay(minute)) {
+    const chore = chooseChore(child, home, cottage, state, age, day, time, outdoors);
+    if (chore) return chore;
+  }
+  const playAt = 720 + offset, playFor = age < 8 ? 120 : 180;
+  if (outdoors && time >= playAt && time < playAt + playFor) return ['play', 'green'];
   return ['rest', home];
 }
 
-function setChildAction(child, kind, target, map) {
-  if (child.action.kind === kind && child.action.target === target) return;
+function setChildAction(child, activity, target, map) {
+  const spec = actionFor[activity], kind = spec?.kind ?? activity;
+  if (child.action.kind === kind && child.action.job === spec?.job && child.action.target === target) return;
   const path = route(map, [child.position.x, child.position.y], target)?.pts;
   if (!path) return;
-  child.action = { remaining: 1, ...actionFor[kind], kind, target, phase: 'travelling', path };
+  child.action = { remaining: 1, ...spec, kind, target, phase: 'travelling', path };
+}
+
+function finishChore(child, home, day, chore, result, emit, site, effects) {
+  child.lastChoreDay = day;
+  emit('work', fullName(child) + ' ' + result + '.', [child.id, ...(child.parents || [])],
+    { chore, status: 'completed', home, ...effects }, site);
 }
 
 function stepChild(child, home, cottage, state, lesson, weather, emit) {
   const { world, map } = state, age = ageOf(child, world.minute);
-  const [kind, target] = chooseChild(child, home, cottage, world, age, lesson, weather);
-  setChildAction(child, kind, target, map);
+  const [activity, target] = chooseChild(child, home, cottage, state, age, lesson, weather);
+  setChildAction(child, activity, target, map);
   const action = child.action;
   if (action.phase === 'travelling') {
     const guardian = action.kind === 'arrive' && state.actors.find(actor => actor.id === child.parents?.[0]);
@@ -147,16 +177,27 @@ function stepChild(child, home, cottage, state, lesson, weather, emit) {
   if (action.kind === 'lesson' && lesson) {
     const pupil = lesson.pupils[child.id] ??= { id: child.id, name: fullName(child), minutes: 0 };
     pupil.minutes++;
+  } else if (action.kind === 'chore' && --action.remaining <= 0) {
+    const day = dayOf(world.minute);
+    if (action.job === 'sweep' && action.target === home && world.minute >= cottage.sweepDue) {
+      sweepCottage(cottage, world.minute);
+      finishChore(child, home, day, 'sweep', 'swept the cottage floor', emit, home);
+    }
+    if (action.job === 'draw' && waterNeeded(world, map)) {
+      world.supplies.water++;
+      finishChore(child, home, day, 'draw', 'drew a pail of water for the common reserve', emit, action.target, { stockDelta: { water: 1 } });
+    }
+    setChildAction(child, 'rest', home, map);
   } else if (action.kind === 'kindling' && --action.remaining <= 0) {
     setChildAction(child, 'carrying', home, map);
   } else if (action.kind === 'carrying') {
     const day = dayOf(world.minute);
-    if (cottage.lastKindling !== day && cottage.woodpile < WOODPILE_HOLDS && world.supplies.wood > 2) {
+    if (!cottage.lodging && cottage.lastKindling !== day && cottage.woodpile < WOODPILE_HOLDS && world.supplies.wood > 2) {
       cottage.lastKindling = day;
       cottage.woodpile++;
       world.supplies.wood--;
-      emit('work', fullName(child) + ' brought a bundle of kindling home.', [child.id, ...(child.parents || [])],
-        { chore: 'kindling', status: 'completed', home, stockDelta: { wood: -1 }, householdDelta: { woodpile: 1 } }, home);
+      finishChore(child, home, day, 'kindling', 'brought a bundle of kindling home', emit, home,
+        { stockDelta: { wood: -1 }, householdDelta: { woodpile: 1 } });
     }
     setChildAction(child, 'rest', home, map);
   }

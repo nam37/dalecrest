@@ -9,6 +9,10 @@ import { place } from './roads.mjs';
 export { LARDER_HOLDS };
 export const WOODPILE_HOLDS = 9;
 
+export function sweepCottage(cottage, minute) {
+  cottage.sweepDue = minute + 3 * 1440;
+}
+
 // How many loaves a bread draw takes is settled when the shift ends, by what is due to the household.
 export const householdJobs = {
   fetchWood: { label: 'Carrying firewood home', task: 'carrying firewood', duration: 26, takes: { wood: 3 }, makes: {} },

@@ -7,6 +7,7 @@ import { freeGround } from '../engine/sites.mjs';
 import { herdLoose } from '../engine/visitors.mjs';
 import { WOODPILE_HOLDS } from '../engine/households.mjs';
 import { farmSites, sheepCount, FRUIT_RIPE } from '../engine/smallholding.mjs';
+import { cobblerJob } from '../engine/footwear.mjs';
 
 function besideBuilding(p, u, v, w, d) {
   const c = Math.cos(p.a), s = Math.sin(p.a);
@@ -43,6 +44,20 @@ export function parishLayout(map) {
   // lie about it.
   const pile = piles.find(q => q.common), block = wood && pile ? chopping(map, wood.at, pile) : null;
 
+  const cobblerHome = place(map, map.cobblerHome);
+  let bench = null;
+  if (cobblerHome?.stage === 2) {
+    const p = cobblerHome;
+    const door = Math.sign((p.at[0] - p.x) * -Math.sin(p.a) + (p.at[1] - p.y) * Math.cos(p.a)) || 1;
+    const options = [0.25, -0.35, 0.7].flatMap(offset => [-1, 1].map(side =>
+      besideBuilding(p, side * (p.w / 2 + 0.88), door * offset, 1.25, 0.56)));
+    const selected = reserve(options, 0.08);
+    if (selected) {
+      const stand = besideBuilding(selected, 0, door * 0.46, 0, 0);
+      bench = { ...selected, id: 'cobbler-bench', kind: 'cobblerBench', name: 'Cobbler’s bench', stage: 2, home: p.id,
+        workAt: { x: stand.x, y: stand.y, heading: p.a - door * Math.PI / 2 } };
+    }
+  }
   for (const p of map.places) {
     if (p.kind !== 'cottage' || p.stage !== 2) continue;
     const door = Math.sign((p.at[0] - p.x) * -Math.sin(p.a) + (p.at[1] - p.y) * Math.cos(p.a)) || 1;
@@ -79,7 +94,13 @@ export function parishLayout(map) {
     return [x, y, 0.66, 0];
   }) : [];
   for (const pile of piles) pile.logs = woodLogs(pile);
-  return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block };
+  return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench };
+}
+
+export function atCobblerBench(position, actor, bench) {
+  if (!bench || position.moving || actor.action.job !== cobblerJob || actor.action.phase !== 'working' ||
+      actor.action.target !== bench.home) return position;
+  return { ...position, ...bench.workAt };
 }
 
 // The flock as drawn: the grown sheep in their places, and each lamb at its mother's side, small and

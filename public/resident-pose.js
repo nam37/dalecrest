@@ -6,7 +6,7 @@ export const residentScale = actor => actor.child ? 0.56 + Math.min(13, Math.max
 const tools = {
   cut: 'axe', build: 'mallet', mend: 'mallet', harvest: 'sickle', weed: 'hoe', bait: 'rod',
   bake: 'peel', draw: 'pail', waterBarley: 'pail', fish: 'rod', mill: 'sack', weave: 'shuttle',
-  keep: 'board', report: 'board', fetchWood: 'bundle',
+  keep: 'board', report: 'board', fetchWood: 'bundle', cobbleShoes: 'mallet',
 };
 
 // What someone has in hand on the way somewhere: the goods of a delivery, or the tool of the work they
@@ -16,13 +16,14 @@ const loads = { grain: 'sack', flour: 'sack', wood: 'bundle', cloth: 'bolt', lea
 function carried(action) {
   if (action?.kind === 'carrying' && action.phase === 'travelling') return 'bundle';
   if (action?.phase !== 'travelling') return null;
+  if (action.kind === 'chore' && action.job === 'draw') return 'pail';
   if (action.carrying) return loads[Object.keys(action.carrying)[0]] ?? 'basket';
   return action.kind === 'work' && action.job !== 'fetchWood' && Object.hasOwn(tools, action.job) ? tools[action.job] : null;
 }
 
 export function residentActivity(actor, moving) {
   const { kind, phase, job, queued, cast } = actor.action ?? {};
-  const working = !moving && phase === 'working' && !queued && (kind === 'work' || kind === 'report');
+  const working = !moving && phase === 'working' && !queued && (kind === 'work' || kind === 'report' || kind === 'chore');
   return { kind, working, job: kind === 'report' ? 'report' : job === 'fish' && !cast ? 'bait' : job, carry: moving ? carried(actor.action) : null };
 }
 
@@ -57,6 +58,9 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     // Brace the piece in one hand and tap it with the mallet.
     const tap = Math.pow(Math.max(0, Math.sin(t * (job === 'build' ? 5 : 7))), 2);
     armR = -1.2 - 0.85 * tap; armL = -1.19; lean = -0.2; nod = 0.19;
+  } else if (working && job === 'cobbleShoes') {
+    const tap = Math.pow(Math.max(0, Math.sin(t * 9)), 2);
+    armR = -1.14 - 0.32 * tap; armL = -1.08; lean = -0.29; nod = 0.24;
   } else if (working && (job === 'harvest' || job === 'weed' || job === 'bait')) {
     // Bent to the corn, sweeping the sickle across.
     lean = -0.62; armR = -0.75 + Math.sin(t * 2.6) * 0.28; spreadR = -0.13 + Math.sin(t * 2.6) * 0.55; armL = -0.95; nod = 0.25;

@@ -110,7 +110,7 @@ test('another stretch with the same friend follows the visit chosen, and a visit
 
 test('a fresh visit records where the same person went, even if their destination changed while waiting', () => {
   const village = createVillage();
-  village.world.minute = 1440 + 600;
+  village.world.minute = 1440 + 1080;
   const edith = village.actors.find(actor => actor.id === 'edith');
   const oswin = village.actors.find(actor => actor.id === 'oswin');
   oswin.action = { kind: 'work', job: 'cut', label: 'Cutting firewood', target: 'wood', phase: 'working', remaining: 40 };

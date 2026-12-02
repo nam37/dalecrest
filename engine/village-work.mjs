@@ -3,9 +3,10 @@ import { nextOutdoorStart, SPELL, weatherAt } from './seasons.mjs';
 import { addFishingBank, forageJobs, LINE_WEAR_LIMIT, offerForaging, provisions } from './foraging.mjs';
 import { FIELD_HOLDS, growing, ripeningOn } from './stores.mjs';
 import { finishVisitor, visitorChoices, visitorJobs, visitorObstacle } from './visitors.mjs';
-import { finishHousehold, householdChoices, householdContext, householdJobs, householdObstacle, prepareHousehold } from './households.mjs';
+import { finishHousehold, householdChoices, householdContext, householdJobs, householdObstacle, prepareHousehold, sweepCottage } from './households.mjs';
 import { normalizeFreshFood } from './fresh-food.mjs';
-import { shoeJob, shoeRepair, wornShoes } from './footwear.mjs';
+import { cobblerJob, cobblerJobs, cobblerOf, shoeCustomer, shoeJob, shoePickupJob, shoeRepair, wornShoes } from './footwear.mjs';
+import { tradeOpen } from './workday.mjs';
 import { seeShelves, storehouseOf } from './storehouse.mjs';
 import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from './smallholding.mjs';
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
@@ -18,6 +19,7 @@ export const villageJobs = {
   ...visitorJobs,
   ...farmJobs,
   ...alehouseJobs,
+  ...cobblerJobs,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
   waterBarley: { label: 'Watering the barley strip', task: 'watering', duration: 29, takes: { water: 2 }, makes: {} },
@@ -99,8 +101,20 @@ export function ownWorkChoices(actor, state, offer, weary) {
   if (world.minute >= cottage?.sweepDue) offer('sweep', actor.home, 36 - weary, 'The cottage needs sweeping. A clean room is easier to rest in.');
   if (world.minute >= cottage?.floorDue) offer('repairFloor', actor.home, 51 - weary * 0.6, 'A rotten board makes the cottage draughty.');
   const storehouse = storehouseOf(map);
-  if (storehouse && wornShoes(actor)) {
+  if (storehouse && wornShoes(actor) && !actor.shoeRepairReady) {
     offer(shoeJob, storehouse.id, 54 - weary, 'One piece of leather would re-sole my shoes and make long walks less tiring.');
+  }
+  if (actor.shoeRepairReady) {
+    const ready = actor.shoeRepairReady;
+    offer(shoePickupJob, ready.site, 68 - weary, 'My shoes are ready at the cottage.', { shoeOrderId: ready.orderId });
+  }
+  if (actor === cobblerOf(state) && tradeOpen('mend', world.minute)) {
+    for (const order of Object.values(world.helpRequests || {})) {
+      if (order.status !== 'accepted' || world.minute + cobblerJobs[cobblerJob].duration > order.due) continue;
+      const customer = shoeCustomer(state, actor, order);
+      if (customer) offer(cobblerJob, actor.home, 74 - weary, 'I promised to mend ' + customer.name + '’s shoes.',
+        { commitmentId: order.id, label: 'Re-soling ' + customer.name + '’s shoes at the bench' });
+    }
   }
   offerForaging(actor, state, offer, sky, daylight, weary);
   farmChoices(actor, state, offer, weary, daylight);
@@ -116,7 +130,14 @@ export function villageWorkObstacle(actor, state, sky) {
   if (Object.hasOwn(householdJobs, job)) return householdObstacle(actor, world);
   if (Object.hasOwn(visitorJobs, job)) return visitorObstacle(actor, world);
   if (Object.hasOwn(farmJobs, job)) return farmObstacle(world, job);
-  if (job === shoeJob && !wornShoes(actor)) return 'the shoes did not need mending';
+  if (job === shoeJob && (!wornShoes(actor) || actor.shoeRepairReady)) return 'the shoes no longer needed mending';
+  if (job === shoePickupJob && (actor.shoeRepairReady?.orderId !== actor.action.shoeOrderId || actor.shoeRepairReady?.site !== target)) {
+    return 'there was no pair waiting at this cottage';
+  }
+  if (job === cobblerJob) {
+    const order = world.helpRequests?.[commitmentId];
+    if (actor.home !== target || order?.status !== 'accepted' || !shoeCustomer(state, actor, order)) return 'the shoe order was no longer open at this bench';
+  }
   if (job === 'weed' && !(world.barleyStrip?.weeds >= 2)) return 'the strip had already been weeded';
   if (job === 'waterBarley' && (!(world.barleyStrip?.moisture <= 1) || sky.rain || sky.snow)) return 'the strip no longer needed watering';
   if (job === bedJob) {
@@ -129,8 +150,19 @@ export function villageWorkObstacle(actor, state, sky) {
   return null;
 }
 
-export function finishVillageWork(actor, { world, map }, spec) {
+export function finishVillageWork(actor, state, spec) {
+  const { world, map } = state;
   const { job, target } = actor.action;
+  if (job === cobblerJob) {
+    const order = world.helpRequests[actor.action.commitmentId];
+    const customer = shoeCustomer(state, actor, order);
+    customer.shoeRepairReady = { orderId: order.id, site: target, cobblerId: actor.id };
+    return 're-soled ' + customer.name + '’s shoes and left them ready to collect';
+  }
+  if (job === shoePickupJob) {
+    actor.shoeWear = 0;
+    return 'collected their re-soled shoes from the cobbler’s cottage';
+  }
   if (job === 'brewAle') return finishBrew(world);
   if (job === 'hostAlehouse') return 'hosted the trial evening at ' + place(map, target).name;
   if (Object.hasOwn(householdJobs, job)) return finishHousehold(actor, world, spec.takes);
@@ -155,7 +187,7 @@ export function finishVillageWork(actor, { world, map }, spec) {
     return request ? 'repaired ' + request.asker + '’s broken bed' : 'repaired the broken bed at home';
   }
   if (job === 'sweep') {
-    world.cottages[target].sweepDue = world.minute + 3 * DAY;
+    sweepCottage(world.cottages[target], world.minute);
     return 'swept the hearth and cottage floor';
   }
   if (job === 'repairFloor') {
@@ -175,7 +207,8 @@ export function ownWorkContext(actor, world) {
       barleyReady: world.fields[strip.site] >= 3 } }),
     ...(cottage?.brokenBed && { ownBed: 'Broken. Rest at home restores less energy until the bed is repaired.' }),
     ...(chores.length && { ownCottage: chores }),
-    ...(wornShoes(actor) && { ownShoes: 'My soles are worn through. Long walks tire me more until I re-sole my shoes.' }),
+    ...(wornShoes(actor) && { ownShoes: actor.shoeRepairReady ? 'My re-soled shoes are ready for me to collect at the cobbler’s cottage.'
+      : 'My soles are worn through. Long walks tire me more until they are re-soled.' }),
     ...householdContext(actor, world, world.hearthRate || 0),
     ...(actor.fishing && { fishingGear: { bait: actor.fishing.bait, poleNeedsRepair: actor.fishing.wear >= LINE_WEAR_LIMIT } })
   };

@@ -10,14 +10,14 @@ import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './cl
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 
 import { drawMapFigure } from './map-figure.js';
-import { drawAnimal, drawBeast, drawCart, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawWoodpile } from './map-parish.js';
+import { cobblerSign, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
 import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
 import { wildlife } from './wildlife.js';
-import { appleSpots, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 
@@ -1187,6 +1187,7 @@ export function createMap(canvas, onSelect, cards) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.drawImage(paper, 0, 0, w, h);
     for (const pile of look.parish.piles) drawWoodpile(c, pile, world, look.snow, toScreen, view.scale);
+    if (look.parish.bench) drawCobblerBench(c, look.parish.bench, toScreen, view.scale);
     drawRicks(c, ricksOf(map, world), toScreen, view.scale, look.sun, look.snow);
     for (const animal of visibleSheep(look.parish, world)) drawAnimal(c, animal, still, toScreen, view.scale, look.sun);
     for (const animal of cattle) drawAnimal(c, animal, still, toScreen, view.scale, look.sun);
@@ -1362,7 +1363,7 @@ export function createMap(canvas, onSelect, cards) {
     for (const [index, actor] of actors.entries()) {
       const at = motion.at(actor.id, time);
       if (!at) continue;
-      const p = play.place(actor.id, anglers.place(actor.id, at, stepped), stepped);
+      const p = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, stepped), stepped), actor, look.parish.bench);
       drawnAt.set(actor.id, p);
       if (look.snow >= 0.25 && !indoors(actor)) tracks.step(actor.id, p, clock);
       const home = indoors(actor) && insideAt(actor.action.target);
@@ -1482,7 +1483,8 @@ export function createMap(canvas, onSelect, cards) {
       const roof = m && indoors(m.actor) ? m.actor.action.target : null;
       cardBody.replaceChildren(m ? cards.resident(m.actor, roof ? actors.filter(a => a !== m.actor && indoors(a) && a.action.target === roof) : [])
         : note.moot ? cards.moot(note.moot)
-        : note.building ? cards.building(note.building, actors.filter(a => a.action.phase === 'working' && a.action.remaining > 0 && a.action.target === note.building.id))
+        : note.building ? cards.building(note.building, actors.filter(a => a.action.phase === 'working' &&
+          a.action.remaining > 0 && a.action.target === (note.building.home ?? note.building.id)))
         : cards.event?.(note.events, note) ?? '');
       cardBody.scrollTop = scrollTop;
       if (focusedLink) [...cardBody.querySelectorAll('a')].find(a => a.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
@@ -1597,7 +1599,9 @@ export function createMap(canvas, onSelect, cards) {
       clampView(); canvas.style.cursor = 'grabbing'; redraw(); return;
     }
     const p = placeAt(sx, sy), building = cards?.canOpenBuilding?.(p);
-    const hit = nearest(sx, sy, building ? 8 : 15), note = hit || !card ? null : noteAt(sx, sy);
+    const sign = p?.kind === 'cobblerBench';
+    const hit = sign ? null : nearest(sx, sy, building ? 8 : 15);
+    const note = hit || !card || sign ? null : noteAt(sx, sy);
     const who = card ? hit?.id ?? (!building ? lodger(p, false) : null) : null;
     let text = who ? null : hit?.name;
     if (!text && !who && !note && p && pinnedMark?.building?.id !== p.id) {
@@ -1614,6 +1618,12 @@ export function createMap(canvas, onSelect, cards) {
   function placeAt(sx, sy) {
     if (!map) return null;
     const [wx, wy] = toWorld(sx, sy);
+    const bench = look.parish.bench;
+    if (bench && cards?.canOpenBuilding?.(bench)) {
+      const [x, y] = toScreen(bench.x, bench.y);
+      const sign = cobblerSign(x, y, view.scale);
+      if (Math.abs(sx - sign.x) <= sign.size / 2 + 2 && Math.abs(sy - sign.y) <= sign.size / 2 + 2) return bench;
+    }
     return map.places.find(q => q.w ? Math.abs((wx - q.x) * Math.cos(q.a) + (wy - q.y) * Math.sin(q.a)) < q.w / 2 && Math.abs(-(wx - q.x) * Math.sin(q.a) + (wy - q.y) * Math.cos(q.a)) < q.d / 2 : q.kind === 'well' && Math.hypot(wx - q.x, wy - q.y) < 0.8) || null;
   }
   const buildingMark = site => ({ key: 'building:' + site.id, x: site.x, y: site.y, building: site });
@@ -1630,12 +1640,13 @@ export function createMap(canvas, onSelect, cards) {
     pointers.delete(e.pointerId);
     if (tapped) {
       const [sx, sy] = local(e), site = placeAt(sx, sy), publicBuilding = cards?.canOpenBuilding?.(site);
-      const hit = nearest(sx, sy, publicBuilding ? 8 : e.pointerType === 'touch' ? 22 : 15);
-      const note = hit || !card ? null : noteAt(sx, sy);
+      const sign = site?.kind === 'cobblerBench';
+      const hit = sign ? null : nearest(sx, sy, publicBuilding ? 8 : e.pointerType === 'touch' ? 22 : 15);
+      const note = hit || !card || sign ? null : noteAt(sx, sy);
       const building = !hit && !note && publicBuilding ? buildingMark(site) : null;
       const id = hit?.id ?? (card && !note && !building ? lodger(site, true) : null);
       if (id) onSelect?.(id);
-      if (building) steered();
+      if (building) { hover = null; steered(); }
       // Choose first so a render for the previous selection cannot clear the new pin.
       if (card) keepCard(id, note ?? (pinnedMark?.key === building?.key ? null : building));
     }
@@ -1706,13 +1717,13 @@ export function createMap(canvas, onSelect, cards) {
       const ground = next.seed + ':' + JSON.stringify(next.terrain.fell ?? 0);
       if (!look || ground !== look.ground) { look = prepare(next); look.ground = ground; }
       map = next; locations = names;
+      look.parish = parishLayout(map);
       if (pinnedMark?.building) {
-        const site = map.places.find(p => p.id === pinnedMark.building.id);
+        const site = pinnedMark.building.kind === 'cobblerBench' ? look.parish.bench : map.places.find(p => p.id === pinnedMark.building.id);
         if (site) pinnedMark = buildingMark(site);
         else dismissCard();
       }
       look.chains = chains(map);
-      look.parish = parishLayout(map);
       // Game and fish keep their places until the map itself changes under them.
       const wildKey = [map.seed, map.places.length, map.edges.length, map.trees.length].join(':');
       if (wildKey !== look.wildKey) { look.wildKey = wildKey; look.wild = wildlife(map); }

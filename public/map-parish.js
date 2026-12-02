@@ -283,3 +283,28 @@ export function drawRicks(c, ricks, toScreen, scale, sun = PLAIN_LIGHT, snow = 0
     c.restore();
   }
 }
+export function cobblerSign(x, y, scale) {
+  const size = Math.max(10, Math.min(18, scale * 0.87));
+  return { x: x + size * 0.34, y: y - size * 0.65, size };
+}
+
+export function drawCobblerBench(c, bench, toScreen, scale) {
+  const [x, y] = toScreen(bench.x, bench.y);
+  c.save(); c.translate(x, y); c.rotate(bench.a); c.scale(scale * bench.w / 1.55, scale * bench.d / 0.65);
+  c.fillStyle = '#3d2e2055'; c.fillRect(-0.71, -0.17, 1.62, 0.62);
+  c.fillStyle = '#775334'; c.strokeStyle = '#503822'; c.lineWidth = 0.09;
+  c.fillRect(-0.78, -0.33, 1.56, 0.66); c.strokeRect(-0.78, -0.33, 1.56, 0.66);
+  c.fillStyle = '#c49c65'; c.fillRect(-0.71, -0.28, 1.42, 0.25); c.fillRect(-0.71, 0.03, 1.42, 0.23);
+  c.fillStyle = '#5c3929'; c.fillRect(-0.55, -0.16, 0.42, 0.31);
+  c.restore();
+  // A pale trade sign above the worktop stays readable at the village overview scale.
+  const sign = cobblerSign(x, y, scale), { size } = sign;
+  c.save(); c.translate(sign.x, sign.y);
+  c.fillStyle = '#f3e5bf'; c.strokeStyle = '#694a33'; c.lineWidth = 1;
+  c.fillRect(-size / 2, -size * 0.44, size, size * 0.88); c.strokeRect(-size / 2, -size * 0.44, size, size * 0.88);
+  c.scale(size, size); c.fillStyle = '#694a33'; c.beginPath();
+  for (const [i, [u, v]] of [[-0.22, -0.29], [0.04, -0.29], [0.04, 0.04], [0.28, 0.09], [0.32, 0.24], [-0.24, 0.24]].entries()) {
+    if (!i) c.moveTo(u, v); else c.lineTo(u, v);
+  }
+  c.closePath(); c.fill(); c.restore();
+}

@@ -21,6 +21,8 @@ function standingOf(actor) {
   else if (a.kind === 'conversation') [weight, kicker] = [8.5, 'A word with a neighbour'];
   else if (a.kind === 'meeting' || a.kind === 'ballot') [weight, kicker] = [8, 'At the moot'];
   else if (a.kind === 'teach' || a.kind === 'lesson') [weight, kicker] = [7, 'Lessons at the hall'];
+  else if (a.kind === 'chore' && a.job === 'draw') [weight, kicker] = [5.5, 'At the well'];
+  else if (a.kind === 'chore') [weight, kicker] = [5.5, 'Helping at home'];
   else if (a.kind === 'kindling' || a.kind === 'carrying') [weight, kicker] = [5.5, 'Helping at home'];
   else if (a.kind === 'play') [weight, kicker] = [4.5, 'At play'];
   else if (a.kind === 'civic') [weight, kicker] = [8, 'Village affairs'];
@@ -29,7 +31,7 @@ function standingOf(actor) {
   else if (a.kind === 'inspect') [weight, kicker] = [6.5, 'Counting the stores'];
   else if (a.kind === 'review') [weight, kicker] = [6, 'Thinking over a request'];
   else if (a.kind === 'report') [weight, kicker] = [5.5, 'Gathering the news'];
-  else if (a.kind === 'social') [weight, kicker] = [5.5, 'Visiting'];
+  else if (a.kind === 'social') [weight, kicker] = [5.5, a.workplaceVisit ? 'Stopping by' : 'Visiting'];
   else if (a.kind === 'work') [weight, kicker] = [5, 'At work'];
   else if (a.kind === 'food') [weight, kicker] = [3.5, 'A meal'];
   else if (a.kind === 'leisure') [weight, kicker] = [3, 'At leisure'];

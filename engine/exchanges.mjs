@@ -4,6 +4,7 @@ import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen } from './req
 import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
 import { BREAD_LOW, storeFact } from './storehouse.mjs';
+import { canOrderShoes, canPromiseShoes, cobblerJob, cobblerOf, shoeCustomer, shoeJob, shoeOrder, shoePickupJob } from './footwear.mjs';
 
 const supplies = {
   wood: { job: 'cut', terms: 'stack three bundles of firewood', low: 3, units: 3 },
@@ -99,7 +100,8 @@ export function canContact(actor, other, minute) {
     (other.action.phase !== 'travelling' && near(actor, other)));
 }
 
-export function bedConversationChoices(actor, { actors, world }, menu) {
+export function repairConversationChoices(actor, state, menu) {
+  const { actors, world } = state;
   const request = bedRepairRequest(actor, world);
   if (world.cottages?.[actor.home]?.brokenBed && !request && actor.id !== 'thomas' && !actor.askedAbout?.thomas?.bed) {
     const thomas = actors.find(other => other.id === 'thomas');
@@ -111,13 +113,24 @@ export function bedConversationChoices(actor, { actors, world }, menu) {
       });
     }
   }
+  const cobbler = cobblerOf(state);
+  if (cobbler && actor !== cobbler && canContact(actor, cobbler, world.minute) && canOrderShoes(actor, world)) {
+    const target = cobbler.action.target;
+    menu.set(['ask', cobbler.id, 'shoes', target].join(':'), {
+      kind: 'conversation', verb: 'ask', label: 'Ask ' + cobbler.name + ' to re-sole my worn shoes', target,
+      friendId: cobbler.id, onSpot: near(actor, cobbler), remaining: 2, item: 'shoes',
+    });
+  }
   for (const r of Object.values(actor.helpBook || {})) {
-    if (r.job !== bedJob || r.helperId !== actor.id || r.status !== 'asked' || r.due < world.minute) continue;
+    if (r.helperId !== actor.id || r.status !== 'asked' || r.due < world.minute) continue;
+    if (r.job !== bedJob && (r.job !== cobblerJob || !shoeCustomer(state, actor, r))) continue;
     const asker = actors.find(other => other.id === r.askerId);
     if (!asker || !canContact(actor, asker, world.minute)) continue;
+    const terms = r.job === bedJob ? 'repair the bed' : r.terms;
     for (const verb of ['accept', 'decline']) {
+      if (verb === 'accept' && r.job === cobblerJob && !canPromiseShoes(world)) continue;
       menu.set([verb, asker.id, r.id, asker.action.target].join(':'), {
-        kind: 'conversation', verb, label: verb === 'accept' ? 'Promise ' + asker.name + ' to repair the bed' : 'Tell ' + asker.name + ' I cannot repair the bed',
+        kind: 'conversation', verb, label: verb === 'accept' ? 'Promise ' + asker.name + ' to ' + terms : 'Tell ' + asker.name + ' I cannot ' + terms,
         target: asker.action.target, friendId: asker.id, onSpot: near(actor, asker), remaining: 2, requestId: r.id
       });
     }
@@ -164,7 +177,7 @@ export function conversationChoices(actor, state, menu) {
       offer('ask', 'Ask ' + other.name + ' (' + other.role + ') to ' + spec.terms +
         (item === 'bread' ? '' : fact.topic === 'oven' ? ' for the oven' : ' for the village'), { item, fact }, item + '-' + fact.id);
     }
-    for (const r of requests.filter(r => !r.site && r.helperId === actor.id && r.askerId === other.id && r.status === 'asked')) {
+    for (const r of requests.filter(r => !r.site && r.job !== cobblerJob && r.helperId === actor.id && r.askerId === other.id && r.status === 'asked')) {
       for (const verb of ['accept', 'decline']) {
         offer(verb, (verb === 'accept' ? 'Promise ' : 'Tell ') + other.name +
           (verb === 'accept' ? ' to ' : ' I decline to ') + r.terms,
@@ -184,7 +197,7 @@ export function conversationChoices(actor, state, menu) {
       offer('release', 'Tell ' + other.name + ' I no longer need help to ' + r.terms, review, key);
     }
   }
-  for (const r of requests.filter(r => !r.site && r.helperId === actor.id && r.status === 'accepted')) {
+  for (const r of requests.filter(r => !r.site && r.job !== cobblerJob && r.helperId === actor.id && r.status === 'accepted')) {
     const shift = [...menu.values()].find(a => a.job === r.job && !a.commitmentId);
     if (shift) menu.set('help:' + r.id + ':' + shift.target, { ...shift, commitmentId: r.id,
       label: shift.label + ' for ' + r.asker + ' as promised' });
@@ -326,6 +339,16 @@ export function finishConversation(actor, state, emit) {
     world.helpRequests[id] = agreement;
     markSpoken(actor, other, 'askedAbout', 'bed', id);
     text = actor.name + ' asked ' + other.name + ' to repair the broken bed by ' + villageTime(agreement.due) + '.';
+  } else if (verb === 'ask' && item === 'shoes') {
+    if (other !== cobblerOf(state) || !canOrderShoes(actor, world)) {
+      return missedConversation(actor, minute, emit, 'a new shoe repair was no longer possible');
+    }
+    const id = [actor.id, other.id, item, minute].join('-');
+    agreement = { id, askerId: actor.id, asker: actor.name, helperId: other.id, helper: other.name,
+      item, job: cobblerJob, terms: 're-sole the shoes', since: minute, due: minute + 2880, status: 'asked' };
+    (world.helpRequests ??= {})[id] = agreement;
+    actor.lastShoeOrderAt = minute;
+    text = actor.name + ' asked ' + other.name + ' to re-sole a pair of worn shoes by ' + villageTime(agreement.due) + '.';
   } else if (verb === 'ask') {
     const id = [actor.id, other.id, item, minute].join('-');
     agreement = { id, askerId: actor.id, asker: actor.name, helperId: other.id, helper: other.name,
@@ -338,6 +361,12 @@ export function finishConversation(actor, state, emit) {
     text = actor.name + ' told ' + other.name + ' about the ' + item + ' reserve and asked for help to ' +
       agreement.terms + ' by ' + villageTime(agreement.due) + '.';
   } else {
+    if (request.job === cobblerJob && !shoeCustomer(state, actor, request)) {
+      return missedConversation(actor, minute, emit, 'the customer no longer needed the shoe repair');
+    }
+    if (verb === 'accept' && request.job === cobblerJob && !canPromiseShoes(world)) {
+      return missedConversation(actor, minute, emit, 'there was no longer enough leather to promise another repair');
+    }
     request.status = verb === 'accept' ? 'accepted' : 'declined';
     agreement = request;
     if (verb === 'accept') rely(other, actor.id, 2, minute, actor.name + ' promised to ' + request.terms + '.');
@@ -377,19 +406,46 @@ export function recordPrivateReview(actor, minute, emit) {
   emit('social', text, [actor.id], { verb, requestId, evidence: update, traceId: basis?.trace ?? null });
 }
 
-export function settleHelp(actor, world, delta, emit) {
+export function settleHelp(actor, { world, actors }, delta, emit) {
   const r = world.helpRequests?.[actor.action.commitmentId];
   if (!r || r.helperId !== actor.id || r.status !== 'accepted' || world.minute > r.due) return;
-  const completed = r.job === bedJob ? actor.action.target === r.site && world.cottages?.[r.site]?.brokenBed === false : delta[r.item] >= r.quantity;
+  const customer = r.job === cobblerJob && actors.find(person => person.id === r.askerId);
+  const completed = r.job === bedJob ? actor.action.target === r.site && world.cottages?.[r.site]?.brokenBed === false
+    : r.job === cobblerJob ? customer?.shoeRepairReady?.orderId === r.id
+    : delta[r.item] >= r.quantity;
   if (!completed) return;
   r.status = 'kept';
   actor.observations.lastWork.kept = true;
   saveRequest(actor, r);
   actor.helpBook[r.id].proof = actor.observations.lastWork;
+  if (customer) {
+    saveRequest(customer, r);
+    learn(customer, world.minute, 'their shoes are ready at the cobbler’s cottage');
+  }
   delete world.helpRequests[r.id];
   const text = actor.name + ' completed the promised shift for ' + r.asker + '.';
   remember(actor, world.minute, text, [actor.id], 'work');
-  emit('social', text, [actor.id], { verb: 'kept', requestId: r.id, terms: { ...r }, traceId: actor.action.basis?.trace ?? null });
+  emit('social', text, customer ? [actor.id, customer.id] : [actor.id],
+    { verb: 'kept', requestId: r.id, terms: { ...r }, traceId: actor.action.basis?.trace ?? null }, customer ? actor.action.target : undefined);
+}
+
+export function settleShoeWork(actor, { world, actors }, emit) {
+  if (actor.action.job === shoePickupJob) {
+    const { cobblerId } = actor.shoeRepairReady;
+    rely(actor, cobblerId, 9, world.minute, 'Collected the shoes that the cobbler promised to mend.');
+    warm(actor, cobblerId, 2, world.minute);
+    delete actor.shoeRepairReady;
+  } else if (actor.action.job === shoeJob) {
+    const order = shoeOrder(actor, world);
+    if (!order) return;
+    order.status = 'released';
+    saveRequest(actor, order);
+    const helper = actors.find(person => person.id === order.helperId);
+    if (helper) saveRequest(helper, order);
+    delete world.helpRequests[order.id];
+    emit('social', actor.name + ' repaired their own shoes. The request for the cobbler was closed.', [actor.id],
+      { verb: 'release', requestId: order.id, terms: { ...order }, closedOpenRequest: true });
+  }
 }
 
 export function expireHelp({ world, actors }, emit) {
