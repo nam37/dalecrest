@@ -1,7 +1,40 @@
-import { animalCoats, animalPose, fenceSpans, logsIn } from './parish.js';
+import { alehouseLanternAt, animalCoats, animalPose, displayedStock, fenceSpans, logsIn, storehouseStacks } from './parish.js';
 import { blend, PLAIN_LIGHT } from './ambient.js';
 
 const tau = Math.PI * 2;
+
+export function drawStorehouseStock(c, site, world, screen, scale) {
+  const [x, y] = screen(site.x, site.y);
+  c.save();
+  c.translate(x, y); c.rotate(site.a); c.scale(scale, scale);
+  c.lineWidth = Math.max(0.035, 0.65 / scale);
+  for (const { item, tint, slots } of storehouseStacks(site)) {
+    const count = displayedStock(world, item);
+    c.fillStyle = tint; c.strokeStyle = '#544732';
+    for (const [u, v] of slots.slice(0, count)) {
+      c.beginPath();
+      if (item === 'cloth') c.rect(u - 0.16, v - 0.09, 0.32, 0.18);
+      else c.ellipse(u, v, item === 'bread' ? 0.19 : 0.14, 0.13, 0, 0, tau);
+      c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(u - 0.08, v); c.lineTo(u + 0.08, v); c.stroke();
+    }
+  }
+  c.restore();
+}
+
+export function drawAlehouseLantern(c, site, screen, scale) {
+  const { u, v } = alehouseLanternAt(site), co = Math.cos(site.a), si = Math.sin(site.a);
+  const [x, y] = screen(site.x + u * co - v * si, site.y + u * si + v * co);
+  const radius = Math.max(12, scale * 1.4), size = Math.max(4, scale * 0.24);
+  const halo = c.createRadialGradient(x, y, 0, x, y, radius);
+  halo.addColorStop(0, 'rgba(255,188,85,.7)'); halo.addColorStop(1, 'rgba(255,171,71,0)');
+  c.save();
+  c.fillStyle = halo; c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  c.fillStyle = '#ffdc87'; c.strokeStyle = '#62472f'; c.lineWidth = Math.max(0.8, size * 0.15);
+  c.fillRect(x - size / 2, y - size * 0.63, size, size * 1.26);
+  c.strokeRect(x - size / 2, y - size * 0.63, size, size * 1.26);
+  c.restore();
+}
 
 // peas, for the kitchen garden, is how its pea rows stand (peaRows in touches.js): plants along each
 // row growing from seedlings to full leaf, white flowers and then pods, thinned out as they are

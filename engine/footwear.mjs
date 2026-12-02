@@ -5,6 +5,8 @@ export const SHOE_WEAR = 160;
 export const COBBLER_ID = 'thomas';
 export const shoeJob = 'repairShoes';
 export const cobblerJob = 'cobbleShoes';
+export const cobblerPracticeJob = 'sortLeather';
+export const COBBLER_PRACTICE_TO_TRAIN = 3;
 export const shoePickupJob = 'collectShoes';
 export const shoeRepair = { label: 'Mending my shoes', task: 'shoe repair', duration: 36,
   takes: { leather: 1 }, makes: {}, indoors: true };

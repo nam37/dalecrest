@@ -16,7 +16,8 @@ import { createPets } from './pets.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { ricksOf } from './touches.js';
-import { animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { STOREHOUSE } from '../engine/storehouse.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 import { sameGround } from './village-update.js';
@@ -352,14 +353,27 @@ function buildPlace(p, map, glow) {
     const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 0), mat('#5f7a45')); bush.position.set(along + 0.45, tall * 0.88 - 0.12, side * (d / 2 + 0.62)); bush.castShadow = true; g.add(bush);
     // A loft door high in the gable, where the beds are.
     g.add(box(0.05, 0.22, 0.2, '#4c3b29', w / 2 + 0.005, tall + 0.18, 0));
+    const { u, v, height } = alehouseLanternAt(p);
+    const lantern = new THREE.Group();
+    lantern.position.set(u, height, v);
+    const flame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.15, 0.12), mat('#efb454', { emissive: '#ffc057', emissiveIntensity: 1.4 }));
+    const light = new THREE.PointLight('#ffbd6d', 3, 2.8);
+    light.position.z = side * 0.13;
+    lantern.add(flame, light, box(0.16, 0.035, 0.16, timber, 0, 0.089), box(0.16, 0.027, 0.16, timber, 0, -0.089));
+    lantern.visible = false;
+    g.add(lantern);
+    g.userData.alehouseLantern = lantern;
   }
-  // Barrels and a stack of sacks stand by the storehouse door.
   if (p.kind === 'storehouse') {
-    for (const dx of [-0.7, -0.38]) {
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 10), mat('#8a6a44'));
-      barrel.position.set(along + dx, 0.16, side * (d / 2 + 0.28)); barrel.castShadow = true; g.add(barrel);
-    }
-    g.add(box(0.36, 0.16, 0.24, '#c8b48a', along + 0.62, 0.08, side * (d / 2 + 0.26)), box(0.3, 0.14, 0.2, '#bfa87c', along + 0.6, 0.23, side * (d / 2 + 0.26)));
+    g.userData.storehouseStock = storehouseStacks(p).map(({ item, tint, slots }) => ({ item, props: slots.map(([u, v]) => {
+      const prop = item === 'cloth' ? box(0.33, 0.16, 0.21, tint, u, 0.08, v)
+        : new THREE.Mesh(new THREE.CylinderGeometry(item === 'bread' ? 0.19 : 0.13, 0.12, item === 'bread' ? 0.15 : 0.3, 9), mat(tint));
+      if (item !== 'cloth') prop.position.set(u, item === 'bread' ? 0.075 : 0.15, v);
+      prop.castShadow = true;
+      prop.visible = false;
+      g.add(prop);
+      return prop;
+    }) }));
   }
   if (p.kind === 'oven') {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 6, 0, TAU, 0, Math.PI / 2), mat('#c2946e'));
@@ -475,7 +489,7 @@ export function createWalk(container, onSelect, onNote) {
   let wind = null, cover = null, field = null, fieldSeed = null, under = 0;
   // How far the wind has carried the rain and the snow, kept as a running sum so a shift of wind bends their path without a jump.
   const blown = [0, 0];
-  const piles = [], sheepModels = [], cattleModels = [];
+  const piles = [], alehouseLanterns = [], sheepModels = [], cattleModels = [];
   // Families' ox-carts and their oxen, built the first time each is needed.
   const cartModels = new Map();
   function makeCart() {
@@ -854,6 +868,12 @@ export function createWalk(container, onSelect, onNote) {
       const count = logsIn(pile, world);
       stack.children.forEach((log, index) => { log.visible = index < count; });
     }
+    for (const { site, lantern } of alehouseLanterns) lantern.visible = servingAle(site, world);
+    const stacks = scenery.get('place:' + STOREHOUSE)?.object?.userData.storehouseStock;
+    for (const { item, props } of stacks || []) {
+      const count = displayedStock(world, item);
+      props.forEach((prop, index) => { prop.visible = index < count; });
+    }
   }
 
   function moveAnimals(models, animals, time) {
@@ -946,7 +966,7 @@ export function createWalk(container, onSelect, onNote) {
       scenery.set(key, entry);
       return entry;
     }
-    wheels.length = piles.length = 0;
+    wheels.length = piles.length = alehouseLanterns.length = 0;
     dressed.fields = []; dressed.green = null; seasonKey = '';
     parish = parishLayout(map);
     solids = map.places.filter(p => p.w && p.kind !== 'field' && !isFarmSite(p.kind) && p.stage === 2).map(p => ({
@@ -961,10 +981,11 @@ export function createWalk(container, onSelect, onNote) {
       reuse('bridge:' + deck.a + ':' + deck.b, [deck.A, deck.B, deck.from, deck.to], () => ({ object: bridge(deck) }));
     }
     for (const p of map.places) {
-      const { green, field, wheel } = reuse('place:' + p.id, p, () => placeScenery(p));
+      const { green, field, wheel, object } = reuse('place:' + p.id, p, () => placeScenery(p));
       if (green) dressed.green = green;
       if (field) dressed.fields.push(field);
       if (wheel) wheels.push(wheel);
+      if (object?.userData.alehouseLantern) alehouseLanterns.push({ site: p, lantern: object.userData.alehouseLantern });
     }
     for (const garden of parish.gardens) reuse('garden:' + garden.id, garden, () => ({ object: buildGarden(garden) }));
     if (parish.bench) reuse('cobbler-bench', parish.bench, () => {
@@ -1487,8 +1508,8 @@ export function createWalk(container, onSelect, onNote) {
     update(rows, id, minute, motionMs, extras) {
       cold = extras?.coldHearths || [];
       world = extras?.world;
-      updateParish();
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
+      updateParish();
       for (const actor of actors) {
         const figure = figures.get(actor.id);
         if (!figure || (figure.userData.child === Boolean(actor.child) && figure.userData.appearanceKey === JSON.stringify(actor.appearance))) continue;

@@ -5,6 +5,7 @@
 import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOREHOUSE } from './storehouse.mjs';
 import { batchTotal, cottageBatches, larderFoods } from './fresh-food.mjs';
 import { place } from './roads.mjs';
+import { ageOf } from './calendar.mjs';
 
 export { LARDER_HOLDS };
 export const WOODPILE_HOLDS = 9;
@@ -169,9 +170,17 @@ export function burnHearths(world, homes, rate) {
 export function householdContext(actor, world, rate) {
   const cottage = world.cottages?.[actor.home];
   if (!cottage) return {};
+  const day = Math.floor(world.minute / 1440);
+  const today = minute => Math.floor(minute / 1440) === day;
+  const chores = { sweep: 'swept the cottage floor', kindling: 'brought home a bundle of kindling', draw: 'drew a pail for the common water reserve' };
   return { ownHousehold: {
     woodpile: Math.floor(cottage.woodpile * 10) / 10 + ' bundles' + (rate > 0 ? ', about ' + Math.floor(pileDays(cottage, rate)) + ' days at today’s cold' : ''),
     larder: cottage.larder + ' loaves',
-    ...(cottage.children?.length && { children: cottage.children.map(c => c.name) }),
+    ...(cottage.children?.length && { children: cottage.children.map(child => {
+      const activity = child.lastChoreDay === day ? chores[child.lastChore] : undefined;
+      return { name: child.name, age: ageOf(child, world.minute),
+        ...(today(child.missedBreakfastAt) && { breakfast: 'missed breakfast this morning' }),
+        ...((activity || today(child.lastLessonAt)) && { activity: activity || 'attended a letters lesson at the hall' }) };
+    }) }),
   } };
 }

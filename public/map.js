@@ -1,7 +1,7 @@
 // The plan view. Everything here is drawn from the village's stored map, so a new lane,
 // field or cottage appears as soon as the residents have made it.
 import { heightAt, TREE_LINE } from '/engine/terrain.mjs';
-import { bridgeDecks } from '/engine/roads.mjs';
+import { bridgeDecks, place } from '/engine/roads.mjs';
 import { clamp, rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
 import { light, hearths, indoors, yearLook, skyOver, sunOver, blend, frostOver, PLAIN_LIGHT } from '/ambient.js';
@@ -10,14 +10,15 @@ import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './cl
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 
 import { drawMapFigure } from './map-figure.js';
-import { cobblerSign, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawWoodpile } from './map-parish.js';
+import { cobblerSign, drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
 import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
 import { wildlife } from './wildlife.js';
-import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { storehouseOf } from '../engine/storehouse.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 
@@ -184,13 +185,6 @@ function building(c, p, line, lodgers, snowed = color => color, toward = PLAIN_L
     c.fillRect(-0.75, -side * hd - (side > 0 ? 0.7 : 0), 1.5, 0.7); c.strokeRect(-0.75, -side * hd - (side > 0 ? 0.7 : 0), 1.5, 0.7);
   }
   if (lodgers && p.kind === 'hall') { c.fillStyle = '#f3e4b1'; c.fillRect(-hw + 0.25, -0.14, 0.28, 0.28); }
-  // Barrels and sacks stand by the storehouse door.
-  if (p.kind === 'storehouse' && Math.abs(along) < hw) {
-    c.fillStyle = '#8a6a44'; c.strokeStyle = ink; c.lineWidth = line * 0.8;
-    for (const dx of [-0.75, -0.42, 0.55]) {
-      c.beginPath(); c.arc(along + dx, side * (hd + 0.32), 0.15, 0, Math.PI * 2); c.fill(); c.stroke();
-    }
-  }
   c.restore();
 }
 
@@ -1186,6 +1180,8 @@ export function createMap(canvas, onSelect, cards) {
     const sky = light(clock), lit = hearths(map, actors, cold), still = reduced.matches ? 0 : time;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.drawImage(paper, 0, 0, w, h);
+    const storehouse = storehouseOf(map);
+    if (storehouse) drawStorehouseStock(c, storehouse, world, toScreen, view.scale);
     for (const pile of look.parish.piles) drawWoodpile(c, pile, world, look.snow, toScreen, view.scale);
     if (look.parish.bench) drawCobblerBench(c, look.parish.bench, toScreen, view.scale);
     drawRicks(c, ricksOf(map, world), toScreen, view.scale, look.sun, look.snow);
@@ -1382,6 +1378,8 @@ export function createMap(canvas, onSelect, cards) {
     // Nearer figures overlap those behind them. The selected resident is drawn last of all.
     markers.sort((a, b) => Number(a.actor.id === selectedId) - Number(b.actor.id === selectedId) || a.y - b.y);
     const s = Math.max(11, Math.min(22, view.scale * 1.55));
+    const alehouse = place(map, world?.alehouseTrial?.site);
+    if (servingAle(alehouse, world)) drawAlehouseLantern(c, alehouse, toScreen, view.scale);
     // After dark everyone out of doors carries a lantern, and it lights the ground about them.
     const lamp = smooth(0.35, 0.6, sky.dark);
     if (lamp > 0.01) {

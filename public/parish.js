@@ -7,11 +7,41 @@ import { freeGround } from '../engine/sites.mjs';
 import { herdLoose } from '../engine/visitors.mjs';
 import { WOODPILE_HOLDS } from '../engine/households.mjs';
 import { farmSites, sheepCount, FRUIT_RIPE } from '../engine/smallholding.mjs';
-import { cobblerJob } from '../engine/footwear.mjs';
+import { cobblerJob, cobblerPracticeJob } from '../engine/footwear.mjs';
 
 function besideBuilding(p, u, v, w, d) {
   const c = Math.cos(p.a), s = Math.sin(p.a);
   return { x: p.x + u * c - v * s, y: p.y + u * s + v * c, w, d, a: p.a };
+}
+
+export function doorOf(p) {
+  const dx = p.at[0] - p.x, dy = p.at[1] - p.y, c = Math.cos(p.a || 0), s = Math.sin(p.a || 0);
+  const edge = p.w / 2 - 0.3;
+  return { along: clamp(dx * c + dy * s, -edge, edge), side: dy * c - dx * s > 0 ? 1 : -1 };
+}
+
+// Exterior stacks show empty, low, middling or full stocks without implying one prop per item.
+export function displayedStock(world, item) {
+  const amount = world?.supplies?.[item], capacity = world?.capacity?.[item];
+  return amount > 0 && capacity > 0 ? Math.ceil(clamp(amount / capacity) * 3) : 0;
+}
+
+export function storehouseStacks(site) {
+  const { along, side } = doorOf(site);
+  return [
+    { item: 'bread', u: along - 0.57, step: -0.08, v: 0.27, tint: '#b99762' },
+    { item: 'preserved', u: along + 0.62, step: 0.05, v: 0.26, tint: '#856543' },
+    { item: 'cloth', u: along + 1.08, step: 0.04, v: 0.26, tint: '#b48571' },
+  ].map(({ item, u, v, step, tint }) => ({ item, tint,
+    slots: Array.from({ length: 3 }, (_, i) => [u + i * step, side * (site.d / 2 + v + i * 0.3)]) }));
+}
+
+export const servingAle = (site, world) => site?.kind === 'alehouse' && site.stage === 2 &&
+  world?.alehouseTrial?.site === site.id && Boolean(world.alehouseTrial.current);
+
+export function alehouseLanternAt(p) {
+  const { along, side } = doorOf(p);
+  return { u: along - 0.42, v: side * (p.d / 2 + 0.11), height: 0.57 };
 }
 
 export function parishLayout(map) {
@@ -54,8 +84,10 @@ export function parishLayout(map) {
     const selected = reserve(options, 0.08);
     if (selected) {
       const stand = besideBuilding(selected, 0, door * 0.46, 0, 0);
+      const pupil = besideBuilding(selected, 0.41, -door * 0.44, 0, 0);
       bench = { ...selected, id: 'cobbler-bench', kind: 'cobblerBench', name: 'Cobbler’s bench', stage: 2, home: p.id,
-        workAt: { x: stand.x, y: stand.y, heading: p.a - door * Math.PI / 2 } };
+        workAt: { x: stand.x, y: stand.y, heading: p.a - door * Math.PI / 2 },
+        learnAt: { x: pupil.x, y: pupil.y, heading: p.a + door * Math.PI / 2 } };
     }
   }
   for (const p of map.places) {
@@ -98,9 +130,10 @@ export function parishLayout(map) {
 }
 
 export function atCobblerBench(position, actor, bench) {
-  if (!bench || position.moving || actor.action.job !== cobblerJob || actor.action.phase !== 'working' ||
-      actor.action.target !== bench.home) return position;
-  return { ...position, ...bench.workAt };
+  if (!bench || position.moving || actor.action.phase !== 'working' || actor.action.target !== bench.home) return position;
+  if (actor.action.job === cobblerJob) return { ...position, ...bench.workAt };
+  if (actor.action.job === cobblerPracticeJob) return { ...position, ...bench.learnAt };
+  return position;
 }
 
 // The flock as drawn: the grown sheep in their places, and each lamb at its mother's side, small and

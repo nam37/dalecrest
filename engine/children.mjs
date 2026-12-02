@@ -4,9 +4,12 @@ import { sweepCottage, WOODPILE_HOLDS } from './households.mjs';
 import { place, route, walkingSegment, walkingSpeed } from './roads.mjs';
 import { repairLoss, restDay } from './workday.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
+import { cobblerJob, cobblerOf, cobblerPracticeJob } from './footwear.mjs';
 
 const DAY = 1440;
 const LESSON_MINUTES = 75;
+const PRACTICE_MINUTES = 10;
+const PRACTICE_INTERVAL = 7 * DAY;
 const LESSON_DAYS = new Set(['Monday', 'Wednesday', 'Saturday']);
 const schoolAge = (child, minute) => ageOf(child, minute) >= 6 && ageOf(child, minute) < COMES_OF_AGE;
 const sunTime = minute => minute % DAY;
@@ -97,7 +100,33 @@ const actionFor = {
   draw: { kind: 'chore', job: 'draw', label: 'Drawing a pail of water', remaining: 12, reason: 'The common water reserve is low.' },
   kindling: { label: 'Gathering kindling', remaining: 12, reason: 'The woodpile at home is running low.' },
   carrying: { label: 'Taking kindling home', reason: 'The woodpile at home is running low.' },
+  apprentice: { job: cobblerPracticeJob, label: 'Sorting leather at the cobbler’s bench', remaining: PRACTICE_MINUTES,
+    reason: 'I can learn how to pick leather for a sole while the cobbler works.' },
 };
+
+function cobblerPupil(state, weather, lesson) {
+  const { world, map } = state, minute = world.minute, time = sunTime(minute);
+  if (lesson || time < 540 || time >= 960 || weather.rain > 0.7 || weather.snow > 0.5 || restDay(minute)) return;
+  const mentor = cobblerOf(state), action = mentor?.action;
+  if (action?.kind !== 'work' || action.job !== cobblerJob || action.target !== mentor.home || action.phase !== 'working'
+      || action.apprenticeTaught || action.remaining <= 0 || tooIll(mentor)) return;
+  const candidates = [];
+  const travel = Math.min(960 - time, action.remaining) - PRACTICE_MINUTES;
+  for (const cottage of Object.values(world.cottages || {})) {
+    if (cottage.hungry) continue;
+    for (const child of cottage.children || []) {
+      const age = ageOf(child, minute);
+      if (age < 11 || age >= COMES_OF_AGE || !child.action || child.action.kind === 'arrive' || child.action.kind === 'carrying'
+          || minute - (child.cobblerPractice?.lastAt ?? -Infinity) < PRACTICE_INTERVAL) continue;
+      if (child.action.kind === 'apprentice' && child.action.target === mentor.home) return { child, mentor };
+      if (travel < 0) continue;
+      const path = route(map, [child.position.x, child.position.y], mentor.home)?.pts;
+      if (path && walkingSegment({ child: true, age, position: child.position }, path, travel).passed === path.length) candidates.push(child);
+    }
+  }
+  candidates.sort((a, b) => (a.cobblerPractice?.sessions || 0) - (b.cobblerPractice?.sessions || 0));
+  if (candidates.length) return { child: candidates[0], mentor };
+}
 
 const choreOf = action => action?.kind === 'chore' ? action.job : action?.kind === 'carrying' ? 'kindling' : action?.kind;
 
@@ -115,7 +144,7 @@ function chooseChore(child, home, cottage, { world, map }, age, day, time, outdo
   if (available('sweep') && world.minute >= cottage.sweepDue) return ['sweep', home];
 }
 
-function chooseChild(child, home, cottage, state, age, lesson, weather) {
+function chooseChild(child, home, cottage, state, age, lesson, weather, workshop) {
   const { world } = state;
   const { minute } = world, time = sunTime(minute);
   if (child.action.kind === 'arrive' && child.action.phase === 'travelling') return ['arrive', home];
@@ -123,6 +152,7 @@ function chooseChild(child, home, cottage, state, age, lesson, weather) {
   if (age < 5 || time >= 1080) return ['rest', home];
   if (lesson && age >= 6 && age < COMES_OF_AGE && !cottage.hungry) return ['lesson', 'hall'];
   if (cottage.hungry && time < 680) return ['rest', home];
+  if (workshop?.child === child) return ['apprentice', workshop.mentor.home];
   const day = dayOf(minute), offset = Number(child.id.split('-').at(-1)) % 8 * 8;
   const outdoors = !(weather.rain > 0.7 || weather.snow > 0.5);
   if (age >= 6 && time >= 540 + offset && child.lastChoreDay !== day && !restDay(minute)) {
@@ -144,13 +174,14 @@ function setChildAction(child, activity, target, map) {
 
 function finishChore(child, home, day, chore, result, emit, site, effects) {
   child.lastChoreDay = day;
+  child.lastChore = chore;
   emit('work', fullName(child) + ' ' + result + '.', [child.id, ...(child.parents || [])],
     { chore, status: 'completed', home, ...effects }, site);
 }
 
-function stepChild(child, home, cottage, state, lesson, weather, emit) {
+function stepChild(child, home, cottage, state, lesson, weather, workshop, emit) {
   const { world, map } = state, age = ageOf(child, world.minute);
-  const [activity, target] = chooseChild(child, home, cottage, state, age, lesson, weather);
+  const [activity, target] = chooseChild(child, home, cottage, state, age, lesson, weather, workshop);
   setChildAction(child, activity, target, map);
   const action = child.action;
   if (action.phase === 'travelling') {
@@ -177,6 +208,14 @@ function stepChild(child, home, cottage, state, lesson, weather, emit) {
   if (action.kind === 'lesson' && lesson) {
     const pupil = lesson.pupils[child.id] ??= { id: child.id, name: fullName(child), minutes: 0 };
     pupil.minutes++;
+    child.lastLessonAt = world.minute;
+  } else if (action.kind === 'apprentice' && workshop?.child === child && --action.remaining <= 0) {
+    const { mentor } = workshop, sessions = (child.cobblerPractice?.sessions || 0) + 1;
+    child.cobblerPractice = { sessions, lastAt: world.minute, mentor: mentor.name };
+    mentor.action.apprenticeTaught = true;
+    emit('work', fullName(child) + ' sorted leather with ' + mentor.name + ' and learned how to pick a piece for a sole.',
+      [child.id, mentor.id], { apprenticeship: 'cobbling', sessions }, mentor.home);
+    setChildAction(child, 'rest', home, map);
   } else if (action.kind === 'chore' && --action.remaining <= 0) {
     const day = dayOf(world.minute);
     if (action.job === 'sweep' && action.target === home && world.minute >= cottage.sweepDue) {
@@ -208,8 +247,9 @@ export function tickChildren(state, weather, emit) {
   prepareChildren(state);
   const school = world.school, lesson = school?.lesson;
   const active = lesson?.lastMinute === world.minute ? lesson : null;
+  const workshop = cobblerPupil(state, weather, active);
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
-    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, emit);
+    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit);
   }
   if (lesson && (!active || actors.find(actor => actor.id === lesson.teacher)?.action.remaining === 0)) finishLesson(school, lesson, emit);
 }

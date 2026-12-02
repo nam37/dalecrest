@@ -16,11 +16,12 @@ const unseen = a => a?.phase === 'working' && (a.kind === 'rest' || a.indoors ||
 function standingOf(actor) {
   const a = actor.action || {};
   let weight, kicker;
-  if (a.kind === 'waiting') [weight, kicker] = [6, 'Making up their mind'];
+  if (a.kind === 'waiting') [weight, kicker] = [3.3, 'Making up their mind'];
   else if (a.commitmentId != null) [weight, kicker] = [9, 'Keeping a promise'];
   else if (a.kind === 'conversation') [weight, kicker] = [8.5, 'A word with a neighbour'];
   else if (a.kind === 'meeting' || a.kind === 'ballot') [weight, kicker] = [8, 'At the moot'];
   else if (a.kind === 'teach' || a.kind === 'lesson') [weight, kicker] = [7, 'Lessons at the hall'];
+  else if (a.kind === 'apprentice') [weight, kicker] = [6, 'Learning at the cobbler’s bench'];
   else if (a.kind === 'chore' && a.job === 'draw') [weight, kicker] = [5.5, 'At the well'];
   else if (a.kind === 'chore') [weight, kicker] = [5.5, 'Helping at home'];
   else if (a.kind === 'kindling' || a.kind === 'carrying') [weight, kicker] = [5.5, 'Helping at home'];

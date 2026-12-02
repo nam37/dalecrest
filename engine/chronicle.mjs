@@ -40,6 +40,7 @@ export function salienceOf(event) {
   if (Number.isFinite(event.salience)) return event.salience;
   const { type, outcome = {}, text = '' } = event;
   if (outcome.lesson && outcome.first) return 6;
+  if (outcome.apprenticeship && outcome.sessions === 1) return 4;
   if (outcome.flock) return 6;
   if (type === 'work') {
     if (outcome.commitmentId != null) return 5;

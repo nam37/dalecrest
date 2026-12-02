@@ -108,12 +108,13 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ? ' Reconsider whether you still need the help using the new information. Use only the offered choices. A reported delivery tells you how much was added. Supplies can be used afterward.' : '';
   const preference = outing ? ' Favor the preferred activity when the resident’s needs and responsibilities allow, and decide whether this is a good time to go.' : '';
   const resupply = restocking ? ' Favor processing an existing catch when the restocking opportunity advances the resident’s goal or addresses a known shortage and their needs allow it. Consider the time and the ingredients.' : preference;
+  const children = observation.ownHousehold?.children?.length ? ' Consider what the children have done and what they need at home.' : '';
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
-        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + resupply + review }]
+        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + resupply + review }]
   });
 }
 

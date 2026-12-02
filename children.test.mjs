@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tickChildren } from './engine/children.mjs';
+import { prepareChildren, tickChildren } from './engine/children.mjs';
+import { actionBody } from './decisions.mjs';
+import { cobblerJob } from './engine/footwear.mjs';
 import { YEAR } from './engine/lives.mjs';
-import { createVillage } from './sim.mjs';
+import { grownChild } from './engine/people.mjs';
+import { place } from './engine/roads.mjs';
+import { createVillage, stepVillage } from './sim.mjs';
 
 const DAY = 1440;
 const clear = { rain: 0, snow: 0 };
@@ -86,3 +90,62 @@ test('lessons outrank chores, and wet weather and rest days affect the routine',
   const sunday = household([12, 9], 5);
   assert.deepEqual(runChildren(sunday.village, 950), []);
 });
+
+test('action requests give a parent recent facts about individual children in their own household', () => {
+  const { village, cottage, parent } = household([9, 6]);
+  const { world, actors } = village;
+  prepareChildren(village);
+  world.minute = DAY + 359;
+  cottage.children.forEach(child => { child.born -= 180; });
+  cottage.larder = 1;
+  stepVillage(village, { minutes: 1, externalActions: true });
+  world.minute = DAY + 680;
+  assert.ok(runChildren(village, 880).some(event => event.outcome.chore === 'kindling'));
+
+  const loaded = JSON.parse(JSON.stringify(village));
+  const context = (actor, world) => JSON.parse(actionBody(actor, world, new Map())).input[0].content[0].data.ownHousehold;
+  assert.deepEqual(context(parent, loaded.world).children, [
+    { name: 'Pupil 1', age: 9, activity: 'brought home a bundle of kindling' },
+    { name: 'Pupil 2', age: 6, breakfast: 'missed breakfast this morning', activity: 'swept the cottage floor' },
+  ]);
+  const neighbour = actors.find(a => a.id === 'thomas');
+  assert.equal(context(neighbour, loaded.world).children, undefined);
+  loaded.world.minute += DAY;
+  assert.deepEqual(context(parent, loaded.world).children, [{ name: 'Pupil 1', age: 9 }, { name: 'Pupil 2', age: 6 }]);
+});
+
+test('supervised cobbler practice is occasional and carries into the first adult trade', () => {
+  const { village, cottage, parent } = household([12, 10]);
+  const { world } = village, mentor = village.actors.find(actor => actor.id === 'thomas');
+  const [x, y] = place(village.map, mentor.home).at;
+  prepareChildren(village);
+  const pupil = cottage.children[0];
+
+  function shift(day, minutes, weather = clear) {
+    world.minute = day * DAY + 600;
+    for (const child of cottage.children) child.position = { x, y };
+    mentor.action = { kind: 'work', job: cobblerJob, target: mentor.home, phase: 'working', remaining: minutes };
+    return runChildren(village, 630, weather, () => { mentor.action.remaining--; }).filter(event => event.outcome.apprenticeship);
+  }
+
+  assert.deepEqual(shift(1, 6), []);
+  assert.deepEqual(shift(1, 28, { rain: 1, snow: 0 }), []);
+  assert.deepEqual(shift(1, 28).map(event => event.outcome.sessions), [1]);
+  assert.deepEqual(shift(2, 28), []);
+  assert.equal(grownChild(village, pupil, parent.home, seedRandom()).trade, parent.trade, 'one visit is not enough to change the adult trade');
+  assert.deepEqual(shift(9, 28).map(event => event.outcome.sessions), [2]);
+  assert.deepEqual(shift(17, 28).map(event => event.outcome.sessions), [3]);
+  assert.equal(cottage.children[1].cobblerPractice, undefined);
+
+  const saved = JSON.parse(JSON.stringify(pupil));
+  const adult = grownChild(village, saved, parent.home, seedRandom());
+  assert.equal(adult.id, saved.id);
+  assert.equal(adult.trade, 'mend');
+  assert.equal(adult.role, 'Mender');
+  assert.match(adult.backstory, /learned to sort and choose leather at Thomas Pike’s bench/);
+});
+
+function seedRandom() {
+  let value = 0;
+  return () => (value = (value + 0.37) % 1);
+}

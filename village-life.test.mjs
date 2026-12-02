@@ -1,9 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { residentActivity, toolFor } from './public/resident-pose.js';
-import { createPlay, ovenLoaves, raisedOf } from './public/parish.js';
+import { createPlay, displayedStock, ovenLoaves, raisedOf, servingAle, storehouseStacks } from './public/parish.js';
 
 const carry = action => residentActivity({ action }, true).carry;
+
+test('the Storehouse and alehouse draw from stock and serving state', () => {
+  const world = { supplies: { bread: 4, preserved: 0, cloth: 12 }, capacity: { bread: 24, preserved: 12, cloth: 12 } };
+  const storehouse = { x: 10, y: 10, w: 3.2, d: 2.2, a: 1.2, at: [9, 10.5] };
+  assert.deepEqual(storehouseStacks(storehouse).map(stack => displayedStock(world, stack.item)), [1, 0, 3]);
+  world.supplies.bread = 14;
+  assert.equal(displayedStock(world, 'bread'), 2);
+
+  const alehouse = { id: 'barley-mow', kind: 'alehouse', stage: 2 };
+  world.alehouseTrial = { site: alehouse.id, nextAt: 1080 };
+  assert.equal(servingAle(alehouse, world), false);
+  world.alehouseTrial.current = { openedAt: 1085 };
+  assert.equal(servingAle(alehouse, world), true);
+  assert.equal(servingAle({ ...alehouse, id: 'elsewhere' }, world), false);
+  assert.equal(servingAle({ ...alehouse, stage: 1 }, world), false);
+  delete world.alehouseTrial.current;
+  assert.equal(servingAle(alehouse, world), false);
+});
 
 test('what residents carry on the way follows their errand', () => {
   assert.equal(carry({ kind: 'work', job: 'bake', phase: 'travelling', carrying: { bread: 5 } }), 'basket');

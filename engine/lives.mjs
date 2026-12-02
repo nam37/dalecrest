@@ -4,7 +4,7 @@
 // A married couple keep one house, and children are born into it. A resident who is ill too long, or
 // cannot be fed or housed, leaves Dalecrest. A village that allows it (world.mortal) also knows death,
 // by a long illness or by old age. The live village does not, by its founders' decision.
-import { dateOf, formatDate } from './calendar.mjs';
+import { ageOf, dateOf, formatDate, YEAR } from './calendar.mjs';
 import { place } from './roads.mjs';
 import { remember } from './memory.mjs';
 import { warm, warmthOf, trustOf } from './bonds.mjs';
@@ -16,7 +16,7 @@ import { CHILD_NEED, HUNGER, HUNGRY_AT_DAWN, mealRecord } from './nutrition.mjs'
 import { appearanceOf, createAppearance } from './appearance.mjs';
 
 const DAY = 1440;
-export const YEAR = 365.25 * DAY;
+export { ageOf, YEAR };
 export const ADULT = 16, COMES_OF_AGE = 14;
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 
@@ -31,7 +31,6 @@ export const sexOfName = first => NAMES.f.includes(first) ? 'f' : NAMES.m.includ
 const TOWNS = ['Ashby', 'Thornwick', 'Marlow Cross', 'Harrowdene', 'Wenlock', 'Stowe Ferry', 'Pendle', 'Coldharbour', 'Elmstead', 'Barrowby'];
 
 const hashed = s => { let h = 0; for (const c of s) h = Math.imul(31, h) + c.charCodeAt(0) >>> 0; return h; };
-export const ageOf = (actor, minute) => Math.floor((minute - actor.born) / YEAR);
 const first = a => a.name.split(' ')[0];
 
 // Gives a resident from before lives an age and a sex. Safe to repeat.
@@ -363,6 +362,7 @@ function dawnFamily(state, emit, rand, comeOfAge) {
         food = 'preserved';
       } else {
         missed++;
+        child.missedBreakfastAt = minute;
         continue;
       }
       const name = [child.name, child.surname].filter(Boolean).join(' ');

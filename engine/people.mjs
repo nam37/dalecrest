@@ -7,6 +7,7 @@ import { dateOf } from './calendar.mjs';
 import { daysToHarvest, foodDays, mouths } from './stores.mjs';
 import { NAMES, YEAR } from './lives.mjs';
 import { createAppearance } from './appearance.mjs';
+import { COBBLER_PRACTICE_TO_TRAIN } from './footwear.mjs';
 
 export const POPULATION_LIMIT = 36;
 export function travelSeason(minute) {
@@ -72,7 +73,10 @@ export function grownChild(state, child, home, random) {
   const taken = new Set(actors.map(a => a.id));
   let id = child.id ?? child.name.toLowerCase().replace(/[^a-z]+/g, '-');
   while (taken.has(id)) id += '-' + (world.arrivals + actors.length);
-  const trade = parents.map(p => p.trade).find(t => TRADES[t]) || shortestTrade(state, random), [kind, roles, goal] = TRADES[trade];
+  const practice = child.cobblerPractice;
+  const trained = practice?.sessions >= COBBLER_PRACTICE_TO_TRAIN;
+  const trade = trained ? 'mend' : parents.map(p => p.trade).find(t => TRADES[t]) || shortestTrade(state, random);
+  const [kind, roles, goal] = TRADES[trade];
   const traits = [pick(TRAITS)];
   let second = pick(TRAITS);
   while (second === traits[0]) second = pick(TRAITS);
@@ -81,10 +85,11 @@ export function grownChild(state, child, home, random) {
   if (kind !== 'home') workplace = placesOf(map, kind)[0]?.id || 'hall';
   const at = map.places.find(p => p.id === home)?.at || [map.w / 2, map.h / 2];
   return {
-    id, name: child.name + ' ' + surname, role: pick(roles), home, workplace, trade, traits, born: child.born, sex: child.sex,
+    id, name: child.name + ' ' + surname, role: trained ? 'Mender' : pick(roles), home, workplace, trade, traits, born: child.born, sex: child.sex,
     appearance: child.appearance ?? createAppearance({ id: child.id ?? id }),
     backstory: child.name + ' was born in ' + (child.birthplace || 'Dalecrest') + (parents.length ? ' to ' + parents.map(p => p.name).join(' and ') : '')
-      + (child.birthplace ? ', and came to Dalecrest with their family.' : ', and has grown up among its lanes and fields.'),
+      + (child.birthplace ? ', and came to Dalecrest with their family.' : ', and has grown up among its lanes and fields.')
+      + (trained ? ' Before coming of age, they learned to sort and choose leather at ' + practice.mentor + '’s bench.' : ''),
     goals: [goal, 'Make a life of my own in Dalecrest'],
     needs: { hunger: 30, fatigue: 20, loneliness: 30, cold: 0 },
     relationships: Object.fromEntries(parents.map(p => [p.id, 75])), memories: [], plan: null, position: { x: at[0], y: at[1] },

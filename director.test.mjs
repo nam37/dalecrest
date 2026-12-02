@@ -37,14 +37,15 @@ test('captions handle saved reasons, repeated work, and a friend who moved', () 
     why: 'Hugh Fen went from the village green to the village hall.' });
 });
 
-test('a kept promise is worth more than a trade, and a trade more than idling', () => {
+test('a kept promise and visible work are worth more than waiting to decide or idling', () => {
   const list = scenes({ world: { minute: 600 }, actors: [
     person('idler', { kind: 'leisure' }),
     person('baker', { kind: 'work', job: 'bake' }),
+    person('child', { kind: 'carrying', phase: 'travelling' }),
     person('helper', { kind: 'work', job: 'cut', commitmentId: 4 }),
     person('thinker', { kind: 'waiting', phase: 'waiting' }),
   ] });
-  assert.deepEqual(list.filter(s => s.kind === 'resident').map(s => s.actorId), ['helper', 'thinker', 'baker', 'idler']);
+  assert.deepEqual(list.filter(s => s.kind === 'resident').map(s => s.actorId), ['helper', 'baker', 'child', 'thinker', 'idler']);
   assert.equal(list[0].kicker, 'Keeping a promise');
   assert.equal(list.at(-1).kind, 'village');
 });
@@ -118,7 +119,7 @@ test('news that arrives during the watch cuts in, is told once, and is then left
 test('a resident who starts something new while watched is stayed with a little longer', () => {
   const director = createDirector({ dwell: 10000 });
   const others = [person('b', { kind: 'work', job: 'mill' })];
-  const deciding = { world: { minute: 600 }, actors: [person('a', { kind: 'waiting', phase: 'waiting' }), ...others] };
+  const deciding = { world: { minute: 600 }, actors: [person('a', { kind: 'waiting', phase: 'waiting' })] };
   assert.equal(director.pick(deciding, 0).key, 'r:a');
   const chosen = { world: { minute: 601 }, actors: [person('a', { kind: 'work', job: 'bake', label: 'Baking bread' }), ...others] };
   assert.equal(director.pick(chosen, 9000).key, 'r:a');

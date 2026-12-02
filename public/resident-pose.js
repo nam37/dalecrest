@@ -23,7 +23,7 @@ function carried(action) {
 
 export function residentActivity(actor, moving) {
   const { kind, phase, job, queued, cast } = actor.action ?? {};
-  const working = !moving && phase === 'working' && !queued && (kind === 'work' || kind === 'report' || kind === 'chore');
+  const working = !moving && phase === 'working' && !queued && (kind === 'work' || kind === 'report' || kind === 'chore' || kind === 'apprentice');
   return { kind, working, job: kind === 'report' ? 'report' : job === 'fish' && !cast ? 'bait' : job, carry: moving ? carried(actor.action) : null };
 }
 
@@ -61,6 +61,8 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
   } else if (working && job === 'cobbleShoes') {
     const tap = Math.pow(Math.max(0, Math.sin(t * 9)), 2);
     armR = -1.14 - 0.32 * tap; armL = -1.08; lean = -0.29; nod = 0.24;
+  } else if (working && job === 'sortLeather') {
+    armR = -1.1 + 0.22 * Math.sin(t * 3); armL = -1.06 - 0.18 * Math.sin(t * 3); lean = -0.23; nod = 0.23;
   } else if (working && (job === 'harvest' || job === 'weed' || job === 'bait')) {
     // Bent to the corn, sweeping the sickle across.
     lean = -0.62; armR = -0.75 + Math.sin(t * 2.6) * 0.28; spreadR = -0.13 + Math.sin(t * 2.6) * 0.55; armL = -0.95; nod = 0.25;

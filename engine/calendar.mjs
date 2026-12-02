@@ -4,6 +4,9 @@
 // The founding day: Lammas, the first of August, when the harvest begins.
 export const FOUNDED = { year: 1312, month: 8, day: 1 };
 
+export const YEAR = 365.25 * 1440;
+export const ageOf = (actor, minute) => Math.floor((minute - actor.born) / YEAR);
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
