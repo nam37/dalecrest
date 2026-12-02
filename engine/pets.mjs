@@ -23,6 +23,11 @@ export const dogOf = (world, actorId) => world.pets?.find(p => p.kind === 'dog' 
 export const catCount = world => (world.pets ?? []).filter(p => p.kind === 'cat').length;
 export const petsOf = (world, actorId) => (world.pets ?? []).filter(p => p.owner === actorId);
 
+export function dogNeedingScraps(world, actor) {
+  const dog = dogOf(world, actor.id);
+  return dog?.missedScrapsAt != null && dog.home === actor.home && world.cottages?.[dog.home]?.larder < 1 ? dog : null;
+}
+
 const adultsAt = (actors, home) => actors.filter(a => a.home === home && !a.child);
 
 // A pet is some company. Loneliness still grows at home beside one, only more slowly, so people are still
@@ -51,14 +56,26 @@ export function dawnPets(state, emit) {
     }
     if (owner.id !== pet.owner) {
       pet.owner = owner.id;
+      delete pet.missedScrapsAt;
       remember(owner, minute, owner.name + ' has taken on ' + pet.name + ' the ' + kind + '.', [owner.id], 'observation', { pet: pet.id });
     }
     if (pet.kind !== 'dog') continue;
     const cottage = world.cottages?.[pet.home];
     pet.owed = (pet.owed || 0) + SCRAPS;
     if (pet.owed >= 1) {
-      if (cottage?.larder >= 1) { cottage.larder--; pet.owed -= 1; pet.hungry = 0; }
-      else pet.hungry = (pet.hungry || 0) + 1;
+      if (cottage?.larder >= 1) {
+        cottage.larder--;
+        pet.owed -= 1;
+        pet.hungry = 0;
+        delete pet.missedScrapsAt;
+      } else {
+        pet.hungry = (pet.hungry || 0) + 1;
+        if (pet.missedScrapsAt == null) {
+          pet.missedScrapsAt = minute;
+          remember(owner, minute, pet.name + ' went without scraps because there was no bread in the larder.',
+            [owner.id], 'observation', { pet: pet.id, missedScraps: true, place: pet.home, importance: 5 });
+        }
+      }
     }
     if ((pet.hungry || 0) >= PATIENCE) {
       world.pets = world.pets.filter(p => p !== pet);

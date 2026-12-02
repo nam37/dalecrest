@@ -168,3 +168,23 @@ test('others count the oven once a day unless a request they are party to is ope
   hugh.observations.ovenStores.minute = village.world.minute - 1440;
   assert.ok(offered(), 'a day-old count may be renewed');
 });
+
+test('a baker checks a closed oven or a full Storehouse only when an open request warrants it', () => {
+  const village = createVillage(), mabel = resident(village, 'mabel');
+  const { world } = village;
+  goHome(mabel, village);
+  tick(village);
+  const morning = world.minute;
+  const offered = () => availableActions(mabel, village).has('inspect:oven');
+  world.supplies.bread = world.capacity.bread - 5;
+  assert.ok(offered(), 'there is room for a batch during baking hours');
+  world.supplies.bread++;
+  assert.equal(offered(), false, 'there is room for only part of a batch');
+  world.supplies.bread = 0;
+  world.minute = morning + 11 * 60;
+  assert.equal(offered(), false, 'baking has finished for the day');
+  world.supplies.bread = world.capacity.bread;
+  mabel.helpBook = { r1: { id: 'r1', askerId: 'mabel', helperId: 'oswin', status: 'accepted', item: 'wood',
+    since: morning, due: world.minute + 60 } };
+  assert.ok(offered(), 'the open request still gives her reason to look');
+});

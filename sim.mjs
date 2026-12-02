@@ -356,7 +356,10 @@ function choose(actor, state, menu, diagnostics) {
   // Anyone else counts the oven once a day at most, unless a request they are party to is open: then a
   // count is how a requester learns whether promised work arrived.
   const party = Object.values(actor.helpBook || {}).some(r => (r.askerId === actor.id || r.helperId === actor.id) && requestIsOpen(r));
-  const curious = actor.trade === 'bake' || party || seen?.site !== oven?.id || world.minute - seen.minute >= 1440;
+  // A routine baker's count helps when a batch could be made. A request may still need its own check.
+  const batchFits = world.supplies.bread <= world.capacity.bread - jobs.bake.makes.bread;
+  const curious = party || (actor.trade === 'bake' ? tradeOpen('bake', world.minute) && batchFits
+    : seen?.site !== oven?.id || world.minute - seen.minute >= 1440);
   if (oven && !countedTwice && curious) {
     const canBake = jobsHere.some(job => job.key === 'bake');
     const needsCheck = seen?.site !== oven.id || world.minute - seen.minute >= BAKE_FROM_COUNT || (!atOven(actor, oven) && !canBake);

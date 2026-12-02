@@ -2,7 +2,7 @@
 // field or cottage appears as soon as the residents have made it.
 import { heightAt, TREE_LINE } from '/engine/terrain.mjs';
 import { bridgeDecks } from '/engine/roads.mjs';
-import { rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
+import { clamp, rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
 import { light, hearths, indoors, yearLook, skyOver, sunOver, blend, frostOver, PLAIN_LIGHT } from '/ambient.js';
 import { sunDay, windAt } from '/engine/seasons.mjs';
@@ -657,8 +657,24 @@ export function createMap(canvas, onSelect, cards) {
   let marks = [], noteHits = [], pointedMark = null, pinnedMark = null, awaiting = null;
   const card = cards ? document.createElement('div') : null, cardBody = document.createElement('div');
   const pin = cards ? document.createElement('button') : null;
+  const mootButton = cards?.moot ? document.createElement('button') : null;
+  let mootMark = null;
   const tools = canvas.parentElement.querySelector('.plate-tools');
   const caption = canvas.parentElement.querySelector('.scene-caption');
+  if (mootButton) {
+    mootButton.type = 'button'; mootButton.className = 'map-moot'; mootButton.hidden = true;
+    mootButton.title = 'Moot in session';
+    mootButton.setAttribute('aria-label', 'Moot in session at the village hall');
+    mootButton.setAttribute('aria-controls', 'map-place-card');
+    mootButton.setAttribute('aria-expanded', 'false');
+    card.id = 'map-place-card';
+    mootButton.addEventListener('click', () => {
+      if (!mootMark) return;
+      if (pinnedMark?.key === mootMark.key) dismissCard();
+      else { steered(); keepCard(null, mootMark); }
+    });
+    canvas.parentElement.append(mootButton);
+  }
   if (card) {
     card.className = 'map-card'; card.hidden = true; card.setAttribute('role', 'group');
     cardBody.className = 'map-card-body';
@@ -1146,7 +1162,11 @@ export function createMap(canvas, onSelect, cards) {
   let lastPaint = 0, lastPetAt = 0;
   function paint(time) {
     frame = 0;
-    if (!map || !w || canvas.offsetParent === null) { if (card) { card.hidden = true; shown = null; } return; }
+    if (!map || !w || canvas.offsetParent === null) {
+      if (card) { card.hidden = true; shown = null; }
+      if (mootButton) mootButton.hidden = true;
+      return;
+    }
     // The scene moves gently, so about twenty frames a second is plenty, except while the sheet itself is gliding.
     if (!stale && time - lastPaint < 46 && !reduced.matches && (!watching || watching.settled)) { schedule(); return; }
     lastPaint = time;
@@ -1404,7 +1424,12 @@ export function createMap(canvas, onSelect, cards) {
       if (chosen) { c.textAlign = 'center'; label(actor.name.split(' ')[0] + (inside ? ' · indoors' : ''), x, y - (home ? ringed + 9 : inside ? 14 : s + 9), 14, false); }
     }
     falling(still);
+    if (mootButton) positionMoot();
     placeCard(markers, s);
+    if (mootButton && !mootButton.hidden) {
+      const expanded = String(Boolean(shown?.note?.moot));
+      if (mootButton.getAttribute('aria-expanded') !== expanded) mootButton.setAttribute('aria-expanded', expanded);
+    }
     if (hover) {
       c.textAlign = 'left';
       const width = c.measureText(hover.text).width;
@@ -1418,6 +1443,17 @@ export function createMap(canvas, onSelect, cards) {
     return p?.w && p.at ? windowAt(p) : null;
   }
 
+  function positionMoot() {
+    if (!mootMark) { mootButton.hidden = true; return; }
+    const [hallX, hallY] = toScreen(mootMark.x, mootMark.y);
+    mootButton.hidden = hallX < 0 || hallX > w || hallY < 0 || hallY > h;
+    if (!mootButton.hidden) {
+      const x = clamp(hallX + 17, 19, w - 19), y = clamp(hallY - 22, 19, h - 19);
+      mootButton.style.left = `${Math.round(x + canvas.offsetLeft)}px`;
+      mootButton.style.top = `${Math.round(y + canvas.offsetTop)}px`;
+    }
+  }
+
   // The card rides above whoever it describes, and turns below them when there is no room overhead.
   function placeCard(markers, s) {
     if (!card) return;
@@ -1427,12 +1463,13 @@ export function createMap(canvas, onSelect, cards) {
     const id = manual ?? watched;
     const m = id && markers.find(k => k.actor.id === id && (manual || (k.x >= 0 && k.x <= w && k.y >= 0 && k.y <= h)));
     const note = m ? null : pointedMark ?? pinnedMark;
-    if (!m && !note) { card.hidden = true; shown = null; return; }
-    const automatic = Boolean(m && !manual), compact = automatic && compactWatch.matches;
+    if ((!m && !note) || (note?.moot && mootButton.hidden)) { card.hidden = true; shown = null; return; }
+    const automatic = Boolean(m && !manual), needsRoom = automatic || Boolean(note?.moot);
+    const compact = needsRoom && compactWatch.matches;
     const changedLayout = compact !== card.classList.contains('compact-watch-card');
     if (changedLayout) card.classList.toggle('compact-watch-card', compact);
     // On phones, leave clear space for the controls and the caption even when the card needs to scroll.
-    const toolsBottom = automatic && tools ? tools.offsetTop + tools.offsetHeight : 0;
+    const toolsBottom = needsRoom && tools ? tools.offsetTop + tools.offsetHeight : 0;
     const firstRow = compact ? toolsBottom + 8 : 8;
     const lastRow = compact && caption && !caption.hidden ? caption.offsetTop - 12 : h - 8;
     if (compact) card.style.setProperty('--watch-card-height', Math.max(0, lastRow - firstRow) + 'px');
@@ -1440,11 +1477,15 @@ export function createMap(canvas, onSelect, cards) {
     const refresh = shown?.key !== key || cardStale;
     if (refresh) {
       const scrollTop = compact && shown?.key === key ? cardBody.scrollTop : 0;
+      const active = document.activeElement;
+      const focusedLink = shown?.key === key && cardBody.contains(active) ? active.getAttribute('href') : null;
       const roof = m && indoors(m.actor) ? m.actor.action.target : null;
       cardBody.replaceChildren(m ? cards.resident(m.actor, roof ? actors.filter(a => a !== m.actor && indoors(a) && a.action.target === roof) : [])
+        : note.moot ? cards.moot(note.moot)
         : cards.event?.(note.events, note) ?? '');
       cardBody.scrollTop = scrollTop;
-      card.setAttribute('aria-label', m ? 'Resident on the map' : 'Chronicle note on the map');
+      if (focusedLink) [...cardBody.querySelectorAll('a')].find(a => a.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
+      card.setAttribute('aria-label', m ? 'Resident on the map' : note.moot ? 'Moot at the village hall' : 'Chronicle note on the map');
       shown = { key, resident: m ? id : null, note }; cardStale = false; card.hidden = false;
     }
     if (refresh || changedLayout) cardSize = [card.offsetWidth, card.offsetHeight];
@@ -1467,7 +1508,7 @@ export function createMap(canvas, onSelect, cards) {
   }
   // A note is pinned beside the spot where something lately happened, or where the reader asked to look.
   function notes(time) {
-    const all = pinnedMark && !marks.some(m => m.key === pinnedMark.key) ? [...marks, pinnedMark] : marks;
+    const all = pinnedMark && !pinnedMark.moot && !marks.some(m => m.key === pinnedMark.key) ? [...marks, pinnedMark] : marks;
     noteHits = [];
     for (const m of all) {
       const [x, y] = toScreen(m.x, m.y), held = pinnedMark?.key === m.key, nx = x - 15, ny = y - 20;
@@ -1615,7 +1656,10 @@ export function createMap(canvas, onSelect, cards) {
   }
   function dismissCard() {
     keepCard(null, null);
-    if (document.activeElement === pin) canvas.focus({ preventScroll: true });
+    if (card.contains(document.activeElement)) {
+      const trigger = shown?.note?.moot && mootMark && !mootButton.hidden ? mootButton : canvas;
+      trigger.focus({ preventScroll: true });
+    }
   }
   function togglePin() {
     if (!shown) return;
@@ -1673,6 +1717,15 @@ export function createMap(canvas, onSelect, cards) {
       cold = extras?.coldHearths || [];
       world = extras?.world;
       watchCards = extras?.watchCards ?? false;
+      if (mootButton) {
+        const moot = world?.moot, hall = moot?.agenda && map?.places.find(p => p.id === 'hall');
+        mootMark = hall ? { key: 'moot:' + moot.at, x: hall.x, y: hall.y, moot } : null;
+        if (!mootMark) mootButton.hidden = true;
+        if (pinnedMark?.moot) {
+          if (pinnedMark.key === mootMark?.key) pinnedMark = mootMark;
+          else dismissCard();
+        }
+      }
       cattle = map ? strayCattle(map, world) : [];
       seasonal();
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
@@ -1709,7 +1762,7 @@ export function createMap(canvas, onSelect, cards) {
     watch(target) { watching = target ? { ...target } : null; if (target) pinned = pinnedMark = null; schedule(); },
     destroy() {
       observer.disconnect(); cancelAnimationFrame(frame); cancelPointerExit();
-      card?.remove(); document.removeEventListener('keydown', key);
+      card?.remove(); mootButton?.remove(); document.removeEventListener('keydown', key);
       for (const [type, fn] of [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['pointerleave', leave], ['wheel', wheel], ['dblclick', home]]) canvas.removeEventListener(type, fn);
     },
   };

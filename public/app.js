@@ -3,7 +3,7 @@ import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate } from '/engine/calendar.mjs';
 import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
-import { residentCard, eventCard, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
+import { residentCard, eventCard, mootCard, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
 import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
@@ -43,8 +43,10 @@ const keep = (key, value) => { try { localStorage.setItem(key, value); } catch {
 let watching = !location.hash.includes('/') && recall('dalecrest.watch') !== 'off', scene = null;
 let fullscreenMap = false, watchCards = recall('dalecrest.watch-cards') !== 'off';
 const map = createMap($('map'), choose, {
-  resident: (actor, others) => residentCard(actor, { names: state.locations, minute: state.world.minute, others, pets: state.world.pets ?? [] }),
+  resident: (actor, others) => residentCard(actor, { names: state.locations, minute: state.world.minute, others,
+    pets: state.world.pets ?? [], recordHref: actor.child ? null : residentLink(actor) }),
   event: (events, spot) => eventCard(events, { names: state.locations, minute: state.world.minute, place: spot.id }),
+  moot: mootCard,
   steered: () => watch(false),
 });
 const residentHeat = createResidentHeat($('detail'));
@@ -108,7 +110,11 @@ function stage() {
   held = null;
   if (scene.actorId && villagePeople.some(a => a.id === scene.actorId)) selected = scene.actorId;
   if (scene.kind === 'resident') { map.watch({ id: scene.actorId }); walk?.hold(null); }
-  else if (scene.kind === 'event') { map.watch(scene.event.place); walk?.hold(scene.event); }
+  else if (scene.kind === 'event') {
+    const { x, y } = scene.event.place;
+    map.watch({ x, y });
+    walk?.hold(scene.event);
+  }
   else {
     const green = state.map.places.find(p => p.id === 'green') || state.map.places[0];
     map.watch({ whole: true }); walk?.hold({ place: { x: green.x, y: green.y, id: green.id } }, { dist: 32, pitch: 0.62 });

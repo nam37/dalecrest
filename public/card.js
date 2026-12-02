@@ -2,6 +2,7 @@
 // village records say about why. It reports what is stored and does not guess at motives.
 import { dateOf, formatDate } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
+import { mootLink } from './record-links.js';
 
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -109,10 +110,12 @@ export function residentCaption(actor, names = {}) {
 }
 
 // others are the residents under the same roof, when this one is indoors.
-export function residentCard(actor, { names = {}, minute = 0, others = [], pets = [] } = {}) {
+export function residentCard(actor, { names = {}, minute = 0, others = [], pets = [], recordHref } = {}) {
   const card = document.createDocumentFragment(), a = actor.action || {};
   const head = el('div', 'map-card-head'), title = el('div');
-  title.append(el('h3', '', actor.name), el('p', 'role', actor.child ? 'Age ' + actor.age : actor.role));
+  const name = el('h3');
+  name.append(recordHref ? Object.assign(el('a', 'map-card-link', actor.name), { href: recordHref }) : actor.name);
+  title.append(name, el('p', 'role', actor.child ? 'Age ' + actor.age : actor.role));
   head.append(portrait(actor), title);
 
   const at = names[a.target]?.name || a.target, deciding = a.kind === 'waiting';
@@ -151,6 +154,21 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
   if (others.length) card.append(el('p', 'map-card-others', 'Also indoors here: ' + others.map(o => o.name.split(' ')[0]).join(', ') + '.'));
   const kept = pets.filter(p => p.owner === actor.id);
   if (kept.length) card.append(el('p', 'map-card-others', kept.map(p => (p.kind === 'dog' ? 'Dog: ' : 'Cat: ') + p.name).join(' · ')));
+  return card;
+}
+
+export function mootCard(moot) {
+  const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
+  title.append(el('div', 'eyebrow', 'Moot in session'), el('h3', '', 'Village hall'));
+  head.append(title);
+  const business = el('div', 'map-card-part');
+  business.append(el('strong', 'activity', `${moot.attendees.length} present · ${moot.quorum} needed`));
+  for (const motion of moot.agenda) business.append(el('p', 'reason', motion.title));
+  if (!moot.agenda.length) business.append(el('p', 'reason', 'The agenda is empty.'));
+  const record = Object.assign(el('a', 'where', 'Open the roll call'), { href: mootLink(moot.id ?? 'moot-' + moot.at) });
+  const footer = el('p', 'map-card-part');
+  footer.append(record);
+  card.append(head, business, footer);
   return card;
 }
 

@@ -308,6 +308,12 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 .scene-caption .reason { margin-top: 2px; }
 .scene-caption .where { margin: 6px 0 0; }
 .scene-caption .eyebrow { color: var(--rust); }
+.map-moot { position: absolute; z-index: 2; width: 38px; height: 38px; padding: 0; transform: translate(-50%, -50%); border: 1px solid var(--rust); border-radius: 50%; color: var(--rust); background: var(--leaf); box-shadow: 0 2px 7px #2b271d55; touch-action: manipulation; }
+#map[hidden] ~ .map-moot { display: none; }
+.map-moot::before, .map-moot::after { content: ''; position: absolute; top: 8px; background: currentColor; }
+.map-moot::before { left: 11px; width: 2px; height: 20px; }
+.map-moot::after { left: 14px; width: 13px; height: 10px; clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%); }
+.map-moot:hover, .map-moot[aria-expanded=true] { color: var(--leaf); background: var(--rust); }
 /* The card that opens over a resident on the map. */
 .map-card { position: absolute; left: 0; top: 0; z-index: 5; width: min(304px, calc(100% - 16px)); padding: 12px 13px; background: var(--leaf); border: 1px solid #a99a72; box-shadow: 0 0 0 3px #f9f2dcb3, 0 0 0 4px #a99a7266, 0 16px 28px -12px #2b271dbb; overflow-wrap: anywhere; animation: card-in .14s ease-out; }
 #map[hidden] ~ .map-card { display: none; }
@@ -318,6 +324,7 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 .map-card-head { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-right: 36px; }
 .map-card-head .portrait { width: 37px; height: 40px; }
 .map-card-head h3 { font: 400 1.3rem/1.15 var(--display); }
+.map-card-link { text-decoration-thickness: 1px; text-underline-offset: .15em; }
 .map-card-head .role { margin-top: 1px; font-size: .91rem; line-height: 1.25; }
 .map-card-part { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--rule-soft); }
 .map-card-part .eyebrow { font-size: .75rem; line-height: 1.25; }

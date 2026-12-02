@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { PET_COMPANY, dawnPets, dogOf, normalizePets, petAtHome } from './engine/pets.mjs';
 import { keepStores } from './engine/stores.mjs';
+import { availableActions, createVillage } from './sim.mjs';
+import { shapeActionMenu } from './engine/action-menu.mjs';
+import { actionBody } from './decisions.mjs';
 
 const DAY = 1440;
 const person = (id, name, home, traits = []) => ({ id, name, home, traits, memories: [], needs: {}, action: { kind: 'rest', phase: 'working', target: home } });
@@ -41,6 +44,39 @@ test('a dog eats scraps from its larder, and goes off when there are none for da
   const events = dawns(state, 8);
   assert.equal(dogOf(state.world, 'agnes'), null);
   assert.ok(events.some(e => e.outcome?.left && /Bran/.test(e.text)));
+});
+
+test('a missed feeding gives the owner a reason to draw bread until the larder is restocked', () => {
+  const state = createVillage();
+  const { world, actors } = state;
+  const agnes = actors.find(a => a.id === 'agnes'), hugh = actors.find(a => a.id === 'hugh');
+  const cottage = world.cottages[agnes.home];
+  const dog = { id: 'pet-1', kind: 'dog', name: 'Bran', home: agnes.home, owner: agnes.id, came: 0, owed: 0.75 };
+  const dogMemories = () => agnes.memories.filter(m => m.missedScraps);
+  const dogContext = (actor, menu) => JSON.parse(actionBody(actor, world, menu)).input[0].content[0].data.dogMissedScraps;
+  world.pets = [dog];
+  world.petDue = null;
+  cottage.larder = 0;
+  world.supplies.bread = 10;
+  dawnPets(state, () => {});
+  assert.match(dogMemories()[0]?.text, /Bran went without scraps/);
+  assert.equal(dog.missedScrapsAt, world.minute);
+  const feasible = availableActions(agnes, state);
+  assert.ok(feasible.has('work:fetchBread:storehouse'));
+  const { menu, audit } = shapeActionMenu(agnes, state, feasible);
+  assert.ok(menu.has('work:fetchBread:storehouse'));
+  assert.equal(audit.protected['work:fetchBread:storehouse'], 'pet_care');
+  assert.deepEqual(dogContext(agnes, menu), { name: 'Bran', noticedMinutesAgo: 0 });
+  assert.equal(dogContext(hugh, menu), undefined);
+  assert.equal(dogContext(agnes, new Map()), undefined);
+  dawns(state, 2);
+  assert.equal(dogMemories().length, 1);
+  cottage.larder = 1;
+  assert.equal(dogContext(agnes, menu), undefined);
+  dawns(state, 1);
+  assert.equal(dog.missedScrapsAt, undefined);
+  dawns(state, 1);
+  assert.equal(dogMemories().length, 2, 'a later shortage makes a new memory');
 });
 
 test('a pet stays with whoever is left at the house, and wanders off from an empty one', () => {

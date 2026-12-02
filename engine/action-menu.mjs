@@ -3,6 +3,7 @@ import { preferredOuting } from './foraging.mjs';
 import { activeGoals } from './goals.mjs';
 import { lifeVerbs, tooIll } from './lives.mjs';
 import { place } from './roads.mjs';
+import { dogNeedingScraps } from './pets.mjs';
 import { isNight, PILOT } from './standing.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { villageJobs } from './village-work.mjs';
@@ -120,6 +121,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   if (actor.trade === 'bake' && !trade.length) protect(rows.find(([, action]) => action.kind === 'inspect')?.[0], 'oven_check');
   protect(preferredOuting(actor, feasible)?.choice, 'preferred_outing');
   protect(restockingPreference(actor, state.world, feasible)?.choice, 'restocking');
+  if (dogNeedingScraps(state.world, actor)) protect(rows.find(([, action]) => action.job === 'fetchBread')?.[0], 'pet_care');
 
   const visits = shortlistVisits(rows.filter(([, a]) => a.kind === 'social'), actor, residents, relevant);
   const ordinaryNews = rows.filter(([id, action]) => action.verb === 'share' && !protectedChoices.has(id))
