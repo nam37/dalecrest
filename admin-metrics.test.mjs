@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
-import { readBreadReport, readLeatherReport } from './admin-commodities.mjs';
+import { readBasketReport, readBreadReport, readLeatherReport, readWildFoodReport } from './admin-commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -117,16 +117,20 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       VALUES ('test-song','{"actorId":"robin"}',now(),200)`);
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
-    await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage']) || '{"breadReportingSince":421}' WHERE id=1`);
+    await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage',
+      'wildFoodReportCoverage','basketReportCoverage']) || '{"breadReportingSince":421}' WHERE id=1`);
     assert.deepEqual(await readBreadReport(pool), [], 'history before measured coverage has no inferred totals');
     assert.deepEqual(await readLeatherReport(pool), [], 'bread reporting does not imply leather coverage');
+    assert.deepEqual(await readWildFoodReport(pool), []);
+    assert.deepEqual(await readBasketReport(pool), []);
     const day = 1440;
     await pool.query(`UPDATE dalecrest.world SET state = state || $1::jsonb WHERE id=1`,
       [JSON.stringify({ minute: 4 * day + 5, breadReportCoverage: [
         { from: day + 10, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
       ], leatherReportCoverage: [
         { from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
-      ] })]);
+      ], wildFoodReportCoverage: [{ from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
+      basketReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }] })]);
     const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
     const work = (minute, job, stockDelta, status = 'completed') => event(minute, 'work', { job, stockDelta, status });
@@ -152,7 +156,42 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await work(4 * day + 1, 'cobbleShoes', { leather: -1 });
     await work(4 * day + 5, 'collectShoes', {});
 
-    const { tokens, residentTokens, breadReport, leatherReport } = await readAdminMetrics(pool);
+    await work(day + 10, 'gatherWild', { juniper: 9 }); // Before coverage.
+    await work(day + 12, 'gatherWild', { juniper: 1 });
+    await work(day + 12, 'gatherWild', { bilberries: 3 });
+    await work(day + 13, 'cookMeat', { juniper: -1 });
+    await work(day + 14, 'fetchBilberries', { bilberries: -2 });
+    await event(day + 15, 'meal', { meal: { food: 'bilberries', child: 'Pupil', portions: 1 } });
+    await event(day + 16, 'village', { larderSpoiled: { bilberries: 1 } });
+    await event(day + 17, 'village', { spoiled: { bilberries: 1 } });
+    await work(3 * day, 'gatherWild', { hazelnuts: 5 }); // Uncovered day.
+
+    await work(2 * day, 'cutWillow', { willow: 1 });
+    await work(2 * day + 1, 'weaveBasket', { willow: -1 });
+    await work(2 * day + 2, 'weaveBasket', { willow: -1 }, 'blocked');
+    await event(3 * day - 1, 'work', { job: 'gatherWild', status: 'produced', stockDelta: {},
+      basketUse: { household: 'cottage-1', crop: 'hazelnuts', extraHandfuls: 1, usesLeft: 2 } });
+    await event(4 * day, 'work', { job: 'gatherWild', status: 'completed', stockDelta: { hazelnuts: 1 },
+      delivery: { undelivered: { hazelnuts: 1 } } });
+    await event(4 * day + 1, 'meal', { meal: { food: 'hazelnuts', wildStorage: 'hall', portions: 1 } });
+    await event(4 * day + 1, 'village', { spoiled: { hazelnuts: 1 } });
+    await event(4 * day + 2, 'work', { job: 'cutWillow', status: 'blocked', stockDelta: {}, delivery: { undelivered: { willow: 1 } } });
+
+    const { tokens, residentTokens, breadReport, leatherReport, wildFoodReport, basketReport } = await readAdminMetrics(pool);
+    const emptyFood = { stocked: 0, undelivered: 0, toLarders: 0, seasoned: 0, hallEaten: 0, larderEaten: 0, hallSpoiled: 0, larderSpoiled: 0 };
+    assert.deepEqual(wildFoodReport.map(({ date, ...row }) => row), [
+      { partial: true, items: [{ id: 'juniper', ...emptyFood, stocked: 1, seasoned: 1 },
+        { id: 'bilberries', ...emptyFood, stocked: 3, toLarders: 2, larderEaten: 1, hallSpoiled: 1, larderSpoiled: 1 }, { id: 'hazelnuts', ...emptyFood }] },
+      { partial: false, items: ['juniper', 'bilberries', 'hazelnuts'].map(id => ({ id, ...emptyFood })) },
+      { gap: true },
+      { partial: true, items: [{ id: 'juniper', ...emptyFood }, { id: 'bilberries', ...emptyFood },
+        { id: 'hazelnuts', ...emptyFood, stocked: 1, undelivered: 1, hallEaten: 1, hallSpoiled: 1 }] },
+    ]);
+    assert.deepEqual(basketReport.map(({ date, ...row }) => row), [
+      { partial: false, rodsStocked: 1, rodsUndelivered: 0, rodsUsed: 1, basketsFinished: 1, basketUses: 1, extraHandfuls: 1 },
+      { gap: true },
+      { partial: true, rodsStocked: 0, rodsUndelivered: 1, rodsUsed: 0, basketsFinished: 0, basketUses: 0, extraHandfuls: 0 },
+    ]);
     assert.deepEqual(leatherReport.map(({ date, ...row }) => row), [
       { partial: true, hidesDressed: 1, hidesTanned: 0, waterUsed: 0, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 1, selfRepairs: 1, benchRepairs: 0, shoesCollected: 0 },
       { partial: false, hidesDressed: 0, hidesTanned: 1, waterUsed: 2, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 0, selfRepairs: 0, benchRepairs: 0, shoesCollected: 0 },

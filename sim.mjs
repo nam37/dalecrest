@@ -20,7 +20,8 @@ import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repair
 import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
-import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverCommodityReport, leatherCommodities, numberWords } from './engine/commodities.mjs';
+import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverCommodityReport,
+  juniperSeasoning, leatherCommodities, numberWords, wildFoodCommodities } from './engine/commodities.mjs';
 import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
@@ -614,7 +615,7 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
 
 const tracksShift = action => action.kind === 'work' && (action.job === 'bake' || action.job === 'cut' || Object.hasOwn(villageJobs, action.job));
 
-function recordWork(actor, minute, emit, text, status, stockDelta, reason, delivery) {
+function recordWork(actor, minute, emit, text, status, stockDelta, reason, delivery, basketUse) {
   const { action } = actor;
   const completedBreadWork = status === 'completed' && Object.hasOwn(breadJobs, action.job);
   const outcome = tracksShift(action) || action.commitmentId || completedBreadWork || delivery ? {
@@ -623,7 +624,7 @@ function recordWork(actor, minute, emit, text, status, stockDelta, reason, deliv
     ...(action.basis && { basis: action.basis.kind }),
     traceId: action.basis?.trace ?? action.decisionTraceId ?? null,
     ...(action.commitmentId != null && { commitmentId: action.commitmentId }),
-    ...(action.shoeOrderId && { requestId: action.shoeOrderId }), ...(delivery && { delivery })
+    ...(action.shoeOrderId && { requestId: action.shoeOrderId }), ...(delivery && { delivery }), ...(basketUse && { basketUse })
   } : undefined;
   // A storekeeper's count is already remembered, with its shortage, as what was seen.
   const last = actor.memories.at(-1);
@@ -699,8 +700,8 @@ function finishShift(actor, state, emit, sky) {
   if (key === 'fetchBread') spec = { ...spec, takes: breadDraw(actor, world) };
   const drawnFood = foodDrawJobs[key];
   if (drawnFood) spec = { ...spec, takes: { [drawnFood]: foodDraw(actor, world, drawnFood) } };
-  if ((key === 'cookMeat' || key === 'cookMutton') && world.supplies.juniper >= 1) {
-    spec = { ...spec, takes: { ...spec.takes, juniper: 1 }, result: spec.result + ' and seasoned it with juniper' };
+  if (juniperSeasoning.jobs.includes(key) && world.supplies.juniper >= juniperSeasoning.quantity) {
+    spec = { ...spec, takes: { ...spec.takes, juniper: juniperSeasoning.quantity }, result: spec.result + ' and seasoned it with juniper' };
   }
   const changes = key === wildForageJob ? finishWildForage(actor, state, emit)
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
@@ -748,9 +749,10 @@ function finishShift(actor, state, emit, sky) {
   if (Object.keys(carried).length) {
     // Book inputs at the worksite and outputs when the worker reaches the shelves.
     const what = goodsWords(carried);
-    if (Object.values(stockDelta).some(Boolean)) {
+    if (Object.values(stockDelta).some(Boolean) || job.basketUse) {
       emit('work', actor.name + ' ' + result + (result.includes(',') ? ',' : '') + ' and set out with ' + what + '.', [actor.id],
-        { job: key, site: target, workerId: actor.id, status: 'produced', stockDelta, traceId: actor.action.basis?.trace ?? null });
+        { job: key, site: target, workerId: actor.id, status: 'produced', stockDelta, traceId: actor.action.basis?.trace ?? null,
+          ...(job.basketUse && { basketUse: job.basketUse }) });
     }
     // Keep the legacy batch summary on the saved action so an older release can finish it after rollback.
     const batchDelta = { ...stockDelta };
@@ -761,13 +763,13 @@ function finishShift(actor, state, emit, sky) {
     delete actor.action.path;
     return;
   }
-  settleShift(actor, state, emit, actor.name + ' ' + result + '.', stockDelta, key);
+  settleShift(actor, state, emit, actor.name + ' ' + result + '.', stockDelta, key, undefined, job.basketUse);
 }
 
 // The record of a finished shift, its credit and what the worker now knows.
-function settleShift(actor, state, emit, text, stockDelta, key, delivery) {
+function settleShift(actor, state, emit, text, stockDelta, key, delivery, basketUse) {
   const { world } = state;
-  recordWork(actor, world.minute, emit, text, 'completed', stockDelta, null, delivery);
+  recordWork(actor, world.minute, emit, text, 'completed', stockDelta, null, delivery, basketUse);
   observeGrain(actor, state, key);
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
@@ -878,7 +880,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
-  spoilCottageProduce(world);
+  const larderSpoiled = spoilCottageProduce(world);
   const dawn = minute % 1440 === 360;
   let hungryAdults, missedBreakfasts;
   if (dawn) {
@@ -922,6 +924,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   }
   const spoiled = spoilFreshFood(world);
   if (Object.keys(spoiled).length) emit('village', 'Some fresh supplies spoiled in the hall’s stores.', [], { spoiled }, 'hall');
+  if (Object.keys(larderSpoiled).length) emit('village', 'Some wild food spoiled in household larders.', [], { larderSpoiled });
   if (dawn) {
     const reserve = world.foodReserve = foodReserve(state, chill(dayTemp(minute, map.seed)));
     emit('village', 'The dawn food count reckoned what was ready to eat and what still needed preparing.', [],
@@ -1059,7 +1062,9 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
         : atHome ? 'ate ' + (item === 'bread' ? 'bread' : 'preserved food') + ' from the larder at home'
         : item === 'bread' ? 'took a loaf from the ' + (action.target === 'oven' ? 'common oven' : 'bakehouse')
           : 'ate ' + (item === 'cooked' ? 'a cooked meal' : 'a preserved portion of fish or meat') + ' at the hall';
-      emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: mealRecord(actor.home, item, relief, amounts) });
+      const outcome = mealRecord(actor.home, item, relief, amounts);
+      if (Object.hasOwn(wildFoodCommodities, item)) outcome.wildStorage = atHome ? 'larder' : 'hall';
+      emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: outcome });
     } else if (action.kind === 'leisure') {
       n.fatigue = clamp(n.fatigue - 7);
       if (place(map, action.target)?.kind === 'alehouse') actor.lastAlehouseVisit = { minute, site: action.target };
@@ -1153,6 +1158,8 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
   }
   coverCommodityReport(state.world, firstMinute, 'breadReportCoverage');
   coverCommodityReport(state.world, firstMinute, 'leatherReportCoverage');
+  coverCommodityReport(state.world, firstMinute, 'wildFoodReportCoverage');
+  coverCommodityReport(state.world, firstMinute, 'basketReportCoverage');
   syncCobblerBench(state);
   state.world.mapRevision = state.map.revision;
   return events;

@@ -2,18 +2,14 @@ import { place, route, walkingSpeed } from './roads.mjs';
 import { daylight } from './seasons.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { tradeOpen } from './workday.mjs';
+import { basketBenefit, basketryCommodities, basketryJobs } from './commodities.mjs';
 
 const DAY = 1440;
-const BASKET_USES = 3;
-export const WILLOW_STAND = 'east-bank-willows';
 export const basketJob = 'weaveBasket';
-const cutWillow = 'cutWillow';
-export const willowStock = { willow: 2 };
-export const basketJobs = {
-  [cutWillow]: { label: 'Cutting willow rods', task: 'willow cutting', duration: 22, makes: { willow: 1 },
-    result: 'cut a bundle of willow rods on the east bank' },
-  [basketJob]: { label: 'Weaving a basket', task: 'basketmaking', duration: 32, takes: { willow: 1 }, makes: {}, indoors: true }
-};
+export const cutWillow = 'cutWillow';
+export const WILLOW_STAND = basketryJobs[cutWillow].site;
+export const willowStock = { willow: basketryCommodities.willow.capacity };
+export const basketJobs = basketryJobs;
 
 // Oswin keeps his woodward's trade. Basketmaking fits around it.
 export function basketmakerOf({ actors, map }) {
@@ -56,7 +52,7 @@ export function basketChoices(actor, state, offer, sky, weary) {
       return distance + Math.hypot(point[0] - previous[0], point[1] - previous[1]);
     }, 0) / walkingSpeed(actor);
   };
-  if (world.supplies.willow > 0) {
+  if (world.supplies.willow >= basketJobs[basketJob].takes.willow) {
     if (minute + travel(actor.home) + basketJobs[basketJob].duration > order.due) return;
     const label = (world.cottages[order.site].basket ? 'Mending ' : 'Weaving ') + order.asker + '’s basket';
     offer(basketJob, actor.home, 75 - weary, reason, { ...extra, label });
@@ -81,6 +77,6 @@ export function basketWorkObstacle(actor, state) {
 export function finishBasket(actor, world) {
   const order = world.helpRequests[actor.action.commitmentId];
   const cottage = world.cottages[order.site], mending = Boolean(cottage.basket);
-  cottage.basket = { uses: BASKET_USES };
+  cottage.basket = { uses: basketBenefit.uses };
   return (mending ? 'mended ' : 'wove ') + order.asker + '’s foraging basket';
 }

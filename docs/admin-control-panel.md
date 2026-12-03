@@ -20,7 +20,7 @@ The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs` 
 
 ### Commodities
 
-The Commodities section shows common reserves, actual capacities, standard recipes and the current adult bread allowance. Bread activity counts flour and oven fuel at baking time, loaves when placed on the shelves, and meals when eaten. Leather activity counts inputs when a hide is tanned and leather when it is stocked, left undelivered or used. It counts self repairs when done, bench repairs when ready, and pairs collected when picked up. Each report covers up to seven village dates and marks partial dates and gaps in its own coverage. Opening balances, household draws, transfers and adjustments need a separate reconciliation.
+The Commodities section shows common reserves, actual capacities, standard recipes and the current adult bread allowance. Bread activity counts flour and oven fuel at baking time, loaves when stocked, and meals when eaten. Leather activity counts inputs at tanning, leather stocked or used, and repairs and pickups. Wild food activity shows handfuls by food and date, including Hall deliveries, larder draws, meals, juniper used in cooking, and spoilage at the Hall or in larders. Basketmaking activity counts willow bundles stocked or used, baskets made or mended, and uses that yielded extra handfuls at the patch. Undelivered loads appear separately. Each report covers up to seven village dates and marks partial dates and gaps in its own coverage.
 
 Commodity settings currently come from the release catalog in `engine/commodities.mjs`. Operator editing and revision history are planned in [Stage 3g](roadmap.md#stage-3g-commodity-catalog-and-bread-chain-l).
 

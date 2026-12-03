@@ -7,7 +7,7 @@ import { dist } from './geom.mjs';
 import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
 import { remember } from './memory.mjs';
-import { breadCommodities, leatherCommodities } from './commodities.mjs';
+import { basketryCommodities, breadCommodities, leatherCommodities } from './commodities.mjs';
 
 // What a cottage larder holds. Kept here so the larder and the allowance agree on it.
 export const LARDER_HOLDS = 8;
@@ -16,7 +16,7 @@ export const STOREHOUSE = 'storehouse';
 // Goods that are kept at the storehouse. Barley stays in the barn, flour and firewood at the oven,
 // water at the well, and fresh and cooked food at the hall.
 const stocked = catalog => Object.keys(catalog).filter(id => catalog[id].storage === STOREHOUSE);
-export const STORED = [...stocked(breadCommodities), 'cloth', 'preserved', ...stocked(leatherCommodities), 'willow'];
+export const STORED = [...stocked(breadCommodities), 'cloth', 'preserved', ...stocked(leatherCommodities), ...stocked(basketryCommodities)];
 // Nobody is offered a meal until they are this hungry. A loaf removes 53, so a meal below it is waste.
 export const MEAL_FLOOR = 30;
 // Loaves a grown resident is allowed each day. A resident eats a little over a loaf a day, and cooked

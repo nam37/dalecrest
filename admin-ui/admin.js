@@ -52,8 +52,7 @@ function auth(viewer) {
     say('charts-message', '');
     say('clock-message', '');
     renderCommodities(null);
-    renderCommodityReport('bread', null);
-    renderCommodityReport('leather', null);
+    for (const kind of Object.keys(commodityReports)) renderCommodityReport(kind, null);
   }
 }
 
@@ -114,6 +113,9 @@ function commoditySite(site) {
   if (site === 'barn') return 'Barn and granaries';
   if (site === 'cobbler') return 'Cobbler’s bench';
   if (site === 'wood') return 'Coppice';
+  if (site === 'wildPatch') return 'Wild food patch';
+  if (site === 'east-bank-willows') return 'East-bank willows';
+  if (site === 'basketmaker') return 'Basketmaker’s cottage';
   return site ? site[0].toUpperCase() + site.slice(1) : '—';
 }
 
@@ -125,30 +127,43 @@ function renderCommodities(catalog) {
   say('commodity-reserve', Number.isFinite(reserve?.readyDays) && Number.isFinite(reserve?.unpreparedDays)
     ? 'At the last dawn · ' + reserve.readyDays.toFixed(2) + ' days of ready food · ' + reserve.unpreparedDays.toFixed(2) + ' days of food still to prepare' : '');
   const items = new Map(catalog?.stocks.map(item => [item.id, item]));
-  const quantities = amounts => Object.entries(amounts).map(([id, value]) => number(value) + ' ' + (items.get(id)?.name.toLowerCase() ?? id)).join(', ') || '—';
+  const itemName = id => items.get(id)?.name.toLowerCase() ?? id;
+  const quantities = (amounts, variable = false) => Object.entries(amounts)
+    .map(([id, value]) => variable ? itemName(id) + ' (varies)' : number(value) + ' ' + itemName(id)).join(', ') || '—';
   $('commodity-stocks').replaceChildren(...[...items.values()].map(item => tableRow([
     item.name, commoditySite(item.storage),
     number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit
   ])));
   $('commodity-recipes').replaceChildren(...(catalog?.recipes ?? []).map(recipe => tableRow([
-    recipe.label, commoditySite(recipe.site), quantities(recipe.takes), quantities(recipe.makes), number(recipe.minutes)
+    recipe.label, commoditySite(recipe.site), quantities(recipe.takes, recipe.variableInputs),
+    recipe.householdOutput ?? (recipe.possibleOutputs ? recipe.possibleOutputs.map(itemName).join(' / ') : quantities(recipe.makes)),
+    number(recipe.minutes)
   ])));
 }
 
-const reportColumns = {
-  bread: ['harvested', 'milled', 'flour', 'flourUsed', 'fuelUsed', 'bread', 'eaten'],
-  leather: ['hidesDressed', 'hidesTanned', 'waterUsed', 'leatherStocked', 'leatherUndelivered', 'leatherUsed', 'selfRepairs', 'benchRepairs', 'shoesCollected'],
+const commodityReports = {
+  bread: { key: 'breadReport', label: 'Bread', columns: ['harvested', 'milled', 'flour', 'flourUsed', 'fuelUsed', 'bread', 'eaten'] },
+  leather: { key: 'leatherReport', label: 'Leather', columns: ['hidesDressed', 'hidesTanned', 'waterUsed', 'leatherStocked', 'leatherUndelivered',
+    'leatherUsed', 'selfRepairs', 'benchRepairs', 'shoesCollected'] },
+  'wild-food': { key: 'wildFoodReport', label: 'Wild food', byItem: true, columns: ['stocked', 'undelivered', 'toLarders', 'hallEaten', 'larderEaten',
+    'seasoned', 'hallSpoiled', 'larderSpoiled'] },
+  basket: { key: 'basketReport', label: 'Basketmaking', columns: ['rodsStocked', 'rodsUndelivered', 'rodsUsed', 'basketsFinished',
+    'basketUses', 'extraHandfuls'] },
 };
 
 function renderCommodityReport(kind, report) {
-  const activity = kind[0].toUpperCase() + kind.slice(1) + ' activity';
+  const { label, columns, byItem } = commodityReports[kind];
+  const activity = label + ' activity';
   show(kind + '-report-table', Boolean(report?.length));
   say(kind + '-report-message', !report ? activity + ' is temporarily unavailable.' : report.length ? ''
     : activity + ' appears once the village records its first minute of coverage.');
-  $(kind + '-report').replaceChildren(...(report ?? []).map(day => tableRow([
-    day.date + (day.gap ? ' · No coverage' : day.partial ? ' · Partial' : ''),
-    ...reportColumns[kind].map(key => number(day[key]))
-  ])));
+  const names = byItem ? new Map(current?.commodities?.stocks.map(item => [item.id, item.name])) : null;
+  $(kind + '-report').replaceChildren(...(report ?? []).flatMap(day => {
+    const date = day.date + (day.gap ? ' · No coverage' : day.partial ? ' · Partial' : '');
+    const entries = byItem && !day.gap ? day.items : [day];
+    return entries.map(entry => tableRow([date, ...(byItem ? [names.get(entry.id) ?? entry.id ?? '—'] : []),
+      ...columns.map(key => number(entry[key]))]));
+  }));
 }
 
 function renderHistory(changes) {
@@ -194,14 +209,14 @@ async function refreshCharts() {
     if (started !== generation) return;
     show('charts', true);
     renderCharts(data);
-    renderCommodityReport('bread', data.breadReport);
-    renderCommodityReport('leather', data.leatherReport);
+    for (const [kind, { key }] of Object.entries(commodityReports)) renderCommodityReport(kind, data[key]);
     say('charts-message', '');
   } catch {
     if (started === generation) {
       say('charts-message', 'Village trends could not be refreshed.');
-      say('bread-report-message', 'Bread activity could not be refreshed.');
-      say('leather-report-message', 'Leather activity could not be refreshed.');
+      for (const [kind, { label }] of Object.entries(commodityReports)) {
+        say(kind + '-report-message', label + ' activity could not be refreshed.');
+      }
     }
   } finally {
     chartsLoading = false;

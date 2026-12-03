@@ -1,7 +1,10 @@
 import { formatDate } from './engine/calendar.mjs';
-import { commodities, commodityJobs, COMMODITY_REPORT_DAYS, VILLAGE_DAY_MINUTES } from './engine/commodities.mjs';
+import { commodities, commodityJobs, COMMODITY_REPORT_DAYS, juniperSeasoning, VILLAGE_DAY_MINUTES,
+  wildFoodCommodities } from './engine/commodities.mjs';
 import { cobblerJob, shoeJob, shoePickupJob } from './engine/footwear.mjs';
 import { adultAllowance } from './engine/storehouse.mjs';
+import { basketJob, cutWillow } from './engine/basketry.mjs';
+import { wildForageJob } from './engine/wild-forage.mjs';
 
 export function commodityStatus(world) {
   const stocks = Object.entries(commodities).map(([id, item]) => ({
@@ -9,7 +12,9 @@ export function commodityStatus(world) {
     amount: world.supplies?.[id] ?? null, capacity: world.capacity?.[id] ?? null
   }));
   const recipes = Object.entries(commodityJobs).map(([id, job]) => ({
-    id, label: job.label, site: job.at ?? job.site, minutes: job.duration, takes: job.takes ?? {}, makes: job.makes
+    id, label: job.label, site: job.at ?? job.site, minutes: job.duration, takes: job.takes ?? {}, makes: job.makes,
+    ...(job.variableInputs && { variableInputs: true }), ...(job.possibleOutputs && { possibleOutputs: job.possibleOutputs }),
+    ...(job.householdOutput && { householdOutput: job.householdOutput }),
   }));
   return { stocks, recipes, adultBreadAllowance: adultAllowance(world), reserve: world.foodReserve ?? null };
 }
@@ -96,4 +101,59 @@ export function readLeatherReport(db) {
     coalesce(t."selfRepairs",0)::int AS "selfRepairs", coalesce(t."benchRepairs",0)::int AS "benchRepairs",
     coalesce(t."shoesCollected",0)::int AS "shoesCollected"
   FROM dates d LEFT JOIN totals t ON t.day=d.day ORDER BY d.day`, shoeJob, cobblerJob, shoePickupJob);
+}
+
+export function readWildFoodReport(db) {
+  return readReport(db, 'wildFoodReportCoverage', `crops AS (
+    SELECT id, ordinal FROM unnest($4::text[]) WITH ORDINALITY AS crop(id, ordinal)
+  ), totals AS (
+    SELECT e.minute / $1::int AS day, crop.id,
+      sum((e.outcome->'stockDelta'->>crop.id)::numeric) FILTER (
+        WHERE e.outcome->>'job'='gatherWild' AND e.outcome->>'status'='completed') AS stocked,
+      sum(((e.outcome #> '{delivery,undelivered}')->>crop.id)::numeric) FILTER (
+        WHERE e.outcome->>'job'='gatherWild' AND e.outcome->>'status' IN ('completed','blocked')) AS undelivered,
+      sum(-(e.outcome->'stockDelta'->>crop.id)::numeric) FILTER (
+        WHERE e.outcome->>'job' IN ('fetchBilberries','fetchHazelnuts') AND e.outcome->>'status'='completed') AS "toLarders",
+      sum(-(e.outcome->'stockDelta'->>crop.id)::numeric) FILTER (
+        WHERE crop.id='juniper' AND e.outcome->>'job'=ANY($5::text[]) AND e.outcome->>'status' IN ('produced','completed')) AS seasoned,
+      sum((e.outcome #>> '{meal,portions}')::numeric) FILTER (
+        WHERE e.outcome #>> '{meal,food}'=crop.id AND e.outcome #>> '{meal,wildStorage}'='hall') AS "hallEaten",
+      sum((e.outcome #>> '{meal,portions}')::numeric) FILTER (
+        WHERE e.outcome #>> '{meal,food}'=crop.id AND (e.outcome #>> '{meal,wildStorage}'='larder' OR e.outcome #>> '{meal,child}' IS NOT NULL)) AS "larderEaten",
+      sum((e.outcome->'spoiled'->>crop.id)::numeric) AS "hallSpoiled",
+      sum((e.outcome->'larderSpoiled'->>crop.id)::numeric) AS "larderSpoiled"
+    FROM dalecrest.events e CROSS JOIN bounds b CROSS JOIN crops crop
+    WHERE ${inCoverage} AND (e.outcome->'stockDelta' ? crop.id OR (e.outcome #> '{delivery,undelivered}') ? crop.id
+      OR e.outcome #>> '{meal,food}'=crop.id OR e.outcome->'spoiled' ? crop.id OR e.outcome->'larderSpoiled' ? crop.id)
+    GROUP BY 1, crop.id
+  )
+  SELECT ${coveredDayColumns}, jsonb_agg(jsonb_build_object('id', crop.id,
+      'stocked', coalesce(t.stocked,0), 'undelivered', coalesce(t.undelivered,0), 'toLarders', coalesce(t."toLarders",0),
+      'seasoned', coalesce(t.seasoned,0), 'hallEaten', coalesce(t."hallEaten",0), 'larderEaten', coalesce(t."larderEaten",0),
+      'hallSpoiled', coalesce(t."hallSpoiled",0), 'larderSpoiled', coalesce(t."larderSpoiled",0)) ORDER BY crop.ordinal) AS items
+  FROM dates d CROSS JOIN crops crop LEFT JOIN totals t ON t.day=d.day AND t.id=crop.id
+  GROUP BY d.day, d.covered, d.today ORDER BY d.day`, Object.keys(wildFoodCommodities), juniperSeasoning.jobs);
+}
+
+export function readBasketReport(db) {
+  return readReport(db, 'basketReportCoverage', `totals AS (
+    SELECT e.minute / $1::int AS day,
+      sum((e.outcome #>> '{stockDelta,willow}')::numeric) FILTER (
+        WHERE e.outcome->>'job'=$4 AND e.outcome->>'status'='completed') AS "rodsStocked",
+      sum((e.outcome #>> '{delivery,undelivered,willow}')::numeric) FILTER (
+        WHERE e.outcome->>'job'=$4 AND e.outcome->>'status' IN ('completed','blocked')) AS "rodsUndelivered",
+      sum(-(e.outcome #>> '{stockDelta,willow}')::numeric) FILTER (
+        WHERE e.outcome->>'job'=$5 AND e.outcome->>'status'='completed') AS "rodsUsed",
+      count(*) FILTER (WHERE e.outcome->>'job'=$5 AND e.outcome->>'status'='completed') AS "basketsFinished",
+      count(*) FILTER (WHERE e.outcome->>'job'=$6 AND e.outcome ? 'basketUse') AS "basketUses",
+      sum((e.outcome #>> '{basketUse,extraHandfuls}')::numeric) FILTER (WHERE e.outcome->>'job'=$6) AS "extraHandfuls"
+    FROM dalecrest.events e CROSS JOIN bounds b
+    WHERE ${inCoverage} AND e.kind='work' AND e.outcome->>'job' IN ($4,$5,$6)
+    GROUP BY 1
+  )
+  SELECT ${coveredDayColumns}, coalesce(t."rodsStocked",0)::float8 AS "rodsStocked",
+    coalesce(t."rodsUndelivered",0)::float8 AS "rodsUndelivered", coalesce(t."rodsUsed",0)::float8 AS "rodsUsed",
+    coalesce(t."basketsFinished",0)::int AS "basketsFinished", coalesce(t."basketUses",0)::int AS "basketUses",
+    coalesce(t."extraHandfuls",0)::float8 AS "extraHandfuls"
+  FROM dates d LEFT JOIN totals t ON t.day=d.day ORDER BY d.day`, cutWillow, basketJob, wildForageJob);
 }

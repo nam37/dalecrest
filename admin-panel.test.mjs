@@ -131,9 +131,12 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     await new Promise(resolve => reservation.close(resolve));
     const host = '127.0.0.1:' + port;
     const origin = 'https://' + host;
-    const commodities = commodityStatus({ supplies: { bread: 9, leather: 3 }, capacity: { bread: 32, leather: 12 } });
+    const commodities = commodityStatus({ supplies: { bread: 9, leather: 3, willow: 1, bilberries: 3 },
+      capacity: { bread: 32, leather: 12, willow: 2, bilberries: 8 } });
     const reports = { tokens: [{ openai: 20 }], breadReport: [{ date: '1 August 1312', partial: true, bread: 4 }],
-      leatherReport: [{ date: '1 August 1312', partial: true, leatherStocked: 1 }] };
+      leatherReport: [{ date: '1 August 1312', partial: true, leatherStocked: 1 }],
+      wildFoodReport: [{ date: '1 August 1312', partial: true, items: [{ id: 'bilberries', stocked: 3 }] }],
+      basketReport: [{ date: '1 August 1312', partial: true, basketsFinished: 1 }] };
     server = await createAdminServer({
       publicOrigin: origin, basePath: '/admin', auditFile: path.join(directory, 'audit.ndjson'),
       credentials: {
@@ -153,6 +156,8 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     const markup = await page.text();
     assert.match(markup, /src="\.\/admin\.js"/);
     assert.match(markup, /id="commodities-heading">Commodities/);
+    assert.match(markup, /aria-label="Daily wild food activity"/);
+    assert.match(markup, /aria-label="Daily basketmaking activity"/);
     assert.equal((await request('/admin/admin.js')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');

@@ -84,8 +84,14 @@ test('a forager requests a basket, Oswin brings back rods and fulfills it, and t
   assert.ok(weaving.some(event => event.outcome?.requestId === order.id && event.outcome.verb === 'kept'));
   const basket = world.cottages[forager.home].basket, uses = basket.uses;
   start(forager, state, action => action.job === wildForageJob);
-  const picked = advance(state, 125).find(event => event.outcome?.job === wildForageJob && event.outcome.status === 'completed');
+  const foraging = advance(state, 125);
+  const picked = foraging.find(event => event.outcome?.job === wildForageJob && event.outcome.status === 'completed');
   assert.ok(picked && Object.values(picked.outcome.stockDelta).includes(2));
+  const usesRecorded = foraging.filter(event => event.outcome?.basketUse);
+  assert.equal(usesRecorded.length, 1);
+  assert.ok(usesRecorded[0].minute < picked.minute, 'use is recorded at the patch before the food reaches the hall');
+  assert.deepEqual(usesRecorded[0].outcome.basketUse, { household: forager.home, crop: Object.keys(picked.outcome.stockDelta)[0],
+    extraHandfuls: 1, usesLeft: uses - 1 });
   assert.equal(basket.uses, uses - 1);
   assert.equal(forager.wildHarvests[0], forager.lastWildOuting);
 });

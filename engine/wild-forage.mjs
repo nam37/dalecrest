@@ -5,18 +5,14 @@ import { clearWalk, nearestOnRoads, place, placesOf, route, touch, walkingSpeed 
 import { daylight } from './seasons.mjs';
 import { isWater, riverEast, slopeAt } from './terrain.mjs';
 import { WILLOW_STAND } from './basketry.mjs';
+import { basketBenefit, wildFoodCommodities as crops, wildFoodJobs } from './commodities.mjs';
 
 const DAY = 1440;
 const OUTING_GAP = 3 * DAY;
 const REFILL_DAYS = 3;
 export const wildForageJob = 'gatherWild';
-export const wildForage = { label: 'Foraging', task: 'foraging', duration: 24, makes: {}, delivery: 'hall' };
-export const wildStock = { juniper: 6, bilberries: 8, hazelnuts: 10 };
-const crops = {
-  juniper: { name: 'juniper', portion: 'a handful of juniper berries', cap: 2 },
-  bilberries: { name: 'bilberries', portion: 'a handful of bilberries', cap: 3, months: [7, 8, 9] },
-  hazelnuts: { name: 'hazelnuts', portion: 'a handful of hazelnuts', cap: 3, months: [9, 10] },
-};
+export const wildForage = wildFoodJobs[wildForageJob];
+export const wildStock = Object.fromEntries(Object.entries(crops).map(([id, crop]) => [id, crop.capacity]));
 const nearJuniper = 'wood-lane-juniper';
 const eastJuniper = 'east-bank-juniper';
 const PATCH_VERSION = 2;
@@ -132,9 +128,9 @@ export function wildAvailable(world, site) {
   const { year, month } = dateOf(world.minute);
   if (!inSeason(crop, month)) return 0;
   const picked = world.wildPatches?.[site.id];
-  if (!picked || (crop.months && year !== dateOf(picked.minute).year)) return crop.cap;
+  if (!picked || (crop.months && year !== dateOf(picked.minute).year)) return crop.patchCapacity;
   const newGrowth = Math.max(0, Math.floor((dayOf(world.minute) - dayOf(picked.minute)) / REFILL_DAYS));
-  return Math.min(crop.cap, picked.left + newGrowth);
+  return Math.min(crop.patchCapacity, picked.left + newGrowth);
 }
 
 export const wildTopic = site => 'wild-' + site;
@@ -146,7 +142,7 @@ export function knownWildPatch(actor, id) {
 function seePatch(actor, world, site, ripe, emit, picked = 0) {
   const observations = actor.observations ??= {}, known = observations.wildPatches ??= {};
   const first = !known[site.id], minute = world.minute;
-  const text = actor.name + (first ? ' discovered ' : ' checked for ') + crops[site.crop].name + ' at ' + site.name +
+  const text = actor.name + (first ? ' discovered ' : ' checked for ') + crops[site.crop].forageName + ' at ' + site.name +
     (ripe ? ' and saw a ripe crop.' : picked === 2 ? ' and picked the last two ripe handfuls.'
       : picked ? ' and picked the last ripe handful.' : ' and found the patch picked over or unripe.');
   const topic = wildTopic(site.id);
@@ -194,7 +190,7 @@ export function offerWildForage(actor, { world, map }, offer, sky, weary) {
   candidates.sort((a, b) => b.rank - a.rank);
   const chosen = candidates[0];
   if (!chosen) return;
-  const { site, knowledge } = chosen, name = crops[site.crop].name;
+  const { site, knowledge } = chosen, name = crops[site.crop].forageName;
   const intent = knowledge ? 'I know where to look for ' + name + '.' : 'I wonder if there is ' + name + ' growing there.';
   offer(wildForageJob, site.id, (restless ? 50 : 43) + chosen.rank - weary, intent,
     { label: (knowledge ? 'Looking for ' : 'Scouting for ') + name + ' near ' + site.name, wildForage: true });
@@ -208,13 +204,17 @@ export function finishWildForage(actor, { world, map, actors }, emit) {
   const inbound = actors.reduce((sum, resident) => sum + (resident.action.carrying?.[site.crop] || 0), 0);
   const room = world.capacity[site.crop] - world.supplies[site.crop] - inbound;
   const basket = world.cottages?.[actor.home]?.basket;
-  const take = Math.max(0, Math.min(ripe, Math.floor(room), basket?.uses > 0 ? 2 : 1));
+  const limit = 1 + (basket?.uses > 0 ? basketBenefit.extraHandfuls : 0);
+  const take = Math.max(0, Math.min(ripe, Math.floor(room), limit));
   if (take) (world.wildPatches ??= {})[site.id] = { minute: world.minute, left: ripe - take };
   seePatch(actor, world, site, Boolean(ripe - take), emit, take);
   if (!take) return { makes: {}, result: 'checked ' + site.name + (ripe ? ' but left the crop for another day' : ' and returned empty-handed') };
   actor.wildHarvests = [world.minute, ...(actor.wildHarvests ?? []).slice(0, 1)];
-  if (take === 2) basket.uses--;
+  const usedBasket = take > 1;
+  if (usedBasket) basket.uses--;
   const harvest = take === 1 ? crop.portion : crop.portion.replace('a handful', 'two handfuls');
-  const basketResult = take === 2 ? (basket.uses ? ' with the household basket' : ' with the household basket, which split under the load') : '';
-  return { makes: { [site.crop]: take }, result: 'gathered ' + harvest + ' at ' + site.name + basketResult, foodSource: site.crop };
+  const basketResult = usedBasket ? (basket.uses ? ' with the household basket' : ' with the household basket, which split under the load') : '';
+  return { makes: { [site.crop]: take }, delivery: crop.storage,
+    result: 'gathered ' + harvest + ' at ' + site.name + basketResult, foodSource: site.crop,
+    ...(usedBasket && { basketUse: { household: actor.home, crop: site.crop, extraHandfuls: take - 1, usesLeft: basket.uses } }) };
 }

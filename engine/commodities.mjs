@@ -33,8 +33,39 @@ export const leatherJobs = {
     takes: soleMaterials, makes: {} },
 };
 
-export const commodities = { ...breadCommodities, ...leatherCommodities };
-export const commodityJobs = { ...breadJobs, ...leatherJobs };
+export const wildFoodCommodities = {
+  juniper: { name: 'Juniper berries', forageName: 'juniper', unit: 'handfuls', storage: 'hall', initial: 0,
+    capacity: 6, patchCapacity: 2, portion: 'a handful of juniper berries' },
+  bilberries: { name: 'Bilberries', forageName: 'bilberries', unit: 'handfuls', storage: 'hall', initial: 0,
+    capacity: 8, patchCapacity: 3, months: [7, 8, 9], portion: 'a handful of bilberries', freshMinutes: 2 * 1440, hungerRelief: 22 },
+  hazelnuts: { name: 'Hazelnuts', forageName: 'hazelnuts', unit: 'handfuls', storage: 'hall', initial: 0,
+    capacity: 10, patchCapacity: 3, months: [9, 10], portion: 'a handful of hazelnuts', freshMinutes: 120 * 1440, hungerRelief: 35 },
+};
+
+export const wildFoodJobs = {
+  gatherWild: { site: 'wildPatch', label: 'Foraging', task: 'foraging', duration: 24, makes: {},
+    possibleOutputs: Object.keys(wildFoodCommodities) },
+  fetchBilberries: { site: 'hall', label: 'Fetching bilberries for the larder', task: 'fetching bilberries', duration: 12,
+    takes: { bilberries: 1 }, makes: {}, variableInputs: true },
+  fetchHazelnuts: { site: 'hall', label: 'Fetching hazelnuts for the larder', task: 'fetching hazelnuts', duration: 12,
+    takes: { hazelnuts: 1 }, makes: {}, variableInputs: true },
+};
+
+export const juniperSeasoning = { jobs: ['cookMeat', 'cookMutton'], quantity: 1 };
+
+export const basketryCommodities = {
+  willow: { name: 'Willow rods', unit: 'bundles', storage: 'storehouse', initial: 0, capacity: 2 },
+};
+export const basketBenefit = { uses: 3, extraHandfuls: 1 };
+export const basketryJobs = {
+  cutWillow: { site: 'east-bank-willows', label: 'Cutting willow rods', task: 'willow cutting', duration: 22,
+    makes: { willow: 1 }, result: 'cut a bundle of willow rods on the east bank' },
+  weaveBasket: { site: 'basketmaker', label: 'Weaving a basket', task: 'basketmaking', duration: 32,
+    takes: { willow: 1 }, makes: {}, indoors: true, householdOutput: 'Foraging basket' },
+};
+
+export const commodities = { ...breadCommodities, ...leatherCommodities, ...wildFoodCommodities, ...basketryCommodities };
+export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs };
 
 const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);

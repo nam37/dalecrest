@@ -1,10 +1,14 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
+import { wildFoodCommodities } from './commodities.mjs';
+
 export const FRESH_LIFE = 30 * 60;
-export const produceFoods = { peas: 'a bowl of peas', apples: 'an apple', bilberries: 'a handful of bilberries', hazelnuts: 'a handful of hazelnuts' };
-export const forageNames = { bilberries: 'Bilberries', hazelnuts: 'Hazelnuts', juniper: 'Juniper berries' };
+const edibleForage = Object.entries(wildFoodCommodities).filter(([, item]) => item.hungerRelief != null);
+export const produceFoods = { peas: 'a bowl of peas', apples: 'an apple',
+  ...Object.fromEntries(edibleForage.map(([id, item]) => [id, item.portion])) };
+export const forageNames = Object.fromEntries(Object.keys(wildFoodCommodities).sort().map(id => [id, wildFoodCommodities[id].name]));
 export const hallFoodNames = { cooked: 'Prepared portions', fish: 'Fresh fish', peas: 'Peas', apples: 'Apples', ...forageNames };
 const LIFE = { fish: FRESH_LIFE, game: FRESH_LIFE, meat: FRESH_LIFE, mutton: FRESH_LIFE,
-  peas: 3 * 1440, apples: 45 * 1440, bilberries: 2 * 1440, hazelnuts: 120 * 1440 };
+  peas: 3 * 1440, apples: 45 * 1440, ...Object.fromEntries(edibleForage.map(([id, item]) => [id, item.freshMinutes])) };
 const TRACKED = [...Object.keys(LIFE), 'cooked', 'preserved'];
 export const larderFoods = [...Object.keys(produceFoods), 'preserved'];
 const UNKNOWN = { unknown: 1 };
@@ -123,12 +127,15 @@ function expireBatches(batches, minute) {
 }
 
 export function spoilCottageProduce(world) {
+  const spoiled = {};
   for (const cottage of Object.values(world.cottages || {})) {
     if (!cottage.produce) continue;
     for (const [item, batches] of Object.entries(cottage.produce)) {
-      expireBatches(batches, world.minute);
+      const loss = expireBatches(batches, world.minute);
+      if (loss && Object.hasOwn(wildFoodCommodities, item)) spoiled[item] = (spoiled[item] || 0) + loss;
       if (!batches.length) delete cottage.produce[item];
     }
     if (!Object.keys(cottage.produce).length) delete cottage.produce;
   }
+  return spoiled;
 }

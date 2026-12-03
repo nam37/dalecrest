@@ -92,6 +92,28 @@
             <tbody id="leather-report"></tbody>
           </table>
         </div>
+        <details class="commodity-activity">
+          <summary>Wild food activity</summary>
+          <p class="chart-note">Handfuls by village date. Stock counts after delivery. Moving food into a larder counts separately from eating it.</p>
+          <p id="wild-food-report-message" role="status"></p>
+          <div id="wild-food-report-table" class="table-scroll" hidden>
+            <table aria-label="Daily wild food activity">
+              <thead><tr><th scope="col">Village date</th><th scope="col">Food</th><th scope="col">Stocked</th><th scope="col">Undelivered</th><th scope="col">To larders</th><th scope="col">Eaten at hall</th><th scope="col">Eaten from larders</th><th scope="col">Used as seasoning</th><th scope="col">Spoiled at hall</th><th scope="col">Spoiled in larders</th></tr></thead>
+              <tbody id="wild-food-report"></tbody>
+            </table>
+          </div>
+        </details>
+        <details class="commodity-activity">
+          <summary>Basketmaking activity</summary>
+          <p class="chart-note">Rods are counted in bundles. Finished baskets include new and mended baskets. Uses count when a basket carries extra food.</p>
+          <p id="basket-report-message" role="status"></p>
+          <div id="basket-report-table" class="table-scroll" hidden>
+            <table aria-label="Daily basketmaking activity">
+              <thead><tr><th scope="col">Village date</th><th scope="col">Rods stocked</th><th scope="col">Rods undelivered</th><th scope="col">Rods used</th><th scope="col">Baskets finished</th><th scope="col">Basket uses</th><th scope="col">Extra handfuls picked</th></tr></thead>
+              <tbody id="basket-report"></tbody>
+            </table>
+          </div>
+        </details>
       </section>
       <section aria-labelledby="charts-heading">
         <div class="heading"><h2 id="charts-heading">Village trends</h2></div>

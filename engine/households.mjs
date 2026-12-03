@@ -6,6 +6,7 @@ import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOR
 import { batchTotal, cottageBatches, larderFoods, larderFoodStock } from './fresh-food.mjs';
 import { place } from './roads.mjs';
 import { ageOf } from './calendar.mjs';
+import { wildFoodJobs } from './commodities.mjs';
 
 export { LARDER_HOLDS };
 export const WOODPILE_HOLDS = 9;
@@ -21,8 +22,8 @@ export const householdJobs = {
   fetchPreserved: { label: 'Bringing preserved food home', task: 'bringing food home', duration: 12, takes: { preserved: 1 }, makes: {} },
   fetchPeas: { label: 'Fetching peas for the larder', task: 'fetching peas', duration: 12, takes: { peas: 1 }, makes: {} },
   fetchApples: { label: 'Fetching apples for the larder', task: 'fetching apples', duration: 12, takes: { apples: 1 }, makes: {} },
-  fetchBilberries: { label: 'Fetching bilberries for the larder', task: 'fetching bilberries', duration: 12, takes: { bilberries: 1 }, makes: {} },
-  fetchHazelnuts: { label: 'Fetching hazelnuts for the larder', task: 'fetching hazelnuts', duration: 12, takes: { hazelnuts: 1 }, makes: {} },
+  fetchBilberries: wildFoodJobs.fetchBilberries,
+  fetchHazelnuts: wildFoodJobs.fetchHazelnuts,
 };
 export const foodDrawJobs = { fetchPreserved: 'preserved', fetchPeas: 'peas', fetchApples: 'apples', fetchBilberries: 'bilberries', fetchHazelnuts: 'hazelnuts' };
 // The loaves a bread draw would take now.

@@ -6,9 +6,78 @@ import { riverEast } from './engine/terrain.mjs';
 import { addWildPatches, finishWildForage, knownWildPatch, noticeWoodLanePatch, offerWildForage, wildAvailable, wildForageJob } from './engine/wild-forage.mjs';
 import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
 import { wildPatchPlants } from './public/parish.js';
+import { batchTotal } from './engine/fresh-food.mjs';
+import { commodityStatus } from './admin-commodities.mjs';
 
 const DAY = 1440;
 const near = 'wood-lane-juniper', far = 'east-bank-juniper';
+
+test('wild food deliveries survive a save and distinguish larder transfers, meals, seasoning and expiry', () => {
+  let state = createVillage();
+  state.world.minute = 31 * DAY + 720;
+  state.world.capacity.bilberries = 7;
+  const activate = (actor, target, action) => {
+    const [x, y] = place(state.map, target).at;
+    actor.position = { x, y };
+    actor.action = { kind: 'work', target, label: 'Test shift', phase: 'working', remaining: 1, ...action };
+  };
+  const advance = minutes => stepVillage(state, { minutes, externalActions: true });
+  const outings = [[near, 'juniper'], ['fell-bilberries', 'bilberries'], ['coppice-hazels', 'hazelnuts']];
+  for (const [i, [site]] of outings.entries()) {
+    const actor = state.actors[i];
+    if (i) state.world.cottages[actor.home].basket = { uses: 2 };
+    activate(actor, site, { job: wildForageJob });
+  }
+  advance(1);
+  for (const [i, [, crop]] of outings.entries()) {
+    assert.equal(state.world.supplies[crop], 0);
+    assert.equal(state.actors[i].action.carrying[crop], i ? 2 : 1);
+  }
+
+  state = JSON.parse(JSON.stringify(state));
+  const { world, actors: [cook, forager, guest] } = state;
+  const delivered = advance(60);
+  assert.equal(world.capacity.bilberries, 7);
+  for (const [i, [, crop]] of outings.entries()) {
+    const delivery = delivered.filter(event => event.outcome?.stockDelta?.[crop] > 0);
+    assert.equal(delivery.length, 1);
+    assert.equal(delivery[0].outcome.delivery.site, 'hall');
+    assert.equal(world.supplies[crop], i ? 2 : 1);
+  }
+  const berries = world.freshFood.bilberries[0], nuts = world.freshFood.hazelnuts[0];
+  assert.equal(berries.expires - delivered.find(e => e.outcome?.stockDelta?.bilberries).minute, 2 * DAY);
+  assert.equal(nuts.expires - delivered.find(e => e.outcome?.stockDelta?.hazelnuts).minute, 120 * DAY);
+
+  world.supplies.meat = 2;
+  activate(cook, 'hall', { job: 'cookMeat' });
+  activate(forager, 'hall', { job: 'fetchBilberries' });
+  guest.needs.hunger = 50;
+  activate(guest, 'hall', { kind: 'food', meal: 'hazelnuts' });
+  const used = advance(1);
+  assert.equal(used.find(e => e.outcome?.job === 'cookMeat').outcome.stockDelta.juniper, -1);
+  assert.equal(world.supplies.juniper, 0);
+  assert.equal(used.find(e => e.outcome?.job === 'fetchBilberries').outcome.stockDelta.bilberries, -2);
+  assert.equal(world.supplies.bilberries, 0);
+  const larder = world.cottages[forager.home].produce.bilberries;
+  assert.equal(batchTotal(larder), 2);
+  assert.equal(larder[0].expires, berries.expires);
+  assert.equal(used.find(e => e.outcome?.meal?.food === 'hazelnuts').outcome.meal.wildStorage, 'hall');
+
+  forager.needs.hunger = 60;
+  activate(forager, forager.home, { kind: 'food', meal: 'bilberries', mealAtHome: true });
+  const meal = advance(1).find(e => e.outcome?.meal?.food === 'bilberries').outcome.meal;
+  assert.equal(meal.wildStorage, 'larder');
+  assert.equal(meal.hungerRelieved, 22);
+  assert.equal(batchTotal(larder), 1);
+  world.minute = berries.expires - 1;
+  assert.deepEqual(advance(1).find(e => e.outcome?.larderSpoiled).outcome.larderSpoiled, { bilberries: 1 });
+  assert.equal(world.cottages[forager.home].produce, undefined);
+  world.minute = nuts.expires - 1;
+  assert.deepEqual(advance(1).find(e => e.outcome?.spoiled?.hazelnuts).outcome.spoiled, { hazelnuts: 1 });
+  assert.equal(world.supplies.hazelnuts, 0);
+  assert.deepEqual(commodityStatus(world).stocks.find(stock => stock.id === 'bilberries'),
+    { id: 'bilberries', name: 'Bilberries', unit: 'handfuls', storage: 'hall', amount: 0, capacity: 7 });
+});
 
 test('patches use the bridge and a clear woodland approach without altering the road or trees', () => {
   const { map } = createVillage();
