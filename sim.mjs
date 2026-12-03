@@ -17,7 +17,7 @@ import { finishSongSession, offerSongwriting, prepareSongwriter } from './engine
 import { repairConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, settleShoeWork, expireHelp } from './engine/exchanges.mjs';
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
 import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
-import { advanceForageShift, finishForageShift, outingResult } from './engine/foraging.mjs';
+import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
 import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverBreadReport, numberWords } from './engine/commodities.mjs';
@@ -149,6 +149,7 @@ function normalize({ world, actors, map }) {
   normalizeSmallholding({ world, map });
   addWildPatches(map, actors);
   addWillowStand(map);
+  addEastFishingBank(map);
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });
@@ -494,6 +495,7 @@ function travel(actor, state, emit) {
     actor.needs.fatigue = clamp(actor.needs.fatigue + walkingFatigue(actor, walked));
     noticeWoodLanePatch(actor, state, emit);
   }
+  noticeEastFishingBank(actor, state, emit);
   action.path.splice(0, passed);
   if (action.path.length) return false;
   delete action.path;

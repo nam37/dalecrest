@@ -1,11 +1,12 @@
-// Where the wild creatures of the plan live: deer and hares in the woods, fish under the fishing bank.
+// Where the wild creatures of the plan live: deer and hares in the woods, fish by the fishing banks.
 // They are scenery. Each is placed from the stored map, so every reader finds them in the same spots,
 // and what the village takes by hunting and fishing does not depend on them.
 import { TAU, rng, segDist } from '../engine/geom.mjs';
 import { riverDistance } from '../engine/terrain.mjs';
 
 export function wildlife(map) {
-  return { game: gameIn(map), fish: fishBy(map) };
+  const banks = map.places.filter(p => p.kind === 'fishing');
+  return { game: gameIn(map), fish: banks.flatMap((bank, i) => fishBy(map, bank, map.seed + 43 + i)) };
 }
 
 // Deer keep to glades with trees on every side, far from any roof, and hares to the smaller gaps.
@@ -64,9 +65,8 @@ function gameIn(map) {
 }
 
 // A shoal lies in the river off the fishing bank, strung out along the current.
-function fishBy(map) {
-  const bank = map.places.find(p => p.kind === 'fishing'), river = map.terrain.river, rw = map.terrain.riverWidth;
-  if (!bank) return [];
+function fishBy(map, bank, seed) {
+  const river = map.terrain.river, rw = map.terrain.riverWidth;
   let near = null;
   for (let i = 1; i < river.length; i++) {
     const hit = segDist([bank.x, bank.y], river[i - 1], river[i]);
@@ -87,7 +87,7 @@ function fishBy(map) {
       left -= len; [x, y] = to; i = next;
     }
   };
-  const rand = rng(map.seed + 43);
+  const rand = rng(seed);
   return Array.from({ length: 7 }, (_, i) => {
     const [x, y, tx, ty] = downstream((i - 3) * 1.05 + (rand() - 0.5) * 0.8), across = (rand() - 0.5) * rw * 0.56;
     return { x: x - ty * across, y: y + tx * across, tx, ty, len: 0.22 + rand() * 0.16, phase: rand() * 60 };

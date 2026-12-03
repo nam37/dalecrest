@@ -1,10 +1,16 @@
-import { hash2 } from './geom.mjs';
-import { clearWalk, nearestOnRoads, place } from './roads.mjs';
+import { dist, hash2, r2, segDist } from './geom.mjs';
+import { remember } from './memory.mjs';
+import { clearWalk, nearestOnRoads, place, route, touch, walkingSpeed } from './roads.mjs';
+import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
+import { riverEast } from './terrain.mjs';
 
 export const CAST_MINUTES = 55;
 export const BAIT_MINUTES = 12;
 export const LINE_WEAR_LIMIT = 3;
+export const EAST_FISHING_BANK = 'fishing-bank-east';
+const FISHING_BANK = 'fishing-bank';
+const SIGHT_DISTANCE = 4;
 
 export const provisions = { game: 4, meat: 12, hide: 6, fish: 12, cooked: 16, preserved: 20, leather: 12 };
 
@@ -66,11 +72,12 @@ export function preferredOuting(actor, menu) {
   const preference = outingPreferences.get(actor.id);
   if (!preference) return;
   const option = [...menu].find(([, action]) => action.kind === 'work' && action.job === preference.job);
-  if (option) return { choice: option[0], reason: preference.reason };
+  if (option) return { choice: option[0], reason: option[1].scoutingFishing
+    ? 'I enjoy fishing and would like to look for a place to cast across the river.' : preference.reason };
 }
 
 export function addFishingBank(map) {
-  if (place(map, 'fishing-bank')) return;
+  if (place(map, FISHING_BANK)) return;
   // Find a dry near-bank landing with a clear connection to a lane or path.
   const { cx, cy, river, riverWidth } = map.terrain;
   let best, value = Infinity;
@@ -84,7 +91,85 @@ export function addFishingBank(map) {
       if (cost < value) { best = point; value = cost; }
     }
   }
-  if (best) addPlace(map, 'fishing', { x: best[0], y: best[1], at: best }, { id: 'fishing-bank', name: 'Fishing bank' });
+  if (best) addPlace(map, 'fishing', { x: best[0], y: best[1], at: best }, { id: FISHING_BANK, name: 'Fishing bank' });
+}
+
+export function addEastFishingBank(map) {
+  if (place(map, EAST_FISHING_BANK)) return;
+  const { cy, riverWidth } = map.terrain;
+  const madeWay = kind => kind === 'road' || kind === 'lane';
+  const east = ([x, y]) => x > riverEast(map.terrain, y);
+  const anchors = [...new Set(map.edges.filter(([, , kind]) => madeWay(kind)).flatMap(([a, b]) => [a, b]))]
+    .filter(node => east(map.nodes[node]));
+  let best;
+  // Leave a stretch of open ground after the road. The saved node is where the walk leaves the way.
+  for (let y = Math.max(6, Math.round(cy - 26)); y <= Math.min(map.h - 6, cy + 30); y += 2) {
+    const bank = riverEast(map.terrain, y);
+    for (const margin of [0.8, 1.3, 1.8]) {
+      const at = [r2(bank + riverWidth / 2 + margin), y];
+      const way = nearestOnRoads(map, at, kind => madeWay(kind) || kind === 'bridge');
+      if (!way || way.d < 7 || way.d > 18 || map.places.some(site => dist(site.at, at) < 4)) continue;
+      for (const node of anchors) {
+        const anchor = map.nodes[node], walk = dist(anchor, at);
+        if (walk > 18) continue;
+        const score = Math.abs(way.d - 11) + Math.abs(y - cy - 16) * 0.25 + walk * 0.15;
+        if (score >= (best?.score ?? Infinity) || !clearWalk(map, anchor, at) ||
+          map.trees.some(tree => segDist(tree, anchor, at).d < 0.38)) continue;
+        best = { at, node, score };
+      }
+    }
+  }
+  if (!best) return;
+  const { at, node } = best;
+  map.places.push({ id: EAST_FISHING_BANK, name: 'East Fishing Bank', kind: 'fishing', stage: 2, x: at[0], y: at[1], at, node });
+  touch(map);
+}
+
+export function knownEastFishingBank(actor) {
+  return actor.observations?.eastFishingBank ?? actor.reports?.[EAST_FISHING_BANK]?.fact;
+}
+
+export function noticeEastFishingBank(actor, { world, map }, emit) {
+  if (actor.observations?.eastFishingBank) return;
+  const site = place(map, EAST_FISHING_BANK), here = [actor.position.x, actor.position.y];
+  if (!site || dist(here, site.at) > SIGHT_DISTANCE) return;
+  const { minute } = world, { sunrise, sunset } = sunHours(minute);
+  if (minute % 1440 < sunrise || minute % 1440 > sunset || !clearWalk(map, here, site.at)) return;
+  const text = actor.name + ' found a quiet place to cast on the far side of the river.';
+  (actor.observations ??= {}).eastFishingBank = { id: [site.id, actor.id, minute].join('-'), topic: site.id,
+    fishingBank: site.id, observer: actor.name, observerId: actor.id, minute, text };
+  remember(actor, minute, text, [actor.id], 'observation', { importance: 6, place: site.id });
+  emit('observation', text, [actor.id], { discoveredFishingBank: site.id }, site.id);
+}
+
+function fishingBanks(actor, { map, world, actors }, duration) {
+  const west = place(map, FISHING_BANK), east = place(map, EAST_FISHING_BANK);
+  const familiar = west ? [{ site: west }] : [];
+  if (!east) return familiar;
+  const from = [actor.position.x, actor.position.y];
+  const knowledge = knownEastFishingBank(actor);
+  const keen = outingPreferences.get(actor.id)?.job === 'fish' && Number.isInteger(actor.outings?.fish);
+  const scouting = !knowledge && (keen || (actor.traits.includes('restless') && from[0] > riverEast(map.terrain, from[1])));
+  if (!knowledge && !scouting) return familiar;
+  const time = world.minute % 1440, { sunrise, sunset } = sunHours(world.minute);
+  if (time < sunrise) return familiar;
+  const travel = site => {
+    const path = site && route(map, from, site.id);
+    if (!path) return Infinity;
+    return path.pts.reduce((length, point, i) => length + dist(point, i ? path.pts[i - 1] : from), 0) / walkingSpeed(actor);
+  };
+  const eastWalk = travel(east);
+  if (time + eastWalk + duration > sunset) return familiar;
+  if (scouting) return [{ site: east, scouting }, ...familiar];
+
+  const crowd = site => site && dist(from, site.at) <= 9 && clearWalk(map, from, site.at)
+    ? actors.filter(other => other !== actor && other.action.job === 'fish' && other.action.target === site.id &&
+      other.action.phase === 'working' && other.action.remaining > 0).length : 0;
+  // A tip gives a resident a reason to try the bank once. After seeing it, favour a shorter, quieter walk.
+  const heardAbout = actor.observations?.eastFishingBank ? 0 : 18;
+  const eastCost = eastWalk + crowd(east) * 7 - heardAbout;
+  const westCost = travel(west) + crowd(west) * 7;
+  return eastCost < westCost ? [{ site: east }, ...familiar] : [...familiar, { site: east }];
 }
 
 export function offerForaging(actor, state, offer, sky, daylight, weary) {
@@ -97,11 +182,16 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
     if (place(map, 'wood') && !outingsToday(actor, 'hunt', world.minute)) {
       offer('hunt', 'wood', (actor.trade === 'cut' ? 48 : 27) - weary, 'I can look for game in the coppice.');
     }
-    if (place(map, 'fishing-bank') && !outingsToday(actor, 'fish', world.minute) && !(gear?.wear >= LINE_WEAR_LIMIT) && sky.snow < 0.55) {
-      const gather = !gear?.bait;
-      offer('fish', 'fishing-bank', (actor.trade === 'mill' || actor.trade === 'draw' ? 47 : 28) - weary,
-        gather ? 'I can gather bait on the bank before I cast.' : 'I have bait and can cast from the riverbank.',
-        gather ? { duration: CAST_MINUTES + BAIT_MINUTES, label: 'Gathering bait and fishing for supper' } : {});
+    if (!outingsToday(actor, 'fish', world.minute) && !(gear?.wear >= LINE_WEAR_LIMIT) && sky.snow < 0.55) {
+      const gather = !gear?.bait, duration = CAST_MINUTES + (gather ? BAIT_MINUTES : 0);
+      const banks = fishingBanks(actor, state, duration);
+      for (const [rank, { site, scouting }] of banks.entries()) {
+        const score = scouting ? 51 : actor.trade === 'mill' || actor.trade === 'draw' ? 47 : 28;
+        const bait = gather ? 'I can gather bait on the bank before I cast.' : 'I have bait and can cast from the riverbank.';
+        const reason = scouting ? 'I wonder if there is a quiet place to cast across the river.' : bait;
+        const label = scouting ? 'Looking for a place to fish across the river' : gather ? 'Gathering bait and fishing for supper' : forageJobs.fish.label;
+        offer('fish', site.id, score - weary - rank * 5, reason, { duration, label, ...(scouting && { scoutingFishing: true }) });
+      }
     }
   }
   // A cook and a curer cannot both start work on the same catch. A shift frees its claim as soon
@@ -149,9 +239,10 @@ export function outingResult(actor, { world, map }, sky) {
       ? { makes: { game: 1 }, result: 'brought game back from the coppice' }
       : { makes: {}, result: 'searched the coppice and returned empty-handed' };
   }
+  const east = actor.action.target === EAST_FISHING_BANK;
   return roll < (sky.rain > 0.5 ? 0.42 : 0.72)
-    ? { makes: { fish: 2 }, result: 'caught two fish at the riverbank' }
-    : { makes: {}, result: 'fished from the bank without a catch' };
+    ? { makes: { fish: 2 }, result: 'caught two fish at ' + (east ? 'East Fishing Bank' : 'the riverbank') }
+    : { makes: {}, result: 'fished from ' + (east ? 'East Fishing Bank' : 'the bank') + ' without a catch' };
 }
 
 export function finishForageShift(actor, world, result) {

@@ -44,6 +44,7 @@ export function actionDescription(action, names = {}) {
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
   if (action.kind === 'report') return action.label + ' and taking eyewitness notes (' + action.remaining + ' village minutes).';
+  if (action.scoutingFishing) return action.label + ' (' + action.remaining + ' village minutes after arrival).';
   if (action.onSpot) return action.label + ' here (' + action.remaining + ' village minutes).';
   const at = ' at ' + (names[action.target]?.name || action.target);
   if (action.kind === 'conversation') {

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateMap } from './engine/worldgen.mjs';
-import { addFishingBank } from './engine/foraging.mjs';
+import { addEastFishingBank, addFishingBank, EAST_FISHING_BANK } from './engine/foraging.mjs';
+import { place } from './engine/roads.mjs';
 import { heightAt, riverDistance, WATER_LEVEL } from './engine/terrain.mjs';
 import { createAnglers, fishingStands } from './public/parish.js';
 
@@ -41,4 +42,19 @@ test('residents who are not fishing are drawn where the engine has them', () => 
   const anglers = createAnglers(), here = { x: 10, y: 20, moving: false };
   anglers.begin(map, [{ id: 'b', action: { kind: 'work', job: 'cut', phase: 'working', target: 'wood' } }], () => here);
   assert.equal(anglers.place('b', here, 0.1), here);
+});
+
+test('anglers at different landings face the water from their own bank', () => {
+  const twoBanks = structuredClone(map);
+  addEastFishingBank(twoBanks);
+  const east = place(twoBanks, EAST_FISHING_BANK);
+  const eastLanding = { ...landing, x: east.x, y: east.y };
+  const westFisher = fishing('west'), eastFisher = fishing('east');
+  eastFisher.action.target = east.id;
+  const anglers = createAnglers();
+  anglers.begin(twoBanks, [westFisher, eastFisher], id => id === 'east' ? eastLanding : landing);
+  const facingWest = anglers.place('east', eastLanding, 5), facingEast = anglers.place('west', landing, 5);
+  assert.ok(facingWest.x <= east.x && Math.cos(facingWest.heading) < 0);
+  assert.ok(facingEast.x >= bank.x && Math.cos(facingEast.heading) > 0);
+  assert.ok(heightAt(twoBanks, facingWest.x, facingWest.y) > WATER_LEVEL);
 });

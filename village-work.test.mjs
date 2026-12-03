@@ -4,11 +4,12 @@ import { availableActions, createVillage, locationsOf, startChosen, stepVillage 
 import { actionBody } from './decisions.mjs';
 import { weatherAt } from './engine/seasons.mjs';
 import { ripeningOn } from './engine/stores.mjs';
-import { place, route } from './engine/roads.mjs';
-import { isWater } from './engine/terrain.mjs';
+import { clearWalk, nearestOnRoads, place, route } from './engine/roads.mjs';
+import { isWater, riverEast } from './engine/terrain.mjs';
 import { FRESH_LIFE } from './engine/fresh-food.mjs';
 import { SHOE_WEAR } from './engine/footwear.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
+import { EAST_FISHING_BANK, knownEastFishingBank, noticeEastFishingBank } from './engine/foraging.mjs';
 
 const tick = (village, minutes = 1) => stepVillage(village, { minutes, externalActions: true });
 
@@ -153,6 +154,76 @@ test('fishing gathers bait in the same action, catches fish, and wears out a sav
   const repair = tick(resumed, 110).find(event => event.outcome?.job === 'mendPole');
   assert.deepEqual(repair.outcome.stockDelta, { repair: -1 });
   assert.equal(fisher.fishing.wear, 0);
+});
+
+test('the east fishing bank is off the roads and must be found or heard about', () => {
+  const village = createVillage(), { world, map, actors } = village;
+  const hugh = actors.find(actor => actor.id === 'hugh'), alice = actors.find(actor => actor.id === 'alice');
+  const robin = actors.find(actor => actor.id === 'robin');
+  const site = place(map, EAST_FISHING_BANK);
+  const [x, y] = site.at;
+  assert.ok(x > riverEast(map.terrain, y) && !isWater(map, x, y, 0.4));
+  assert.ok(nearestOnRoads(map, site.at, kind => ['road', 'lane', 'bridge'].includes(kind)).d >= 7);
+  const anchor = map.nodes[site.node];
+  assert.notDeepEqual(anchor, site.at);
+  assert.ok(clearWalk(map, anchor, site.at));
+  assert.ok(!map.nodes.some(([nx, ny]) => x === nx && y === ny), 'no track goes right to the bank');
+  const saved = JSON.parse(JSON.stringify(village));
+  saved.map.places = saved.map.places.filter(bank => bank.id !== EAST_FISHING_BANK);
+  tick(saved, 0);
+  assert.deepEqual(place(saved.map, EAST_FISHING_BANK), site);
+  const revision = saved.map.revision;
+  tick(saved, 0);
+  assert.equal(saved.map.revision, revision);
+
+  world.minute = 2160;
+  moveTo(village, hugh, 'fishing-bank');
+  const west = route(map, [hugh.position.x, hugh.position.y], site.id);
+  assert.ok(!west.direct && west.pts.some(point => isWater(map, ...point, 0.4)), 'the walk goes across the bridge');
+  assert.deepEqual(west.pts.at(-2), anchor);
+  assert.deepEqual(west.pts.at(-1), site.at);
+  assert.ok(!availableActions(hugh, village).has('work:fish:' + site.id));
+  assert.ok(!availableActions(robin, village).has('report:' + site.id));
+  alice.position = { x: anchor[0], y: anchor[1] };
+  noticeEastFishingBank(alice, village, () => assert.fail('visible from the road'));
+  assert.equal(knownEastFishingBank(alice), undefined);
+
+  hugh.outings = { fish: 0 };
+  const option = 'work:fish:' + site.id;
+  const { menu } = shapeActionMenu(hugh, village, availableActions(hugh, village));
+  assert.ok(menu.get(option)?.scoutingFishing);
+  const body = JSON.parse(actionBody(hugh, world, menu, locationsOf(map, actors)));
+  assert.match(body.questions[0].choices.find(choice => choice.value === option).description, /across the river/);
+  assert.ok(!body.questions[0].choices.find(choice => choice.value === option).description.includes(site.name));
+
+  choose(village, hugh, option);
+  const events = tick(village, 120);
+  assert.equal(events.filter(e => e.outcome?.discoveredFishingBank === site.id && e.actorIds.includes(hugh.id)).length, 1);
+  assert.ok(events.some(e => e.outcome?.job === 'fish' && e.outcome.site === site.id && e.outcome.workerId === hugh.id));
+  assert.equal(knownEastFishingBank(hugh).observerId, hugh.id);
+  assert.ok(![...availableActions(hugh, village).values()].some(action => action.job === 'fish'));
+
+  // The report is delivered in person and keeps the original observer on a saved resident record.
+  for (const actor of [hugh, alice]) {
+    moveTo(village, actor, 'green');
+    actor.action = { kind: 'waiting', phase: 'waiting', target: 'green', since: world.minute, remaining: 0 };
+  }
+  assert.equal(knownEastFishingBank(alice), undefined);
+  const [tell] = [...availableActions(hugh, village)].find(([, action]) => action.verb === 'share' &&
+    action.fact.fishingBank === site.id && action.friendId === alice.id);
+  assert.ok(startChosen(hugh, village, tell, { id: 'east-bank-tip' }));
+  tick(village, 2);
+  const restored = JSON.parse(JSON.stringify(village));
+  const listener = restored.actors.find(actor => actor.id === 'alice');
+  assert.equal(knownEastFishingBank(listener).observerId, hugh.id);
+  assert.equal(listener.observations?.eastFishingBank, undefined);
+  // On her next visit to the east side, the tip gives her a real fishing destination.
+  listener.position = { x: anchor[0], y: anchor[1] };
+  const choices = availableActions(listener, restored);
+  assert.ok(choices.has('work:fish:fishing-bank'));
+  assert.equal(choices.get(option)?.target, site.id);
+  assert.ok(!choices.get(option)?.scoutingFishing);
+  assert.equal(shapeActionMenu(listener, restored, choices).audit.protected[option], 'preferred_outing');
 });
 
 test('game and fish become meals, leather and preserves, while cooked stock spoils at dawn', () => {

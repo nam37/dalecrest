@@ -1,4 +1,5 @@
 import { remember } from './civic.mjs';
+import { EAST_FISHING_BANK, knownEastFishingBank } from './foraging.mjs';
 import { place } from './roads.mjs';
 
 export const reportingGoal = 'Report what my neighbours do for the Dalecrest Daily and follow up on unfinished business';
@@ -17,6 +18,7 @@ export function appointReporter(actor) {
 export function offerReporting(actor, { world, map }, offer, weary) {
   for (const site of map.places) {
     if (site.stage !== 2 || !beats.has(site.kind)) continue;
+    if (site.id === EAST_FISHING_BANK && !knownEastFishingBank(actor)) continue;
     const last = actor.rounds?.[site.id];
     const due = last == null ? 1 : Math.min(1, (world.minute - last) / 720);
     offer('report', 'Gathering news at ' + site.name, site.id, 55, 44 + 19 * due - weary,

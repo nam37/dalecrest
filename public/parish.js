@@ -271,8 +271,8 @@ export function appleSpots([x, y], seed, count) {
 
 // Where people fishing stand: at the water's edge off the fishing bank, a few steps apart when there
 // are several, each looking out over the water. Gives [x, y, heading] for each of count anglers.
-export function fishingStands(map, count) {
-  const bank = map.places.find(p => p.kind === 'fishing'), river = map.terrain.river;
+export function fishingStands(map, count, bank = map.places.find(p => p.kind === 'fishing')) {
+  const river = map.terrain.river;
   if (!bank || !count) return [];
   let near = null;
   for (let i = 1; i < river.length; i++) {
@@ -290,24 +290,37 @@ export function fishingStands(map, count) {
 }
 
 // Someone at the fishing bank with a line in the water.
-const angling = (actor, p) => Boolean(p) && !p.moving && actor.action?.target === 'fishing-bank' && actor.action.phase === 'working'
-  && actor.action.job === 'fish' && actor.action.cast && !actor.action.queued;
+const angling = (actor, p) => Boolean(p) && !p.moving && actor.action?.phase === 'working' &&
+  actor.action.job === 'fish' && actor.action.cast && !actor.action.queued;
 
 // The engine leaves anglers on the landing. A view walks each of them the last few steps to their
 // place at the water's edge, and back to the landing when they finish. Make one for each view, then
 // for each frame call begin with the actors and their places, and place for each resident.
 export function createAnglers() {
-  const stood = new Map(), stands = new Map();
-  let seen = null, fishers = [];
+  const stood = new Map(), stands = new Map(), assigned = new Map();
+  let seen = null;
   return {
     begin(map, actors, at) {
       if (map !== seen) { seen = map; stands.clear(); }
-      fishers = actors.filter(a => angling(a, at(a.id))).map(a => a.id).sort();
-      if (fishers.length && !stands.has(fishers.length)) stands.set(fishers.length, fishingStands(map, fishers.length));
+      assigned.clear();
+      const groups = new Map();
+      for (const actor of actors) {
+        if (!angling(actor, at(actor.id))) continue;
+        const bank = place(map, actor.action.target);
+        if (bank?.kind !== 'fishing') continue;
+        if (!groups.has(bank)) groups.set(bank, []);
+        groups.get(bank).push(actor.id);
+      }
+      for (const [bank, fishers] of groups) {
+        const key = bank.id + ':' + fishers.length;
+        if (!stands.has(key)) stands.set(key, fishingStands(map, fishers.length, bank));
+        const spots = stands.get(key);
+        fishers.sort().forEach((id, i) => assigned.set(id, spots[i]));
+      }
     },
     // Where to draw a resident whose place on the path is p, dt seconds after the last frame.
     place(id, p, dt) {
-      const i = fishers.indexOf(id), stand = i >= 0 ? stands.get(fishers.length)[i] : null, was = stood.get(id);
+      const stand = assigned.get(id), was = stood.get(id);
       if (!stand && !was) return p;
       const [tx, ty] = stand ?? [p.x, p.y], cur = was ?? { x: p.x, y: p.y };
       const gap = Math.hypot(tx - cur.x, ty - cur.y), step = gap > 6 ? gap : Math.min(gap, dt * (stand ? 1.1 : 3));
