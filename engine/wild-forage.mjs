@@ -1,7 +1,7 @@
 import { dateOf } from './calendar.mjs';
 import { dist, r2, segDist, TAU } from './geom.mjs';
 import { remember } from './memory.mjs';
-import { clearWalk, place, placesOf, route, touch, walkingSpeed } from './roads.mjs';
+import { clearWalk, nearestOnRoads, place, placesOf, route, touch, walkingSpeed } from './roads.mjs';
 import { daylight } from './seasons.mjs';
 import { isWater, riverEast, slopeAt } from './terrain.mjs';
 
@@ -18,10 +18,11 @@ const crops = {
 };
 const nearJuniper = 'wood-lane-juniper';
 const eastJuniper = 'east-bank-juniper';
+const PATCH_VERSION = 2;
 
 // The graph ends at the road. The last leg is open ground, stays clear of trunks and water,
 // and doesn't add a track or remove any trees from the saved map.
-function patchSite(map, anchors, target, east, radii, wooded, used) {
+function patchSite(map, anchors, target, east, radii, wooded, used, roadGap = 0) {
   const nearest = anchors.filter(node => !isWater(map, ...map.nodes[node], 0.45))
     .sort((a, b) => dist(map.nodes[a], target) - dist(map.nodes[b], target)).slice(0, 20);
   const trees = map.trees.filter(tree => dist(tree, target) < 52);
@@ -41,21 +42,51 @@ function patchSite(map, anchors, target, east, radii, wooded, used) {
   candidates.sort((a, b) => a.score - b.score);
   return candidates.find(({ at, node }) => {
     const anchor = map.nodes[node];
-    return clearWalk(map, anchor, at) && !trees.some(tree => segDist(tree, anchor, at).d < 0.36);
+    return (!roadGap || nearestOnRoads(map, at).d >= roadGap) && clearWalk(map, anchor, at) &&
+      !trees.some(tree => segDist(tree, anchor, at).d < 0.36);
   });
 }
 
-export function addWildPatches(map) {
-  if (map.wildPatchVersion) return;
+function woodLanePatch(map, wood, lane, used) {
+  const verge = lane.filter(node => dist(map.nodes[node], wood.at) >= 12 && dist(map.nodes[node], wood.at) <= 27);
+  const fromClearing = node => Math.abs(dist(map.nodes[node], wood.at) - 16);
+  const entry = verge.sort((a, b) => fromClearing(a) - fromClearing(b))[0];
+  if (entry == null) return;
+  const target = map.nodes[entry], reach = [2.5, 3.25, 3.7];
+  return patchSite(map, verge, target, false, reach, true, used, 1.65)
+    || patchSite(map, verge, target, false, reach, false, used, 1.65);
+}
+
+export function addWildPatches(map, actors = []) {
+  if (map.wildPatchVersion >= PATCH_VERSION) return;
   const wood = place(map, 'wood');
   if (!wood) return;
   const roadNodes = name => [...new Set(map.edges.filter(([, , kind, road]) => kind !== 'bridge' && map.roads[road]?.name === name)
     .flatMap(([a, b]) => [a, b]))];
   const lane = roadNodes('Wood Lane'), highway = roadNodes('High Road');
+  if (map.wildPatchVersion === 1) {
+    const old = place(map, nearJuniper);
+    const spot = woodLanePatch(map, wood, lane, map.places.filter(site => site.kind === 'wildPatch' && site !== old));
+    if (spot) {
+      const { at, node } = spot;
+      const geometry = { x: at[0], y: at[1], at, node };
+      if (old) Object.assign(old, geometry);
+      else map.places.push({ id: nearJuniper, crop: 'juniper', name: 'Wood Lane clearing', kind: 'wildPatch', stage: 2, ...geometry });
+      for (const actor of actors) {
+        const action = actor.action;
+        if (action?.kind !== 'work' || action.job !== wildForageJob || action.target !== nearJuniper || !(action.remaining > 0)) continue;
+        action.phase = 'travelling';
+        delete action.path;
+      }
+    }
+    map.wildPatchVersion = PATCH_VERSION;
+    touch(map);
+    return;
+  }
   const { cy } = map.terrain;
   const across = (north, inland) => [riverEast(map.terrain, cy + north) + inland, cy + north];
   const layouts = [
-    [nearJuniper, 'juniper', 'Wood Lane clearing', lane, wood.at, false, [2.5, 3.5], false],
+    [nearJuniper, 'juniper', 'Wood Lane clearing'],
     [eastJuniper, 'juniper', 'East-bank scrub', highway, across(4, 12), true, [5, 8], false],
     ['fell-bilberries', 'bilberries', 'Lower fell', highway, across(-16, 22), true, [12, 17, 22], false],
     ['coppice-hazels', 'hazelnuts', 'South wood', lane, [wood.x - 2, wood.y + 8], false, [6, 10, 15], true],
@@ -63,14 +94,15 @@ export function addWildPatches(map) {
   ];
   const placed = [];
   for (const [id, crop, name, anchors, target, east, radii, wooded] of layouts) {
-    const spot = patchSite(map, anchors, target, east, radii, wooded, placed);
+    const spot = id === nearJuniper ? woodLanePatch(map, wood, lane, placed)
+      : patchSite(map, anchors, target, east, radii, wooded, placed);
     if (!spot) continue;
     const { at, node } = spot;
     const site = { id, crop, name, kind: 'wildPatch', stage: 2, x: at[0], y: at[1], at, node };
     placed.push(site);
     map.places.push(site);
   }
-  map.wildPatchVersion = 1;
+  map.wildPatchVersion = PATCH_VERSION;
   touch(map);
 }
 

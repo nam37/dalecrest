@@ -16,7 +16,7 @@ import { createPets } from './pets.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { ricksOf } from './touches.js';
-import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, wildPatchPlants, workHeading } from './parish.js';
+import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { STOREHOUSE } from '../engine/storehouse.mjs';
 import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
@@ -919,7 +919,7 @@ export function createWalk(container, onSelect, onNote) {
     return span;
   }
 
-  function placeScenery(p) {
+  function placeScenery(p, wildPlants) {
     const entry = {};
     if (p.kind === 'green') {
       const m = draped({ ...p, w: p.rx * 2, d: p.ry * 2 }, '#b3c08a', 0.012);
@@ -945,17 +945,23 @@ export function createWalk(container, onSelect, onNote) {
     } else if (p.kind === 'orchard' || p.kind === 'pasture') {
       entry.object = draped(p, '#a9b584', 0.016);
     } else if (p.kind === 'wildPatch') {
-      const group = new THREE.Group();
-      const fruit = wildPatchPlants(p).map(({ x, y, radius, height, color, fruit }) => {
-        const base = ground(x, y), shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), mat(color));
-        shrub.scale.set(radius, height * 0.55, radius * 0.85);
-        shrub.position.set(x, base + height * 0.49, y);
-        shrub.castShadow = true;
-        group.add(shrub);
+      const group = new THREE.Group(), leafShape = new THREE.IcosahedronGeometry(1, 1);
+      const berryShape = new THREE.IcosahedronGeometry(1, 0);
+      const fruit = wildPlants.map(({ x, y, foliage, berries, fruit }) => {
+        const base = ground(x, y);
+        for (const { dx, dy, z, radius, depth, color } of foliage) {
+          const leaves = new THREE.Mesh(leafShape, mat(color));
+          leaves.scale.set(radius, depth, radius * 0.79);
+          leaves.position.set(x + dx, base + z, y + dy);
+          leaves.rotation.y = Math.atan2(dy, dx);
+          leaves.castShadow = true;
+          group.add(leaves);
+        }
         const cluster = new THREE.Group();
-        for (const [dx, dz] of [[-0.43, 0.1], [0.24, -0.3], [0.41, 0.33]]) {
-          const berry = new THREE.Mesh(new THREE.IcosahedronGeometry(0.056, 0), mat(fruit));
-          berry.position.set(x + dx * radius, base + height * 0.98, y + dz * radius);
+        for (const { dx, dy, z, radius } of berries) {
+          const berry = new THREE.Mesh(berryShape, mat(fruit));
+          berry.scale.setScalar(radius);
+          berry.position.set(x + dx, base + z, y + dy);
           cluster.add(berry);
         }
         group.add(cluster);
@@ -1004,7 +1010,8 @@ export function createWalk(container, onSelect, onNote) {
       reuse('bridge:' + deck.a + ':' + deck.b, [deck.A, deck.B, deck.from, deck.to], () => ({ object: bridge(deck) }));
     }
     for (const p of map.places) {
-      const { green, field, wheel, object, wildFruit } = reuse('place:' + p.id, p, () => placeScenery(p));
+      const plants = p.kind === 'wildPatch' ? parish.wild.find(({ site }) => site.id === p.id)?.plants : null;
+      const { green, field, wheel, object, wildFruit } = reuse('place:' + p.id, plants ? [p, plants] : p, () => placeScenery(p, plants));
       if (green) dressed.green = green;
       if (field) dressed.fields.push(field);
       if (wheel) wheels.push(wheel);

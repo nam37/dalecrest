@@ -147,7 +147,7 @@ function normalize({ world, actors, map }) {
   spreadWood(map);
   raiseFell(map);
   normalizeSmallholding({ world, map });
-  addWildPatches(map);
+  addWildPatches(map, actors);
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });

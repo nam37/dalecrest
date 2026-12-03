@@ -1,8 +1,8 @@
 // Scene details are derived from the stored map in both views, including older maps.
-import { clamp, dist, hash2, lerp, polysTouch, rectPoly, segDist, smooth, TAU } from '../engine/geom.mjs';
-import { heightAt, WATER_LEVEL } from '../engine/terrain.mjs';
+import { clamp, dist, hash2, lerp, polysTouch, rectPoly, rng, segDist, smooth, TAU } from '../engine/geom.mjs';
+import { heightAt, isWater, WATER_LEVEL } from '../engine/terrain.mjs';
 import { dateOf } from '../engine/calendar.mjs';
-import { place } from '../engine/roads.mjs';
+import { nearestOnRoads, place } from '../engine/roads.mjs';
 import { freeGround } from '../engine/sites.mjs';
 import { herdLoose } from '../engine/visitors.mjs';
 import { WOODPILE_HOLDS } from '../engine/households.mjs';
@@ -15,15 +15,43 @@ function besideBuilding(p, u, v, w, d) {
 }
 
 const wildPlants = {
-  juniper: { color: '#526d58', fruit: '#394464', sizes: [0.48, 0.57, 0.44], height: 0.62 },
-  bilberries: { color: '#668854', fruit: '#374e85', sizes: [0.37, 0.46, 0.43], height: 0.27 },
-  hazelnuts: { color: '#859051', fruit: '#b88452', sizes: [0.57, 0.66, 0.5], height: 0.83 },
+  juniper: { greens: ['#415944', '#536e53', '#617a5c'], fruit: '#464961', width: 0.53, height: 0.77 },
+  bilberries: { greens: ['#4b613d', '#5c7346', '#71834e'], fruit: '#424f75', width: 0.49, height: 0.27 },
+  hazelnuts: { greens: ['#596343', '#6e794c', '#818a55'], fruit: '#997647', width: 0.64, height: 0.95 },
 };
 
-export function wildPatchPlants(site) {
-  const { color, fruit, sizes, height } = wildPlants[site.crop];
-  return [[-0.82, 0.25], [0.12, 0.86], [0.82, -0.31]].map(([dx, dy], i) =>
-    ({ x: site.x + dx, y: site.y + dy, radius: sizes[i], height, color, fruit }));
+export function wildPatchPlants(site, map) {
+  const { greens, fruit, width, height } = wildPlants[site.crop];
+  const road = nearestOnRoads(map, site.at), away = Math.atan2(site.y - road.y, site.x - road.x);
+  const rand = rng(Math.floor(hash2(map.seed + 71, site.x * 100, site.y * 100) * 0x100000000));
+  const plants = [], count = 4 + Math.floor(rand() * 3), trees = map.trees.filter(tree => dist(tree, site.at) < 5);
+  for (let attempt = 0; attempt < 26 && plants.length < count; attempt++) {
+    const angle = away + (rand() - 0.5) * 3.15, reach = lerp(0.68, 2.85, rand());
+    const x = site.x + Math.cos(angle) * reach, y = site.y + Math.sin(angle) * reach;
+    const spread = width * lerp(0.56, 1.24, rand());
+    if (isWater(map, x, y, spread) || trees.some(tree => dist(tree, [x, y]) < spread * 0.75) ||
+        plants.some(plant => dist([plant.x, plant.y], [x, y]) < (plant.spread + spread) * 0.78) ||
+        nearestOnRoads(map, [x, y]).d < 0.64 + spread) continue;
+    const rise = height * lerp(0.57, 1.24, rand()), turn = rand() * TAU;
+    const foliage = [];
+    for (const [index, color] of [...greens, greens[1], greens[2]].entries()) {
+      const bearing = turn + index * 2.4 + rand() * 0.52;
+      const offset = spread * lerp(0.14, 0.69, rand());
+      const radius = spread * lerp(0.39, 0.75, rand());
+      const dx = Math.cos(bearing) * offset, dy = Math.sin(bearing) * offset;
+      const z = rise * lerp(0.38, 0.76, rand()), depth = rise * lerp(0.25, 0.45, rand());
+      const outline = Array.from({ length: 9 }, (_, i) => {
+        const a = bearing + TAU * i / 9, r = radius * lerp(0.68, 1.22, rand());
+        return [Math.cos(a) * r, Math.sin(a) * r];
+      });
+      foliage.push({ dx, dy, z, depth, radius, color, outline });
+    }
+    const berries = foliage.slice(2, 2 + Math.floor(lerp(1, 4, rand()))).map(({ dx, dy, z, depth }) =>
+      ({ dx: dx + (rand() - 0.5) * spread / 2, dy: dy + (rand() - 0.5) * spread / 2, z: z + depth * 0.85,
+        radius: lerp(0.031, 0.057, rand()) }));
+    plants.push({ x, y, spread, fruit, foliage, berries });
+  }
+  return plants;
 }
 
 export function doorOf(p) {
@@ -138,7 +166,7 @@ export function parishLayout(map) {
     return [x, y, 0.66, 0];
   }) : [];
   for (const pile of piles) pile.logs = woodLogs(pile);
-  const wild = map.places.filter(site => site.kind === 'wildPatch').map(site => ({ site, plants: wildPatchPlants(site) }));
+  const wild = map.places.filter(site => site.kind === 'wildPatch').map(site => ({ site, plants: wildPatchPlants(site, map) }));
   return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
 }
 

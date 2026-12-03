@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dist, segDist } from './engine/geom.mjs';
-import { place, route } from './engine/roads.mjs';
+import { nearestOnRoads, place, route } from './engine/roads.mjs';
 import { riverEast } from './engine/terrain.mjs';
 import { addWildPatches, finishWildForage, knownWildPatch, noticeWoodLanePatch, offerWildForage, wildAvailable, wildForageJob } from './engine/wild-forage.mjs';
 import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
+import { wildPatchPlants } from './public/parish.js';
 
 const DAY = 1440;
 const near = 'wood-lane-juniper', far = 'east-bank-juniper';
@@ -58,6 +59,32 @@ test('the shared crop can be picked bare, then grows back, and berries and nuts 
   world.minute += 65 * DAY;
   assert.equal(wildAvailable(world, berries), 0);
   assert.equal(wildAvailable(world, nuts), 3);
+});
+
+test('a saved Wood Lane patch moves away from the chopping ground and keeps its crop and identity', () => {
+  const state = JSON.parse(JSON.stringify(createVillage())), { map, world, actors: [forager] } = state;
+  const clearing = place(map, 'wood'), juniper = place(map, near), distant = { ...place(map, far) };
+  map.wildPatchVersion = 1;
+  juniper.at = [clearing.at[0] + 0.5, clearing.at[1]];
+  [juniper.x, juniper.y] = juniper.at;
+  juniper.node = clearing.node;
+  world.wildPatches = { [near]: { minute: world.minute, left: 1 } };
+  forager.action = { kind: 'work', job: wildForageJob, phase: 'working', target: near, remaining: 8, path: [juniper.at] };
+
+  stepVillage(state, { minutes: 0 });
+
+  assert.equal(place(map, near).id, near);
+  assert.ok(dist(juniper.at, clearing.at) >= 8);
+  assert.equal(wildAvailable(world, juniper), 1);
+  assert.deepEqual(place(map, far), distant);
+  assert.equal(forager.action.phase, 'travelling');
+  assert.equal(forager.action.path, undefined);
+  assert.equal(forager.action.remaining, 8);
+  const plants = wildPatchPlants(juniper, map);
+  assert.deepEqual(plants, wildPatchPlants(juniper, JSON.parse(JSON.stringify(map))));
+  assert.ok(plants.length >= 4);
+  assert.ok(plants.every(plant => nearestOnRoads(map, [plant.x, plant.y]).d >= 0.64 + plant.spread));
+  assert.equal(new Set(plants.map(plant => plant.spread)).size, plants.length);
 });
 
 test('a first local find leads to the far bank, and goods must walk back to the hall', () => {
