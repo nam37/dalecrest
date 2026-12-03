@@ -18,6 +18,7 @@ import { repairConversationChoices, canContact, conversationChoices, finishConve
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
 import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
 import { advanceForageShift, finishForageShift, outingResult } from './engine/foraging.mjs';
+import { addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { BARN, foodDays, mouths, normalizeStores } from './engine/stores.mjs';
 import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
@@ -146,6 +147,7 @@ function normalize({ world, actors, map }) {
   spreadWood(map);
   raiseFell(map);
   normalizeSmallholding({ world, map });
+  addWildPatches(map);
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });
@@ -472,6 +474,7 @@ function travel(actor, state, emit) {
     const [x, y] = points.at(-1);
     actor.position = { x, y };
     actor.needs.fatigue = clamp(actor.needs.fatigue + walkingFatigue(actor, walked));
+    noticeWoodLanePatch(actor, state, emit);
   }
   action.path.splice(0, passed);
   if (action.path.length) return false;
@@ -674,7 +677,11 @@ function finishShift(actor, state, emit, sky) {
   if (key === 'fetchBread') spec = { ...spec, takes: breadDraw(actor, world) };
   const drawnFood = foodDrawJobs[key];
   if (drawnFood) spec = { ...spec, takes: { [drawnFood]: foodDraw(actor, world, drawnFood) } };
-  const changes = dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
+  if ((key === 'cookMeat' || key === 'cookMutton') && world.supplies.juniper >= 1) {
+    spec = { ...spec, takes: { ...spec.takes, juniper: 1 }, result: spec.result + ' and seasoned it with juniper' };
+  }
+  const changes = key === wildForageJob ? finishWildForage(actor, state, emit)
+    : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
   let job = changes ? { ...spec, ...changes } : spec;
   // A mill, oven or well in poor repair turns out less, and one out of use turns out nothing.
   const worn = ['mill', 'bake', 'draw'].includes(key) ? repairLoss(world, target) : 0, what = { mill: 'mill', bake: 'oven', draw: 'well' }[key];
@@ -742,7 +749,8 @@ function settleShift(actor, state, emit, text, stockDelta, key) {
 }
 
 const GOODS = { bread: ['loaf', 'loaves'], cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
-  peas: ['portion of peas', 'portions of peas'], apples: ['apple', 'apples'], mutton: ['portion of mutton', 'portions of mutton'] };
+  peas: ['portion of peas', 'portions of peas'], apples: ['apple', 'apples'], mutton: ['portion of mutton', 'portions of mutton'],
+  juniper: ['handful of juniper berries', 'handfuls of juniper berries'], bilberries: ['handful of bilberries', 'handfuls of bilberries'], hazelnuts: ['handful of hazelnuts', 'handfuls of hazelnuts'] };
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 function goodsWords(goods) {
   return Object.entries(goods).map(([item, n]) => (NUMBERS[n] || n) + ' ' + GOODS[item][n === 1 ? 0 : 1]).join(' and ');

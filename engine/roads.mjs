@@ -164,7 +164,8 @@ export function route(map, from, targetId) {
     joinAt = [r2(hit.x), r2(hit.y)];
   }
   const byRoad = lead + walks.cost[entry];
-  const shortcut = direct <= 6 || (byRoad > direct * 1.45 && direct <= 36);
+  const woodlandApproach = target.kind === 'wildPatch' || origin?.kind === 'wildPatch';
+  const shortcut = !woodlandApproach && (direct <= 6 || (byRoad > direct * 1.45 && direct <= 36));
   if ((shortcut || !Number.isFinite(byRoad)) && clearWalk(map, from, end, [targetId, origin?.id])) {
     return { pts: [end.slice()], length: direct, direct: true, byRoad, from: origin?.id };
   }

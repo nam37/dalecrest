@@ -12,6 +12,7 @@ import pg from 'pg';
 import { formatDate } from './engine/calendar.mjs';
 import { clockPace } from './engine/clock.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
+import { forageNames } from './engine/fresh-food.mjs';
 import { ALLOWANCE, MEAL_FLOOR } from './engine/storehouse.mjs';
 import { goalBudget } from './goal-reviews.mjs';
 
@@ -20,7 +21,7 @@ export const ACTION_CEILING = 480000;
 const DAY = 1440;
 const DAWN = 360;
 const FOOD_NAMES = { bread: 'Bread', produce: 'Other farm produce', fish: 'River fish', game: 'Hunted game',
-  livestock: 'Livestock', tradedFish: 'Fish from trade', unknown: 'Unknown origin' };
+  livestock: 'Livestock', tradedFish: 'Fish from trade', bilberries: forageNames.bilberries, hazelnuts: forageNames.hazelnuts, unknown: 'Unknown origin' };
 
 // A sentence with its names and numbers taken out, so "Mabel took a loaf" and "Hugh took a loaf" count
 // together. The same rule as tools/year.mjs.
@@ -46,10 +47,11 @@ const line = (what, value, target, verdict, note) => ({ what, value, target, ver
 
 function mealWeek(events, fromMinute, toMinute) {
   const bySource = {}, dawns = [];
-  let portions = 0, hungerRelieved = 0;
+  let portions = 0, hungerRelieved = 0, juniperUsed = 0;
   for (const { minute, outcome } of events) {
     const { meal, foodReserve, hungryAdults, missedBreakfasts } = outcome;
     if (foodReserve) dawns.push({ minute: Number(minute), hungryAdults, missedBreakfasts });
+    if (outcome.stockDelta?.juniper < 0) juniperUsed -= outcome.stockDelta.juniper;
     if (!meal) continue;
     portions += meal.portions;
     hungerRelieved += meal.hungerRelieved;
@@ -59,7 +61,7 @@ function mealWeek(events, fromMinute, toMinute) {
       source.hungerRelieved += share.hungerRelieved;
     }
   }
-  return { fromMinute, toMinute, dawns, portions, hungerRelieved, bySource };
+  return { fromMinute, toMinute, dawns, portions, hungerRelieved, bySource, juniperUsed };
 }
 
 export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
@@ -73,7 +75,7 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
   if (missing.length) throw new Error('This database predates the records the readout reads (' + missing.join(', ') + '). Start the current server on it once to bring it up to date.');
   const world = await one(`SELECT (state->>'minute')::bigint AS minute, (state->>'allowanceSince')::bigint AS allowance_since,
     (state#>>'{bylaws,allowance,adultBread}')::numeric AS adult_bread,
-    state->'foodReserve' AS food_reserve,
+    state->'foodReserve' AS food_reserve, state->'supplies' AS supplies, state->'capacity' AS capacity,
     ticks, late_ms_max, (SELECT count(*)::int FROM dalecrest.actors) AS residents FROM dalecrest.world WHERE id=1`);
   if (!world) throw new Error('This database holds no village.');
   const now = Number(world.minute), residents = world.residents;
@@ -250,13 +252,18 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
   // Stage 3d uses the last seven completed village days, independent of the real-time reporting window.
   const foodTo = Math.floor((now - DAWN) / DAY) * DAY + DAWN, foodFrom = foodTo - 7 * DAY;
   const foodEvents = await all(`SELECT minute, outcome FROM dalecrest.events WHERE minute > $1 AND minute <= $2
-    AND ((kind='meal' AND outcome ? 'meal') OR (kind='village' AND outcome ? 'foodReserve')) ORDER BY minute, id`, [foodFrom, foodTo]);
+    AND ((kind='meal' AND outcome ? 'meal') OR (kind='village' AND outcome ? 'foodReserve')
+      OR (kind='work' AND outcome->'stockDelta' ? 'juniper')) ORDER BY minute, id`, [foodFrom, foodTo]);
   const food = mealWeek(foodEvents, foodFrom, foodTo);
+  const hallForage = Object.fromEntries(Object.keys(forageNames).filter(item => Number.isFinite(world.capacity?.[item]))
+    .map(item => [item, { quantity: world.supplies?.[item] ?? 0, capacity: world.capacity[item] }]));
   const reserve = world.food_reserve;
   const hungryAdults = food.dawns.reduce((sum, dawn) => sum + dawn.hungryAdults, 0);
   const missedBreakfasts = food.dawns.reduce((sum, dawn) => sum + dawn.missedBreakfasts, 0);
   const foodCoverage = food.dawns.length + ' of 7 dawn counts recorded.';
   const stage3d = [
+    ...Object.entries(hallForage).map(([item, { quantity, capacity }]) =>
+      line(forageNames[item] + ' at the hall', quantity + ' / ' + capacity + ' handfuls', 'known', 'met')),
     line('Ready food at the latest dawn', reserve ? fixed(reserve.readyDays, 2) + ' village days' : '—', 'known',
       reserve ? 'met' : 'no data', reserve && 'Hall ' + fixed(reserve.hallDays, 2) + ', Storehouse ' + fixed(reserve.storehouseDays, 2)
       + ', larders ' + fixed(reserve.larderDays, 2) + ' days.'),
@@ -269,6 +276,8 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
       return line(name, fixed(share?.portions ?? 0) + ' portions, ' + fixed(share?.hungerRelieved ?? 0) + ' hunger points relieved',
         'known', food.dawns.length === 7 ? 'met' : 'no data');
     }),
+    line('Juniper used in cooking in the last seven village days', food.juniperUsed + (food.juniperUsed === 1 ? ' handful' : ' handfuls'),
+      'seven dawn counts', food.dawns.length === 7 ? 'met' : 'no data'),
     line('Hungry at dawn', hungryAdults + ' adult mornings, ' + missedBreakfasts + ' missed child breakfasts', 'known',
       food.dawns.length === 7 ? 'met' : 'no data', 'Adults at 85 hunger or higher. ' + foodCoverage),
   ];
@@ -298,7 +307,7 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
 
   return {
     window: { hours, fromMinute: from, toMinute: now, villageDays: days, logged, residents },
-    food: { reserve, ...food },
+    food: { reserve, hallForage, ...food },
     stages: [
       { stage: '0', title: 'Liveness and meaningful choices', lines: stage0 },
       { stage: '1', title: 'The promise pilot, and what it cost', lines: stage1 },

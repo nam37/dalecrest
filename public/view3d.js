@@ -16,8 +16,9 @@ import { createPets } from './pets.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { ricksOf } from './touches.js';
-import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, wildPatchPlants, workHeading } from './parish.js';
 import { STOREHOUSE } from '../engine/storehouse.mjs';
+import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 import { sameGround } from './village-update.js';
@@ -489,7 +490,7 @@ export function createWalk(container, onSelect, onNote) {
   let wind = null, cover = null, field = null, fieldSeed = null, under = 0;
   // How far the wind has carried the rain and the snow, kept as a running sum so a shift of wind bends their path without a jump.
   const blown = [0, 0];
-  const piles = [], alehouseLanterns = [], sheepModels = [], cattleModels = [];
+  const piles = [], alehouseLanterns = [], wildPatches = [], sheepModels = [], cattleModels = [];
   // Families' ox-carts and their oxen, built the first time each is needed.
   const cartModels = new Map();
   function makeCart() {
@@ -869,6 +870,10 @@ export function createWalk(container, onSelect, onNote) {
       stack.children.forEach((log, index) => { log.visible = index < count; });
     }
     for (const { site, lantern } of alehouseLanterns) lantern.visible = servingAle(site, world);
+    for (const { site, fruit } of wildPatches) {
+      const ripe = world ? wildAvailable(world, site) : 0;
+      fruit.forEach((cluster, i) => { cluster.visible = i < ripe; });
+    }
     const stacks = scenery.get('place:' + STOREHOUSE)?.object?.userData.storehouseStock;
     for (const { item, props } of stacks || []) {
       const count = displayedStock(world, item);
@@ -939,15 +944,33 @@ export function createWalk(container, onSelect, onNote) {
       }
     } else if (p.kind === 'orchard' || p.kind === 'pasture') {
       entry.object = draped(p, '#a9b584', 0.016);
+    } else if (p.kind === 'wildPatch') {
+      const group = new THREE.Group();
+      const fruit = wildPatchPlants(p).map(({ x, y, radius, height, color, fruit }) => {
+        const base = ground(x, y), shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), mat(color));
+        shrub.scale.set(radius, height * 0.55, radius * 0.85);
+        shrub.position.set(x, base + height * 0.49, y);
+        shrub.castShadow = true;
+        group.add(shrub);
+        const cluster = new THREE.Group();
+        for (const [dx, dz] of [[-0.43, 0.1], [0.24, -0.3], [0.41, 0.33]]) {
+          const berry = new THREE.Mesh(new THREE.IcosahedronGeometry(0.056, 0), mat(fruit));
+          berry.position.set(x + dx * radius, base + height * 0.98, y + dz * radius);
+          cluster.add(berry);
+        }
+        group.add(cluster);
+        return cluster;
+      });
+      Object.assign(entry, { object: group, wildFruit: fruit });
     } else if (p.kind !== 'wood' && p.kind !== 'fishing' && !isFarmSite(p.kind)) {
       entry.object = buildPlace(p, map, glow);
       entry.wheel = entry.object.userData.wheel;
     }
     if (p.name && p.kind !== 'field' && p.kind !== 'wood' && p.kind !== 'green') {
       const sprite = textSprite(p.stage < 2 ? p.name + ' (building)' : p.name);
-      const labelHeight = p.kind === 'fishing' || isFarmSite(p.kind) ? 0.8 : p.kind === 'well' ? 1.5 : 2.3;
+      const labelHeight = p.kind === 'fishing' || p.kind === 'wildPatch' || isFarmSite(p.kind) ? 0.8 : p.kind === 'well' ? 1.5 : 2.3;
       sprite.position.set(p.x, heightAt(map, p.x, p.y) + labelHeight, p.y);
-      sprite.userData.reach = 46; sprite.userData.size = 0.34;
+      sprite.userData.reach = p.kind === 'wildPatch' ? 24 : 46; sprite.userData.size = 0.34;
       entry.label = sprite;
     }
     return entry;
@@ -966,7 +989,7 @@ export function createWalk(container, onSelect, onNote) {
       scenery.set(key, entry);
       return entry;
     }
-    wheels.length = piles.length = alehouseLanterns.length = 0;
+    wheels.length = piles.length = alehouseLanterns.length = wildPatches.length = 0;
     dressed.fields = []; dressed.green = null; seasonKey = '';
     parish = parishLayout(map);
     solids = map.places.filter(p => p.w && p.kind !== 'field' && !isFarmSite(p.kind) && p.stage === 2).map(p => ({
@@ -981,11 +1004,12 @@ export function createWalk(container, onSelect, onNote) {
       reuse('bridge:' + deck.a + ':' + deck.b, [deck.A, deck.B, deck.from, deck.to], () => ({ object: bridge(deck) }));
     }
     for (const p of map.places) {
-      const { green, field, wheel, object } = reuse('place:' + p.id, p, () => placeScenery(p));
+      const { green, field, wheel, object, wildFruit } = reuse('place:' + p.id, p, () => placeScenery(p));
       if (green) dressed.green = green;
       if (field) dressed.fields.push(field);
       if (wheel) wheels.push(wheel);
       if (object?.userData.alehouseLantern) alehouseLanterns.push({ site: p, lantern: object.userData.alehouseLantern });
+      if (wildFruit) wildPatches.push({ site: p, fruit: wildFruit });
     }
     for (const garden of parish.gardens) reuse('garden:' + garden.id, garden, () => ({ object: buildGarden(garden) }));
     if (parish.bench) reuse('cobbler-bench', parish.bench, () => {

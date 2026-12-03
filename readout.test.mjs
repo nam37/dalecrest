@@ -101,19 +101,28 @@ test('PostgreSQL gives each stage’s measures from the village’s own records'
     ] } };
     await event(360, 'meal', [a], 'Ate before the window.', portion);
     await event(m + 100, 'meal', [a], 'Ate a cooked meal.', portion);
+    await event(m + 105, 'meal', [a], 'Ate a handful of bilberries.', { meal: { food: 'bilberries', portions: 1,
+      hungerRelieved: 22, sources: [{ source: 'bilberries', portions: 1, hungerRelieved: 22 }] } });
+    await event(m + 106, 'work', [a], 'Seasoned the mutton with juniper.', { stockDelta: { juniper: -1, cooked: 3 } });
+    await event(m + 107, 'work', [b], 'Delivered juniper to the hall.', { stockDelta: { juniper: 1 } });
     await event(dawn + 1, 'meal', [b], 'Ate after the window.', portion);
     for (let minute = 360 + 1440; minute <= dawn; minute += 1440) {
       await event(minute, 'village', [], 'Dawn food count.', { foodReserve: { ...reserve, minute }, hungryAdults: 1, missedBreakfasts: 2 });
     }
-    await q(`UPDATE dalecrest.world SET state = jsonb_set(jsonb_set(state, '{minute}', to_jsonb($1::bigint)), '{foodReserve}', $2)`,
+    await q(`UPDATE dalecrest.world SET state = jsonb_set(jsonb_set(jsonb_set(state,
+      '{minute}', to_jsonb($1::bigint)), '{foodReserve}', $2), '{supplies,hazelnuts}', '3')`,
       [dawn + 120, reserve]);
     const withFood = await readout(db.pool, { hours: 24, tick: 3 });
-    assert.equal(withFood.food.portions, 1);
-    assert.equal(withFood.food.hungerRelieved, 40);
+    assert.equal(withFood.food.portions, 2);
+    assert.equal(withFood.food.hungerRelieved, 62);
     assert.equal(withFood.food.dawns.length, 7);
-    assert.deepEqual(withFood.food.bySource, { game: { portions: 0.75, hungerRelieved: 30 }, unknown: { portions: 0.25, hungerRelieved: 10 } });
+    assert.deepEqual(withFood.food.bySource, { game: { portions: 0.75, hungerRelieved: 30 },
+      unknown: { portions: 0.25, hungerRelieved: 10 }, bilberries: { portions: 1, hungerRelieved: 22 } });
+    assert.deepEqual(withFood.food.hallForage.hazelnuts, { quantity: 3, capacity: 10 });
+    assert.equal(withFood.food.juniperUsed, 1);
     assert.match(readoutText(withFood), /Ready food at the latest dawn: 0\.40 village days/);
     assert.match(readoutText(withFood), /7 adult mornings, 14 missed child breakfasts/);
+    assert.match(readoutText(withFood), /Hazelnuts at the hall: 3 \/ 10 handfuls/);
   } finally {
     await db?.pool.end();
     if (created) await admin.query('DROP DATABASE ' + name + ' WITH (FORCE)');

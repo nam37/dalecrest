@@ -9,7 +9,7 @@ import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
 import { conditionWords } from '/engine/goals.mjs';
 import { childResidents } from '/engine/children.mjs';
-import { batchTotal, cottageBatches } from '/engine/fresh-food.mjs';
+import { forageNames, larderFoodStock, larderFoodWords } from '/engine/fresh-food.mjs';
 import { farmSites, sheepCount } from '/engine/smallholding.mjs';
 import { bindVillageSound } from './village-audio.js';
 import { applyVillageChanges, sameGround } from './village-update.js';
@@ -337,12 +337,7 @@ function renderProfile(actor) {
   if(actor.illness) household.append(chip('ill','Ill', 'Unwell since '+date(actor.illness.since)), el('p','reason',{hungry:'A fever brought on by hunger',cold:'A chill on the chest',worn:'Exhaustion',age:'An ague of old age'}[actor.illness.cause]+(actor.illness.severity>=2?'. Too ill to work.':'.')));
   if(kids.length) household.append(el('p','goal','Children: '+kids.join(' · ')));
   if(cottage && Number.isFinite(cottage.woodpile)) {
-    const preserved = batchTotal(cottage.preservedFood);
-    const food = [(cottage.larder||0)+' loaves'];
-    if (preserved) food.push(preserved+' preserved '+(preserved===1?'portion':'portions'));
-    const peas = batchTotal(cottageBatches(cottage, 'peas')), apples = batchTotal(cottageBatches(cottage, 'apples'));
-    if (peas) food.push(peas+(peas===1?' portion of peas':' portions of peas'));
-    if (apples) food.push(apples+(apples===1?' apple':' apples'));
+    const food = [(cottage.larder||0)+' loaves', ...Object.entries(larderFoodStock(cottage)).map(([item, count]) => larderFoodWords(item, count))];
     household.append(el('p','goal','Woodpile at home: '+Math.floor(cottage.woodpile)+' bundles · Larder: '+food.join(', ')
       +(Number.isFinite(cottage.ration)?' · Bread due at the storehouse: '+Math.floor(cottage.ration):'')));
   }
@@ -578,7 +573,8 @@ function render() {
     $('map-count').replaceChildren(part('pop-word','Pop. '),part('pop-part',actors.length+' residents'),...(kids ? [part('pop-sep',' · '),part('pop-part',kids+(kids === 1 ? ' child' : ' children'))] : []));
     const notable=shown(events,'highlights');
     journal($('recent-events'),(notable.length?notable:events).slice(0,5));
-    const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0)];
+    const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0),
+      ...Object.entries(forageNames).filter(([key]) => world.capacity?.[key] != null).map(([key, name]) => [key, name + ' · hall'])];
     $('supplies').replaceChildren(...stocked.map(([key,name])=>{
       const row=el('div','supply'),amount=el('strong','',world.supplies[key]);
       amount.append(el('small','',' / '+(world.capacity?.[key]??capacity[key])));

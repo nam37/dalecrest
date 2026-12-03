@@ -63,6 +63,8 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     armR = -1.14 - 0.32 * tap; armL = -1.08; lean = -0.29; nod = 0.24;
   } else if (working && job === 'sortLeather') {
     armR = -1.1 + 0.22 * Math.sin(t * 3); armL = -1.06 - 0.18 * Math.sin(t * 3); lean = -0.23; nod = 0.23;
+  } else if (working && job === 'gatherWild') {
+    armR = -0.85 - 0.32 * Math.sin(t * 2.3); armL = -0.68; lean = -0.35; nod = 0.17;
   } else if (working && (job === 'harvest' || job === 'weed' || job === 'bait')) {
     // Bent to the corn, sweeping the sickle across.
     lean = -0.62; armR = -0.75 + Math.sin(t * 2.6) * 0.28; spreadR = -0.13 + Math.sin(t * 2.6) * 0.55; armL = -0.95; nod = 0.25;

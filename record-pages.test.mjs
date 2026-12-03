@@ -68,6 +68,20 @@ test('following reports household membership and moot outcomes from the last sav
   assert.deepEqual(recordChanges('moots', finished, finished), []);
 });
 
+test('household records count produce and preserved portions alongside bread', async () => {
+  const village = {
+    minute: 720, actors: [],
+    places: [{ id: 'cottage-1', name: 'Reed cottage', kind: 'cottage', stage: 2 }],
+    cottages: { 'cottage-1': { larder: 2, woodpile: 3, ration: 1,
+      produce: { bilberries: [{ quantity: 1 }, { quantity: 1 }], hazelnuts: [{ quantity: 3 }] },
+      preservedFood: [{ quantity: 1 }] } },
+  };
+  const response = await recordPage({ query: async () => ({ rows: [village] }) }, recordPath('/households/cottage-1'), new URLSearchParams());
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.stores, { wood: 3, bread: 2, allowance: 1,
+    food: { bilberries: 2, hazelnuts: 3, preserved: 1 } });
+});
+
 test('following a resident keeps meaningful status without repeating a recorded departure', () => {
   const current = followSnapshot('residents', { person: { role: 'Miller', action: { label: 'At work' } } });
   const later = followSnapshot('residents', { person: { role: 'Miller', action: { label: 'Eating supper' } } });

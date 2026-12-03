@@ -6,6 +6,7 @@ import { mootLink, residentLink } from './record-links.js';
 import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
 import { adultAllowance } from '../engine/storehouse.mjs';
 import { COBBLER_ID, cobblerJob } from '../engine/footwear.mjs';
+import { hallFoodNames } from '../engine/fresh-food.mjs';
 
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -178,7 +179,7 @@ export function mootCard(moot) {
 const buildingUses = {
   cobblerBench: 'Residents can ask for shoe repairs here and collect their re-soled pair when it’s ready.',
   alehouse: 'An evening meeting place, with a loft where an arriving family can lodge.',
-  hall: 'The village gathers here for moots, meals and lessons.',
+  hall: 'The village keeps fresh food and seasonings here and gathers for meals, moots and lessons.',
   oven: 'Bakers turn flour and firewood into bread for the village.',
   mill: 'The watermill grinds barley into flour for the bakers.',
   storehouse: 'Residents draw bread and other finished goods here for their households.',
@@ -191,14 +192,15 @@ export const isCardBuilding = site => Boolean(site && Object.hasOwn(buildingUses
 
 function houseStats(site, world) {
   const { supplies, capacity } = world;
-  const reserve = item => Math.floor(supplies[item]) + ' / ' + capacity[item];
+  const reserve = item => Math.floor(supplies[item] ?? 0) + ' / ' + capacity[item];
   if (site.kind === 'storehouse') return [['Bread on shelves', reserve('bread')], ['Adult bread allowance per day', adultAllowance(world) + ' loaves'],
     ['Preserved portions', reserve('preserved')], ['Lengths of linen', reserve('cloth')], ['Pieces of leather', reserve('leather')]];
   if (site.kind === 'oven') return [['Common flour reserve', reserve('flour')], ['Common firewood reserve', reserve('wood')], ['Bread on Storehouse shelves', reserve('bread')]];
   if (site.kind === 'mill') return [['Common barley reserve', reserve('grain')], ['Common flour reserve', reserve('flour')]];
   if (site.kind === 'barn' || site.kind === 'granary') return [['Common barley reserve', reserve('grain')]];
   if (site.kind === 'well') return [['Common water reserve', reserve('water')]];
-  if (site.kind === 'hall') return [['Prepared portions', reserve('cooked')]];
+  if (site.kind === 'hall') return Object.entries(hallFoodNames).filter(([item]) => Number.isFinite(capacity[item]))
+    .map(([item, name]) => [name, reserve(item)]);
   return [];
 }
 

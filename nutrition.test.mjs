@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
-import { addStock, batchTotal } from './engine/fresh-food.mjs';
+import { addStock, batchTotal, larderFoodStock } from './engine/fresh-food.mjs';
+import { householdContext } from './engine/households.mjs';
 import { CHILD_NEED, HUNGER, foodReserve } from './engine/nutrition.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { place } from './engine/roads.mjs';
@@ -81,4 +82,34 @@ test('a mixed cooked batch preserves its source shares through spoilage and cred
   assert.equal(meal.portions, 1);
   assert.deepEqual(Object.fromEntries(meal.sources.map(s => [s.source, s.portions])), { unknown: 0.5, fish: 0.5 });
   assert.equal(meal.sources.reduce((relief, source) => relief + source.hungerRelieved, 0), meal.hungerRelieved);
+});
+
+test('foraged portions keep their origin through a household draw, and juniper seasons a meal', () => {
+  const village = createVillage(), { world, actors: [agnes] } = village;
+  const cottage = world.cottages[agnes.home];
+  world.minute = 720;
+  addStock(world, 'bilberries', 1, { bilberries: 1 });
+  addStock(world, 'hazelnuts', 1, { hazelnuts: 1 });
+  const before = foodReserve(village, 0);
+  addStock(world, 'juniper', 1);
+  assert.equal(foodReserve(village, 0).readyDays, before.readyDays);
+
+  act(village, agnes, 'hall', 'work:fetchHazelnuts:');
+  assert.equal(world.supplies.hazelnuts, 0);
+  assert.deepEqual(larderFoodStock(cottage), { hazelnuts: 1 });
+  assert.deepEqual(householdContext(agnes, world, 0).ownHousehold.larderFood, { hazelnuts: 1 });
+  const after = foodReserve(village, 0);
+  assert.ok(Math.abs(after.readyDays - before.readyDays) < 1e-12);
+  assert.ok(after.larderDays > before.larderDays);
+
+  agnes.needs.hunger = 65;
+  const nuts = act(village, agnes, agnes.home, 'food:hazelnuts:').find(e => e.type === 'meal');
+  assert.deepEqual(nuts.outcome.meal.sources, [{ source: 'hazelnuts', portions: 1, hungerRelieved: HUNGER.hazelnuts }]);
+  const berries = act(village, agnes, 'hall', 'food:bilberries:').find(e => e.type === 'meal');
+  assert.deepEqual(berries.outcome.meal.sources, [{ source: 'bilberries', portions: 1, hungerRelieved: HUNGER.bilberries }]);
+  addStock(world, 'mutton', 2, { livestock: 1 });
+  const stew = act(village, agnes, 'hall', 'work:cookMutton:').find(e => e.outcome?.job === 'cookMutton');
+  assert.equal(stew.outcome.stockDelta.juniper, -1);
+  assert.equal(world.supplies.juniper, 0);
+  assert.match(stew.text, /seasoned it with juniper/);
 });

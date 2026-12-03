@@ -10,7 +10,7 @@ import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './cl
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 
 import { drawMapFigure } from './map-figure.js';
-import { cobblerSign, drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWoodpile } from './map-parish.js';
+import { cobblerSign, drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
@@ -19,6 +19,7 @@ import { drawGame, drawFish } from './map-wildlife.js';
 import { wildlife } from './wildlife.js';
 import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { storehouseOf } from '../engine/storehouse.mjs';
+import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 
@@ -1182,6 +1183,7 @@ export function createMap(canvas, onSelect, cards) {
     c.drawImage(paper, 0, 0, w, h);
     const storehouse = storehouseOf(map);
     if (storehouse) drawStorehouseStock(c, storehouse, world, toScreen, view.scale);
+    for (const { site, plants } of look.parish.wild) drawWildPatch(c, plants, world ? wildAvailable(world, site) : 0, toScreen, view.scale);
     for (const pile of look.parish.piles) drawWoodpile(c, pile, world, look.snow, toScreen, view.scale);
     if (look.parish.bench) drawCobblerBench(c, look.parish.bench, toScreen, view.scale);
     drawRicks(c, ricksOf(map, world), toScreen, view.scale, look.sun, look.snow);
@@ -1302,10 +1304,11 @@ export function createMap(canvas, onSelect, cards) {
       const [mx, my] = toScreen(m.x, m.y);
       written.push({ x: mx - 15, y: my - 20, half: 8, size: 17 });
     }
-    const AREAS = new Set(['field', 'pasture', 'orchard', 'garden', 'wood', 'green', 'fishing']);
+    const AREAS = new Set(['field', 'pasture', 'orchard', 'garden', 'wood', 'green', 'fishing', 'wildPatch']);
     const names = [];
     for (const p of map.places) {
       if (p.kind === 'cottage' || !p.name || (p.kind === 'well' && view.scale < 11)) continue;
+      if (p.kind === 'wildPatch' && view.scale < 9 && !actors.some(actor => actor.action.target === p.id)) continue;
       const [x, y] = toScreen(p.x, p.y);
       const drop = p.kind === 'field' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4 : p.kind === 'green' ? (p.ry + 1) * view.scale + 3 : ((p.d || 2.4) / 2 + 0.9) * view.scale + 4;
       const text = p.id === 'hall' && world?.school?.lesson ? 'Lessons at the hall'

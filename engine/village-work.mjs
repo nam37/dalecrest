@@ -10,6 +10,7 @@ import { tradeOpen } from './workday.mjs';
 import { seeShelves, storehouseOf } from './storehouse.mjs';
 import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from './smallholding.mjs';
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
+import { offerWildForage, wildForage, wildForageJob, wildStock } from './wild-forage.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -20,6 +21,7 @@ export const villageJobs = {
   ...farmJobs,
   ...alehouseJobs,
   ...cobblerJobs,
+  [wildForageJob]: wildForage,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
   waterBarley: { label: 'Watering the barley strip', task: 'watering', duration: 29, takes: { water: 2 }, makes: {} },
@@ -40,7 +42,7 @@ export function prepareCottage(world, owner, site) {
 }
 
 export function normalizeVillageWork({ world, actors, map }) {
-  for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock })) {
+  for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock, ...wildStock })) {
     world.capacity[item] ??= capacity;
     world.supplies[item] ??= 0;
   }
@@ -117,6 +119,7 @@ export function ownWorkChoices(actor, state, offer, weary) {
     }
   }
   offerForaging(actor, state, offer, sky, daylight, weary);
+  if (daylight) offerWildForage(actor, state, offer, sky, weary);
   farmChoices(actor, state, offer, weary, daylight);
   householdChoices(actor, { world, map }, offer, weary, world.hearthRate || 0);
   visitorChoices(actor, { world, map }, offer, weary);

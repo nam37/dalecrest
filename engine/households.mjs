@@ -3,7 +3,7 @@
 // only from its own pile, so one household can wake to a cold house while the village's woodpile still
 // stands. The hall, where lodgers sleep, is kept by the village and draws on the common store directly.
 import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOREHOUSE } from './storehouse.mjs';
-import { batchTotal, cottageBatches, larderFoods } from './fresh-food.mjs';
+import { batchTotal, cottageBatches, larderFoods, larderFoodStock } from './fresh-food.mjs';
 import { place } from './roads.mjs';
 import { ageOf } from './calendar.mjs';
 
@@ -21,8 +21,10 @@ export const householdJobs = {
   fetchPreserved: { label: 'Bringing preserved food home', task: 'bringing food home', duration: 12, takes: { preserved: 1 }, makes: {} },
   fetchPeas: { label: 'Fetching peas for the larder', task: 'fetching peas', duration: 12, takes: { peas: 1 }, makes: {} },
   fetchApples: { label: 'Fetching apples for the larder', task: 'fetching apples', duration: 12, takes: { apples: 1 }, makes: {} },
+  fetchBilberries: { label: 'Fetching bilberries for the larder', task: 'fetching bilberries', duration: 12, takes: { bilberries: 1 }, makes: {} },
+  fetchHazelnuts: { label: 'Fetching hazelnuts for the larder', task: 'fetching hazelnuts', duration: 12, takes: { hazelnuts: 1 }, makes: {} },
 };
-export const foodDrawJobs = { fetchPreserved: 'preserved', fetchPeas: 'peas', fetchApples: 'apples' };
+export const foodDrawJobs = { fetchPreserved: 'preserved', fetchPeas: 'peas', fetchApples: 'apples', fetchBilberries: 'bilberries', fetchHazelnuts: 'hazelnuts' };
 // The loaves a bread draw would take now.
 export const breadDraw = (actor, world) => ({ bread: Math.max(1, drawable(actor, world)) });
 
@@ -87,8 +89,8 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
     offer('fetchPreserved', STOREHOUSE, 34 + kids * 8 - weary, 'The children need breakfast, and there is preserved food at the storehouse.');
   }
   if (place(map, 'hall')?.stage === 2) {
-    for (const job of ['fetchPeas', 'fetchApples']) {
-      const item = foodDrawJobs[job];
+    for (const [job, item] of Object.entries(foodDrawJobs)) {
+      if (item === 'preserved') continue;
       if (foodDraw(actor, world, item) < 1) continue;
       const needed = kids > cottage.larder + storedPortions(cottage) && drawable(actor, world) < 1;
       offer(job, 'hall', (needed ? 39 + kids * 8 : 34) - weary, 'There are ' + item + ' at the hall that I can take home to eat.',
@@ -170,12 +172,14 @@ export function burnHearths(world, homes, rate) {
 export function householdContext(actor, world, rate) {
   const cottage = world.cottages?.[actor.home];
   if (!cottage) return {};
+  const larderFood = larderFoodStock(cottage);
   const day = Math.floor(world.minute / 1440);
   const today = minute => Math.floor(minute / 1440) === day;
   const chores = { sweep: 'swept the cottage floor', kindling: 'brought home a bundle of kindling', draw: 'drew a pail for the common water reserve' };
   return { ownHousehold: {
     woodpile: Math.floor(cottage.woodpile * 10) / 10 + ' bundles' + (rate > 0 ? ', about ' + Math.floor(pileDays(cottage, rate)) + ' days at today’s cold' : ''),
     larder: cottage.larder + ' loaves',
+    ...(Object.keys(larderFood).length && { larderFood }),
     ...(cottage.children?.length && { children: cottage.children.map(child => {
       const activity = child.lastChoreDay === day ? chores[child.lastChore] : undefined;
       return { name: child.name, age: ageOf(child, world.minute),

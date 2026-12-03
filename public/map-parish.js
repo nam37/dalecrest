@@ -36,6 +36,23 @@ export function drawAlehouseLantern(c, site, screen, scale) {
   c.restore();
 }
 
+export function drawWildPatch(c, plants, ripe, screen, scale) {
+  c.save();
+  for (const [i, plant] of plants.entries()) {
+    const [x, y] = screen(plant.x, plant.y), r = Math.max(2, plant.radius * scale);
+    c.strokeStyle = '#47563b'; c.fillStyle = plant.color; c.lineWidth = 0.7;
+    c.beginPath(); c.ellipse(x, y, r, r * 0.75, 0, 0, tau); c.fill(); c.stroke();
+    c.fillStyle = '#c1c39566';
+    c.beginPath(); c.ellipse(x - r * 0.29, y - r * 0.22, r * 0.53, r * 0.27, -0.3, 0, tau); c.fill();
+    if (i >= ripe) continue;
+    c.fillStyle = plant.fruit;
+    for (const [dx, dy] of [[-0.35, 0.15], [0.26, -0.24], [0.43, 0.21]]) {
+      c.beginPath(); c.arc(x + dx * r, y + dy * r, Math.max(0.8, r * 0.19), 0, tau); c.fill();
+    }
+  }
+  c.restore();
+}
+
 // peas, for the kitchen garden, is how its pea rows stand (peaRows in touches.js): plants along each
 // row growing from seedlings to full leaf, white flowers and then pods, thinned out as they are
 // picked, and yellowing once the crop is done.

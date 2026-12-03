@@ -1,9 +1,12 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
 export const FRESH_LIFE = 30 * 60;
-export const produceFoods = { peas: 'a bowl of peas', apples: 'an apple' };
-const LIFE = { fish: FRESH_LIFE, game: FRESH_LIFE, meat: FRESH_LIFE, mutton: FRESH_LIFE, peas: 3 * 1440, apples: 45 * 1440 };
+export const produceFoods = { peas: 'a bowl of peas', apples: 'an apple', bilberries: 'a handful of bilberries', hazelnuts: 'a handful of hazelnuts' };
+export const forageNames = { bilberries: 'Bilberries', hazelnuts: 'Hazelnuts', juniper: 'Juniper berries' };
+export const hallFoodNames = { cooked: 'Prepared portions', fish: 'Fresh fish', peas: 'Peas', apples: 'Apples', ...forageNames };
+const LIFE = { fish: FRESH_LIFE, game: FRESH_LIFE, meat: FRESH_LIFE, mutton: FRESH_LIFE,
+  peas: 3 * 1440, apples: 45 * 1440, bilberries: 2 * 1440, hazelnuts: 120 * 1440 };
 const TRACKED = [...Object.keys(LIFE), 'cooked', 'preserved'];
-export const larderFoods = ['peas', 'apples', 'preserved'];
+export const larderFoods = [...Object.keys(produceFoods), 'preserved'];
 const UNKNOWN = { unknown: 1 };
 
 export const batchTotal = batches => (batches || []).reduce((total, batch) => total + batch.quantity, 0);
@@ -12,6 +15,17 @@ export function cottageBatches(cottage, item, create = false) {
   if (!create) return item === 'preserved' ? cottage?.preservedFood : cottage?.produce?.[item];
   if (item === 'preserved') return cottage.preservedFood ??= [];
   return (cottage.produce ??= {})[item] ??= [];
+}
+
+export function larderFoodStock(cottage) {
+  return Object.fromEntries(larderFoods.map(item => [item, batchTotal(cottageBatches(cottage, item))])
+    .filter(([, total]) => total > 0));
+}
+
+export function larderFoodWords(item, count) {
+  if (item === 'apples') return count + (count === 1 ? ' apple' : ' apples');
+  const measure = Object.hasOwn(forageNames, item) ? 'handful' : 'portion';
+  return count + ' ' + measure + (count === 1 ? '' : 's') + ' of ' + (item === 'preserved' ? 'preserved food' : item);
 }
 
 const expiry = (world, item) => LIFE[item] ? world.minute + LIFE[item] : undefined;

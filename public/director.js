@@ -29,6 +29,7 @@ function standingOf(actor) {
   else if (a.kind === 'civic') [weight, kicker] = [8, 'Village affairs'];
   else if (a.kind === 'arrive') [weight, kicker] = [8, 'A newcomer on the road'];
   else if (a.kind === 'work' && a.job === 'build') [weight, kicker] = [7.5, 'Building'];
+  else if (a.job === 'gatherWild') [weight, kicker] = [6.5, 'Foraging'];
   else if (a.kind === 'inspect') [weight, kicker] = [6.5, 'Counting the stores'];
   else if (a.kind === 'review') [weight, kicker] = [6, 'Thinking over a request'];
   else if (a.kind === 'report') [weight, kicker] = [5.5, 'Gathering the news'];

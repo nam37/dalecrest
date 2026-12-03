@@ -1,6 +1,7 @@
 import { placeName } from './sim.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { childView } from './engine/children.mjs';
+import { larderFoodStock } from './engine/fresh-food.mjs';
 import { songManuscript } from './engine/songwriting.mjs';
 import { eventAccount } from './civic-accounts.mjs';
 import { eventRequestKey, validCursor } from './request-archive.mjs';
@@ -130,7 +131,7 @@ function householdRecord(village, id) {
     return { name, born, ...(child.id && { id: child.id }),
       ...(action && { activity: action.label, travelling: action.phase === 'travelling', location: at && placeName(at, village.actors) }) };
   });
-  const stores = cottage && { wood: cottage.woodpile, bread: cottage.larder, allowance: cottage.ration };
+  const stores = cottage && { wood: cottage.woodpile, bread: cottage.larder, allowance: cottage.ration, food: larderFoodStock(cottage) };
   return result({ household, stage: site.stage, minute: village.minute, residents, children, stores,
     cold: (village.cold ?? []).includes(id) }, household.path);
 }

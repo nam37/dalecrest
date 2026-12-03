@@ -1,5 +1,6 @@
 import { formatDate } from '../engine/calendar.mjs';
 import { ageOf } from '../engine/lives.mjs';
+import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
 import { copyLink, dayLink, mootLink, promiseLink, recordPath } from './record-links.js';
 import { fetchRecord, followedTitle, followSnapshot, readFollows, recordFollows, recordKinds, updatesFor, writeFollows } from './follows.js';
@@ -212,6 +213,7 @@ function household({ household, residents, children, stores, stage, cold, minute
   const provisions = [];
   if (Number.isFinite(stores?.wood)) provisions.push(el('p', Math.floor(stores.wood) + ' bundles of firewood'));
   if (Number.isFinite(stores?.bread)) provisions.push(el('p', stores.bread + (stores.bread === 1 ? ' loaf in the larder' : ' loaves in the larder')));
+  for (const [item, quantity] of Object.entries(stores?.food || {})) provisions.push(el('p', larderFoodWords(item, quantity) + ' in the larder'));
   if (Number.isFinite(stores?.allowance)) provisions.push(el('p', Math.floor(stores.allowance) + ' loaves due at the storehouse'));
   if (cold) provisions.push(el('p', 'The hearth went without firewood this morning.'));
   if (provisions.length) section('Household stores', ...provisions);

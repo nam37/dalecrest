@@ -14,6 +14,18 @@ function besideBuilding(p, u, v, w, d) {
   return { x: p.x + u * c - v * s, y: p.y + u * s + v * c, w, d, a: p.a };
 }
 
+const wildPlants = {
+  juniper: { color: '#526d58', fruit: '#394464', sizes: [0.48, 0.57, 0.44], height: 0.62 },
+  bilberries: { color: '#668854', fruit: '#374e85', sizes: [0.37, 0.46, 0.43], height: 0.27 },
+  hazelnuts: { color: '#859051', fruit: '#b88452', sizes: [0.57, 0.66, 0.5], height: 0.83 },
+};
+
+export function wildPatchPlants(site) {
+  const { color, fruit, sizes, height } = wildPlants[site.crop];
+  return [[-0.82, 0.25], [0.12, 0.86], [0.82, -0.31]].map(([dx, dy], i) =>
+    ({ x: site.x + dx, y: site.y + dy, radius: sizes[i], height, color, fruit }));
+}
+
 export function doorOf(p) {
   const dx = p.at[0] - p.x, dy = p.at[1] - p.y, c = Math.cos(p.a || 0), s = Math.sin(p.a || 0);
   const edge = p.w / 2 - 0.3;
@@ -126,7 +138,8 @@ export function parishLayout(map) {
     return [x, y, 0.66, 0];
   }) : [];
   for (const pile of piles) pile.logs = woodLogs(pile);
-  return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench };
+  const wild = map.places.filter(site => site.kind === 'wildPatch').map(site => ({ site, plants: wildPatchPlants(site) }));
+  return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
 }
 
 export function atCobblerBench(position, actor, bench) {

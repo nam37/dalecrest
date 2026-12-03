@@ -5,6 +5,7 @@ import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
 import { BREAD_LOW, storeFact } from './storehouse.mjs';
 import { canOrderShoes, canPromiseShoes, cobblerJob, cobblerOf, shoeCustomer, shoeJob, shoeOrder, shoePickupJob } from './footwear.mjs';
+import { knownWildPatch } from './wild-forage.mjs';
 
 const supplies = {
   wood: { job: 'cut', terms: 'stack three bundles of firewood', low: 3, units: 3 },
@@ -47,9 +48,12 @@ export function noteWork(actor, world, text, delta) {
 function knownFacts(actor) {
   const seen = actor.observations?.ovenStores, shelves = actor.observations?.storehouse;
   const ownOven = seen && ovenFact(actor, seen);
+  const patches = new Set([...Object.keys(actor.observations?.wildPatches || {}),
+    ...Object.values(actor.reports || {}).flatMap(({ fact }) => fact.patch ? [fact.patch] : [])]);
   return [newest(ownOven, actor.reports?.oven?.fact),
     newest(actor.observations?.lastWork, actor.reports?.work?.fact),
-    newest(shelves && storeFact(actor, shelves), actor.reports?.store?.fact)].filter(Boolean);
+    newest(shelves && storeFact(actor, shelves), actor.reports?.store?.fact),
+    ...[...patches].map(id => knownWildPatch(actor, id))].filter(Boolean);
 }
 
 const newest = (own, reported) => !own || (reported && reported.minute > own.minute) ? reported : own;
@@ -158,10 +162,13 @@ export function conversationChoices(actor, state, menu) {
     }
     for (const fact of facts) {
       const report = actor.reports?.[fact.topic];
+      if (fact.patch && (!nearby || knownWildPatch(other, fact.patch))) continue;
       if (fact.observerId === other.id || (report?.fact.id === fact.id && report.fromId === other.id) ||
           actor.told?.[other.id]?.[fact.topic] === fact.id) continue;
-      offer('share', 'Tell ' + other.name + ' about ' + (fact.topic === 'oven' ? 'the oven count' : fact.topic === 'store' ? 'the storehouse count' : 'the work outcome') +
-        ' witnessed by ' + fact.observer, { fact }, fact.id);
+      const subject = fact.topic === 'oven' ? 'the oven count' : fact.topic === 'store' ? 'the storehouse count' : 'the work outcome';
+      const label = fact.patch ? ' where to find ' + fact.crop + ' at ' + fact.name
+        : ' about ' + subject + ' witnessed by ' + fact.observer;
+      offer('share', 'Tell ' + other.name + label, { fact }, fact.id);
       if (!nearby) break;
     }
     // After another shift replaces lastWork, helpers can still report their own credited work.
