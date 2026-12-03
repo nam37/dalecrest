@@ -5,6 +5,7 @@ import { formatDate } from './engine/calendar.mjs';
 import { clockPace } from './engine/clock.mjs';
 import { hourlyActionBudget } from './action-turns.mjs';
 import { readTickTimings, readTableSizes } from './tick-telemetry.mjs';
+import { commodityStatus } from './admin-commodities.mjs';
 
 export function effectiveMode({ world, tickMinutes, tickMs, clockPeriod }) {
   if (tickMinutes !== 1) return null;
@@ -43,6 +44,7 @@ export async function readAdminHealth(db, village, { revision, lastBackup } = {}
     deployment: { revision: revision || null, lastBackup: lastBackup || null },
     ticks,
     storage,
+    commodities: commodityStatus(village.world),
   };
 }
 

@@ -336,6 +336,7 @@ function renderProfile(actor) {
   if (home && housing(home.kind)) household.append(link(home.name, householdLink(actor.home), 'where'));
   if(actor.illness) household.append(chip('ill','Ill', 'Unwell since '+date(actor.illness.since)), el('p','reason',{hungry:'A fever brought on by hunger',cold:'A chill on the chest',worn:'Exhaustion',age:'An ague of old age'}[actor.illness.cause]+(actor.illness.severity>=2?'. Too ill to work.':'.')));
   if(kids.length) household.append(el('p','goal','Children: '+kids.join(' · ')));
+  if(cottage?.basket) household.append(el('p','goal',cottage.basket.uses > 0 ? 'Foraging basket in use' : 'Split foraging basket needs mending'));
   if(cottage && Number.isFinite(cottage.woodpile)) {
     const food = [(cottage.larder||0)+' loaves', ...Object.entries(larderFoodStock(cottage)).map(([item, count]) => larderFoodWords(item, count))];
     household.append(el('p','goal','Woodpile at home: '+Math.floor(cottage.woodpile)+' bundles · Larder: '+food.join(', ')
@@ -575,6 +576,7 @@ function render() {
     journal($('recent-events'),(notable.length?notable:events).slice(0,5));
     const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0),
       ...Object.entries(forageNames).filter(([key]) => world.capacity?.[key] != null).map(([key, name]) => [key, name + ' · hall'])];
+    if (world.capacity?.willow != null) stocked.push(['willow', 'Willow rods · Storehouse']);
     $('supplies').replaceChildren(...stocked.map(([key,name])=>{
       const row=el('div','supply'),amount=el('strong','',world.supplies[key]);
       amount.append(el('small','',' / '+(world.capacity?.[key]??capacity[key])));

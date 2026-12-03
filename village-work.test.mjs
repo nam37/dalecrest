@@ -168,9 +168,12 @@ test('game and fish become meals, leather and preserves, while cooked stock spoi
   // Leather and preserves are carried to the storehouse, and count when they are on its shelves.
   const work = job => {
     choose(village, oswin, 'work:' + job + ':');
+    const movements = {};
     for (let i = 0; i < 300; i++) {
-      const done = tick(village).find(event => event.outcome?.job === job);
-      if (done) return done.outcome.stockDelta;
+      const outcome = tick(village).find(event => event.outcome?.job === job)?.outcome;
+      if (!outcome) continue;
+      Object.assign(movements, outcome.stockDelta);
+      if (outcome.status === 'completed') return movements;
     }
   };
   assert.deepEqual(work('dressGame'), { game: -1, meat: 3, hide: 1 });
@@ -239,14 +242,16 @@ test('one catch can be claimed for curing, carried to the storehouse and counted
   const cure = choose(village, fisher, 'work:cureFish:');
   assert.ok(!availableActions(cook, village).has('work:cookFish:hall'));
   const doneAtHall = tick(village, cure.remaining);
-  assert.ok(!doneAtHall.some(event => event.outcome?.job === 'cureFish'));
+  const cured = doneAtHall.find(event => event.outcome?.job === 'cureFish');
+  assert.equal(cured.outcome.status, 'produced');
+  assert.deepEqual(cured.outcome.stockDelta, { fish: -2, wood: -1 });
   assert.equal(world.supplies.fish, 0);
   assert.equal(world.supplies.preserved, 0);
   assert.deepEqual(fisher.action.carrying, { preserved: 2 });
   const resumed = JSON.parse(JSON.stringify(village));
   const delivered = tick(resumed, 100).find(event => event.outcome?.job === 'cureFish');
   assert.match(delivered.text, /cured two portions.*took them to the storehouse/);
-  assert.deepEqual(delivered.outcome.stockDelta, { fish: -2, wood: -1, preserved: 2 });
+  assert.deepEqual(delivered.outcome.stockDelta, { preserved: 2 });
   assert.equal(resumed.world.supplies.preserved, 2);
   assert.deepEqual(resumed.world.freshFood.preserved, [{ quantity: 2, origins: { fish: 1 } }]);
 });

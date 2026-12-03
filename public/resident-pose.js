@@ -12,7 +12,7 @@ const tools = {
 // What someone has in hand on the way somewhere: the goods of a delivery, or the tool of the work they
 // are walking to. Grain and flour go in a sack on the shoulder, wood in a bundle, cloth and leather in a
 // bolt, and food in a basket.
-const loads = { grain: 'sack', flour: 'sack', wood: 'bundle', cloth: 'bolt', leather: 'bolt', hide: 'bolt' };
+const loads = { grain: 'sack', flour: 'sack', wood: 'bundle', willow: 'bundle', cloth: 'bolt', leather: 'bolt', hide: 'bolt' };
 function carried(action) {
   if (action?.kind === 'carrying' && action.phase === 'travelling') return 'bundle';
   if (action?.phase !== 'travelling') return null;

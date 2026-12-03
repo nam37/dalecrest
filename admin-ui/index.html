@@ -54,6 +54,36 @@
           <p id="clock-message" role="status"></p>
         </form>
       </section>
+      <section class="card commodities" aria-labelledby="commodities-heading">
+        <div class="heading"><h2 id="commodities-heading">Commodities</h2><p id="commodity-allowance"></p></div>
+        <p id="commodity-message" role="status"></p>
+        <p id="commodity-reserve" class="chart-note"></p>
+        <div id="commodity-catalog" hidden>
+          <div class="table-scroll">
+            <table>
+              <caption>Bread chain stocks</caption>
+              <thead><tr><th scope="col">Commodity</th><th scope="col">Storage</th><th scope="col">Stock / capacity</th></tr></thead>
+              <tbody id="commodity-stocks"></tbody>
+            </table>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <caption>Standard recipes</caption>
+              <thead><tr><th scope="col">Job</th><th scope="col">Uses</th><th scope="col">Produces</th><th scope="col">Village minutes</th></tr></thead>
+              <tbody id="commodity-recipes"></tbody>
+            </table>
+          </div>
+        </div>
+        <h3>Bread activity</h3>
+        <p class="chart-note">Up to seven village dates. Ingredients count when used, loaves when stocked, and meals when eaten.</p>
+        <p id="bread-report-message" role="status"></p>
+        <div id="bread-report-table" class="table-scroll" hidden>
+          <table aria-label="Daily bread activity">
+            <thead><tr><th scope="col">Village date</th><th scope="col">Barley gathered</th><th scope="col">Barley milled</th><th scope="col">Flour made</th><th scope="col">Flour used</th><th scope="col">Fuel used</th><th scope="col">Loaves stocked</th><th scope="col">Loaves eaten</th></tr></thead>
+            <tbody id="bread-report"></tbody>
+          </table>
+        </div>
+      </section>
       <section aria-labelledby="charts-heading">
         <div class="heading"><h2 id="charts-heading">Village trends</h2></div>
         <p id="charts-message" role="status"></p>

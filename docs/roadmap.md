@@ -22,6 +22,8 @@
 | 3c. Families and village lessons | Built, awaiting live arrivals | 8 | 1 | 1 |
 | 3d. What feeds the village | Built, awaiting live measures | 5 | 0 | 0 |
 | 3e. Pets | Built, first stray due at the next live dawn | 4 | 0 | 1 |
+| 3f. Foraging and household trades | Foraging and basketmaking built, four trades proposed | 3 | 0 | 4 |
+| 3g. Commodity catalog and bread chain | Bread migration and first admin view built in the checkout | 0 | 3 | 2 |
 | 4. Voices: competing interests and the moot | Built, awaiting a live moot | 5 | 0 | 0 |
 | 4a. Lead characters | Songwriting live, evening plans recorded | 5 | 1 | 2 |
 | 5. Worth watching | In hand | 8 | 0 | 0 |
@@ -31,7 +33,7 @@
 | 8. The world comes to Dalecrest (A–C) | Proposed, not begun | 0 | 0 | 10 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 80 | 8 | 34 |
+| All stages | | 83 | 11 | 40 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -427,6 +429,34 @@ Done when the following checks pass. In a seeded village with no bread for a day
 
 Done when a stray has arrived in the live village and stayed a week, the larder and grain-loss records show its upkeep and its use, and a viewer can find the pet with its owner in either view.
 
+### Stage 3f. Foraging and household trades (M)
+
+Give residents a place to explore, a useful thing to bring back, and a reason to ask a particular neighbour for help. Extend the existing Storehouse and household records as each new good gets a use.
+
+- [x] **Find wild food.** Residents can find juniper along Wood Lane and across the river, bilberries on the lower fell, and hazelnuts in the south wood and far-bank grove. Restless residents can scout unfamiliar ground. Passing the Wood Lane patch can give someone a lead, and residents can pass discoveries on in conversation. Juniper can be gathered in any month. Bilberries ripen July through September and hazelnuts September through October. A picked patch regains one handful every three village days while in season. Backfilled from `8e589df`.
+- [x] **Bring it home and show where it grew.** Foragers deliver to the hall. Bilberries and hazelnuts can be eaten, drawn into a household larder and counted by source in meal and food-reserve records. Juniper seasons prepared meat. Both views scatter shrubs irregularly, and the Wood Lane patch sits off the road before the chopping ground. Backfilled from `8e589df` and `6c6659e`.
+- [x] **Willow rods and baskets.** Oswin takes one household order at a time alongside his woodward duties. A resident who gathered wild food on two outings in the past fortnight can ask for a basket. A household with a split basket can ask for a repair. After agreeing, Oswin can cut a bundle at the east-bank stand and deliver it to the Storehouse, then use a bundle to weave or mend the basket at home. A sound basket makes it worth scouting for seasonal crops and lets anyone in the household bring back a second handful if the patch and hall have room. The basket splits after three such loads. [Medieval fish basket woven from willow and hazel](https://museum.wales/collections/online/object/28afeeb4-7349-3a1b-94ef-55f8eb09a72d/Medieval-wooden-fish-basket/).
+- [ ] **Wool and blankets.** Not begun. Add a shearing day to the existing flock. Let a household spin the fleece and Edith weave a blanket to fill a named request, such as one from a family lodging in the barn. Track fleece and the delivered blanket where residents can see who supplied them. [Medieval livestock evidence](https://historicengland.org.uk/research/results/reports/7503/SouthernEnglandAReviewofAnimalRemainsfromSaxonMedievalandPost-MedievalArchaeologicalSites#page=125).
+- [ ] **Flax for linen.** Not begun. Try one small plot beside the kitchen garden. Growers sow and harvest the stalks, then prepare fiber for Edith’s loom. Start with one preparation activity and track the fiber used in a length of linen. [Medieval flax working at York](https://www.collections.yorkarchaeologicaltrust.co.uk/files/original/74500/GB2837-PUB-AY-17-11_Textile-Production-at-16-22-Coppergate_P-Walton.pdf#page=43).
+- [ ] **Honey and beeswax.** Not begun. Give one household a couple of straw hives by the orchard. A harvest can supply honey for one of Mabel’s feast-day bakes and wax for a special candle or trade with the peddler. [English honey and wax accounts](https://kclpure.kcl.ac.uk/ws/files/88269533/Bees_in_the_medieval_economy_SAPOZNIK_Accepted21February2018_GREEN_AAM.pdf#page=28).
+- [ ] **River clay and pottery.** Not begun. Use the clay bank already named in Mabel’s biography. Start with one vessel someone can request, such as a larder jar or a replacement jug for the Barley Mow. A kiln can be a moot proposal once there are enough orders to justify it. [Medieval pottery production in rural Suffolk](https://www.mola.org.uk/discoveries/news/millennia-human-history-uncovered-east-anglia-two).
+
+**Seeded verification.** In 28 village days under local choice rules, seed 26111 recorded five finished baskets. Mabel brought two handfuls of bilberries back from the lower fell on each of two outings. [Basketmaking tests](../basketry.test.mjs) also cover saved maps and a split basket being mended.
+
+Done when the live records show a discovery leading to a foraging trip, a named basket request leading to work across the river, and that household later using its basket to bring back more food. Give each later trade a similar check from raw material to a person using the finished good.
+
+### Stage 3g. Commodity catalog and bread chain (L)
+
+Use one definition for the goods Dalecrest already works with and the trades it adds later. The catalog describes stable item IDs, names and units, where goods are kept, and the inputs and outputs of supported jobs. The simulation decides what can start, what actually happens, and what residents know. The ledger and reports describe recorded outcomes, including a partial delivery or a mill in poor repair.
+
+- [ ] **Start with bread.** Under way. Barley, flour, bread and the oven’s firewood input are in [one catalog](../engine/commodities.mjs). Founding stock and capacity, granary contributions, harvest quantities, milling and baking, shortage requests, and food estimates use it. Saved item IDs and past records still work. The allowance bylaw, work queues, condition losses, delivery and shelf observations use the existing rules.
+- [ ] **Prove the first migration.** Under way. Two 14-day replays checked the original catalog extraction against the baseline. [Regression tests](../bread-chain.test.mjs) now cover yield under wear, quantities in requests and receipts, input and delivery records across midnight, cargo at the moot, partial deliveries, and an enacted allowance. Compare the first weekly report with the live village’s event records.
+- [ ] **Inspect, monitor and report in `/admin`.** Under way. The read-only view shows recipes, stock and capacity by storage site, the current allowance, and up to seven village dates of measured harvest, milling, oven inputs, bread stocked and meals. It marks partial dates and gaps in coverage from older releases. Follow up with a stock balance that includes household draws, transfers, losses and adjustments once each has a structured record. Show model-facing shortages separately from the current stock count.
+- [ ] **Manage definitions in `/admin`.** Not begun. Let operators draft edits to names, supported sources, capacities and recipe values, then preview which jobs, reserves and reports they affect. Preserve stable item IDs. Validate references, routes, units and quantities. Record the operator, reason, previous revision and effective village minute for each accepted change. Apply changes atomically at a tick boundary, preserve stock and in-flight deliveries, and offer restore as a new revision. Rehearse changing and restoring settings in a separate village first.
+- [ ] **Use the catalog for more trades.** Not begun. Follow bread with hides and leather, the three wild foods, and willow basketry. Use flax as the first new crop added through the shared definitions. Keep actor decisions and trade-specific rules in the engine, and require a measured input, output or household effect before adding a metric.
+
+Done when the migrated bread chain agrees with its baseline, `/admin` can account for stock and completed work using village records, and an operator can safely change and restore a supported setting in a preview.
+
 ### Stage 4. Voices: competing interests and the moot (L)
 
 Apply the pilot's mechanism to a second problem, and let the village decide things by people taking positions.
@@ -600,6 +630,8 @@ Done when: in a small pilot, people voluntarily return to check on a resident, a
 - [ ] **Rehearsal.** Try the same settings in a clearly labeled preview village with separate state and local decisions. Use it to exercise restart, rollback and family-arrival checks before applying settings to the live village.
 
 The first release is ready when an operator can sign in, set and verify a clock pace, and reverse it from the change record. Tests must enforce operator-only changes through the API. The full stage is done when a preview trial survives a restart, captures its comparison, restores the previous pace once and records each step.
+
+Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#stage-3g-commodity-catalog-and-bread-chain-l).
 
 ### Stage 7. A living village culture (A–C, proposed)
 

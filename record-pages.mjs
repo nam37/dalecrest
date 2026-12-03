@@ -131,7 +131,8 @@ function householdRecord(village, id) {
     return { name, born, ...(child.id && { id: child.id }),
       ...(action && { activity: action.label, travelling: action.phase === 'travelling', location: at && placeName(at, village.actors) }) };
   });
-  const stores = cottage && { wood: cottage.woodpile, bread: cottage.larder, allowance: cottage.ration, food: larderFoodStock(cottage) };
+  const stores = cottage && { wood: cottage.woodpile, bread: cottage.larder, allowance: cottage.ration, food: larderFoodStock(cottage),
+    ...(cottage.basket && { basket: cottage.basket.uses > 0 ? 'sound' : 'split' }) };
   return result({ household, stage: site.stage, minute: village.minute, residents, children, stores,
     cold: (village.cold ?? []).includes(id) }, household.path);
 }

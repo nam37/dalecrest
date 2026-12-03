@@ -64,7 +64,8 @@ test('a baker carries the loaves to the storehouse, and they count when they are
   mabel.position = { x: oven.at[0], y: oven.at[1] };
   mabel.action = { kind: 'work', job: 'bake', label: 'Baking bread', target: 'oven', phase: 'working', remaining: 1, basis: { kind: 'fresh', trace: '4' } };
   quiet(village, mabel);
-  tick(village);
+  const production = tick(village).find(event => event.outcome?.status === 'produced');
+  assert.deepEqual(production.outcome.stockDelta, { flour: -2, wood: -1 });
   assert.equal(mabel.action.label, 'Carrying five loaves to the storehouse');
   assert.equal(mabel.action.target, 'storehouse');
   assert.equal(village.world.supplies.bread, 4, 'loaves on the road are not yet on the shelf');
@@ -72,7 +73,7 @@ test('a baker carries the loaves to the storehouse, and they count when they are
   const done = until(village, e => e.type === 'work' && e.actorIds.includes('mabel'));
   assert.equal(done.text, 'Mabel Ash drew five loaves from the oven and took them to the storehouse.');
   assert.deepEqual(done.outcome, { job: 'bake', site: 'oven', workerId: 'mabel', helperIds: [], status: 'completed',
-    stockDelta: { flour: -2, wood: -1, bread: 5 }, basis: 'fresh', traceId: '4' });
+    stockDelta: { bread: 5 }, basis: 'fresh', traceId: '4', delivery: { site: 'storehouse' } });
   assert.equal(done.place.id, 'storehouse');
   assert.equal(village.world.supplies.bread, 9);
   // The carry is the end of the shift. The next activity is a choice like any other.

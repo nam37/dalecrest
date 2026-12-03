@@ -194,7 +194,8 @@ function houseStats(site, world) {
   const { supplies, capacity } = world;
   const reserve = item => Math.floor(supplies[item] ?? 0) + ' / ' + capacity[item];
   if (site.kind === 'storehouse') return [['Bread on shelves', reserve('bread')], ['Adult bread allowance per day', adultAllowance(world) + ' loaves'],
-    ['Preserved portions', reserve('preserved')], ['Lengths of linen', reserve('cloth')], ['Pieces of leather', reserve('leather')]];
+    ['Preserved portions', reserve('preserved')], ['Lengths of linen', reserve('cloth')], ['Pieces of leather', reserve('leather')],
+    ...(Number.isFinite(capacity.willow) ? [['Bundles of willow rods', reserve('willow')]] : [])];
   if (site.kind === 'oven') return [['Common flour reserve', reserve('flour')], ['Common firewood reserve', reserve('wood')], ['Bread on Storehouse shelves', reserve('bread')]];
   if (site.kind === 'mill') return [['Common barley reserve', reserve('grain')], ['Common flour reserve', reserve('flour')]];
   if (site.kind === 'barn' || site.kind === 'granary') return [['Common barley reserve', reserve('grain')]];

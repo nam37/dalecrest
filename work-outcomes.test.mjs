@@ -115,21 +115,24 @@ test('PostgreSQL commits competing oven shifts and stock together, including aft
     // Robin waits for the oven while Mabel bakes, then takes his turn. Mabel's shift is recorded once she
     // has carried the loaves to the storehouse.
     for (let i = 0; i < 80; i++) {
-      if ((await pool.query("SELECT 1 FROM dalecrest.events WHERE kind='work' AND outcome IS NOT NULL")).rowCount >= 2) break;
+      if ((await pool.query("SELECT 1 FROM dalecrest.events WHERE kind='work' AND outcome IS NOT NULL")).rowCount >= 3) break;
       await pool.query('UPDATE dalecrest.world SET next_tick=now()');
       await db.advance();
     }
     const { rows } = await pool.query("SELECT outcome FROM dalecrest.events WHERE kind='work' AND outcome IS NOT NULL ORDER BY id");
-    assert.equal(rows.length, 2);
-    const baked = rows.find(r => r.outcome.workerId === 'mabel').outcome, blocked = rows.find(r => r.outcome.workerId === 'robin').outcome;
+    assert.equal(rows.length, 3);
+    const used = rows.find(r => r.outcome.status === 'produced').outcome;
+    const baked = rows.find(r => r.outcome.status === 'completed').outcome;
+    const blocked = rows.find(r => r.outcome.workerId === 'robin').outcome;
     assert.equal(baked.status, 'completed');
     assert.equal(baked.site, 'oven');
     assert.equal(baked.traceId, ticket.id);
     assert.equal(baked.basis, 'fresh');
-    assert.deepEqual(baked.stockDelta, { flour: -2, wood: -1, bread: 5 });
+    assert.deepEqual(used.stockDelta, { flour: -2, wood: -1 });
+    assert.deepEqual(baked.stockDelta, { bread: 5 });
     const linked = await pool.query(`SELECT s.trace_id FROM dalecrest.decision_steps s
       JOIN dalecrest.events e ON e.id=s.event_id WHERE e.outcome->>'workerId'='mabel'`);
-    assert.deepEqual(linked.rows, [{ trace_id: ticket.id }]);
+    assert.deepEqual(linked.rows, [{ trace_id: ticket.id }, { trace_id: ticket.id }]);
     assert.equal(blocked.status, 'blocked');
     assert.match(blocked.reason, /too little wood/);
     assert.deepEqual(blocked.stockDelta, {});

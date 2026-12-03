@@ -55,6 +55,9 @@ th, td { border-bottom: 1px solid var(--border); padding: .6rem .45rem; vertical
 td { min-width: 6rem; overflow-wrap: anywhere; }
 td:nth-child(5) { min-width: 11rem; }
 tbody tr:last-child td { border-bottom: 0; }
+.commodities caption { text-align: left; font-weight: 650; padding: .45rem; }
+.commodities h3, .commodities .table-scroll + .table-scroll { margin-top: 1rem; }
+.commodities td:nth-child(5) { min-width: 6rem; }
 .verified { color: #23544a; font-weight: 650; }
 .failed, .unverified, .interrupted { color: #743b2a; font-weight: 650; }
 

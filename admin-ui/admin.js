@@ -51,6 +51,8 @@ function auth(viewer) {
     show('charts', false);
     say('charts-message', '');
     say('clock-message', '');
+    renderCommodities(null);
+    renderBreadReport(null);
   }
 }
 
@@ -97,7 +99,41 @@ function renderHealth(status) {
     : bytes(storage.databaseGrowthPerDay) + ' a day · ' + bytes(storage.logWrittenPerDay) + ' of log a day');
   say('largest-table', largest ? 'Largest: ' + largest.name + ', ' + bytes(largest.bytes)
     + (Number.isFinite(largest.growthPerDay) ? ' (+' + bytes(largest.growthPerDay) + ' a day)' : '') : '');
+  renderCommodities(health?.commodities);
   clockSummary();
+}
+
+function tableRow(values) {
+  const row = document.createElement('tr');
+  for (const value of values) row.insertCell().textContent = value;
+  return row;
+}
+
+function renderCommodities(catalog) {
+  show('commodity-catalog', Boolean(catalog));
+  say('commodity-message', catalog ? '' : 'Current commodity data is unavailable.');
+  say('commodity-allowance', catalog ? number(catalog.adultBreadAllowance) + ' loaves per adult per village day' : '');
+  const reserve = catalog?.reserve;
+  say('commodity-reserve', Number.isFinite(reserve?.readyDays) && Number.isFinite(reserve?.unpreparedDays)
+    ? 'At the last dawn · ' + reserve.readyDays.toFixed(2) + ' days of ready food · ' + reserve.unpreparedDays.toFixed(2) + ' days of food still to prepare' : '');
+  const items = new Map(catalog?.stocks.map(item => [item.id, item]));
+  const quantities = amounts => Object.entries(amounts).map(([id, value]) => number(value) + ' ' + (items.get(id)?.name.toLowerCase() ?? id)).join(', ') || '—';
+  $('commodity-stocks').replaceChildren(...[...items.values()].map(item => tableRow([
+    item.name, item.storage === 'barn' ? 'Barn and granaries' : item.storage[0].toUpperCase() + item.storage.slice(1),
+    number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit
+  ])));
+  $('commodity-recipes').replaceChildren(...(catalog?.recipes ?? []).map(recipe => tableRow([
+    recipe.label, quantities(recipe.takes), quantities(recipe.makes), number(recipe.minutes)
+  ])));
+}
+
+function renderBreadReport(report) {
+  show('bread-report-table', Boolean(report?.length));
+  say('bread-report-message', !report ? 'Bread activity is temporarily unavailable.' : report.length ? '' : 'Bread activity appears once the village records its first minute of coverage.');
+  $('bread-report').replaceChildren(...(report ?? []).map(day => tableRow([
+    day.date + (day.gap ? ' · No coverage' : day.partial ? ' · Partial' : ''),
+    ...[day.harvested, day.milled, day.flour, day.flourUsed, day.fuelUsed, day.bread, day.eaten].map(number)
+  ])));
 }
 
 function renderHistory(changes) {
@@ -143,9 +179,13 @@ async function refreshCharts() {
     if (started !== generation) return;
     show('charts', true);
     renderCharts(data);
+    renderBreadReport(data.breadReport);
     say('charts-message', '');
   } catch {
-    if (started === generation) say('charts-message', 'Village trends could not be refreshed.');
+    if (started === generation) {
+      say('charts-message', 'Village trends could not be refreshed.');
+      say('bread-report-message', 'Bread activity could not be refreshed.');
+    }
   } finally {
     chartsLoading = false;
   }

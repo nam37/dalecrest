@@ -18,6 +18,7 @@ const wildPlants = {
   juniper: { greens: ['#415944', '#536e53', '#617a5c'], fruit: '#464961', width: 0.53, height: 0.77 },
   bilberries: { greens: ['#4b613d', '#5c7346', '#71834e'], fruit: '#424f75', width: 0.49, height: 0.27 },
   hazelnuts: { greens: ['#596343', '#6e794c', '#818a55'], fruit: '#997647', width: 0.64, height: 0.95 },
+  willow: { greens: ['#495e42', '#667950', '#88976b'], width: 0.5, height: 1.65 },
 };
 
 export function wildPatchPlants(site, map) {
@@ -46,7 +47,7 @@ export function wildPatchPlants(site, map) {
       });
       foliage.push({ dx, dy, z, depth, radius, color, outline });
     }
-    const berries = foliage.slice(2, 2 + Math.floor(lerp(1, 4, rand()))).map(({ dx, dy, z, depth }) =>
+    const berries = !fruit ? [] : foliage.slice(2, 2 + Math.floor(lerp(1, 4, rand()))).map(({ dx, dy, z, depth }) =>
       ({ dx: dx + (rand() - 0.5) * spread / 2, dy: dy + (rand() - 0.5) * spread / 2, z: z + depth * 0.85,
         radius: lerp(0.031, 0.057, rand()) }));
     plants.push({ x, y, spread, fruit, foliage, berries });
@@ -166,7 +167,8 @@ export function parishLayout(map) {
     return [x, y, 0.66, 0];
   }) : [];
   for (const pile of piles) pile.logs = woodLogs(pile);
-  const wild = map.places.filter(site => site.kind === 'wildPatch').map(site => ({ site, plants: wildPatchPlants(site, map) }));
+  const wild = map.places.filter(site => site.kind === 'wildPatch' || site.kind === 'willowStand')
+    .map(site => ({ site, plants: wildPatchPlants(site, map) }));
   return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
 }
 

@@ -16,7 +16,13 @@ The host service uses Node.js 22 and runs as the unprivileged `dalecrest-admin` 
 | `deploy/dalecrest-admin.sudoers` | `/etc/sudoers.d/dalecrest-admin`, validated with `visudo` and mode `0440` |
 | `deploy/dalecrest-admin.service` | `/etc/systemd/system/dalecrest-admin.service` |
 
-The deployed village image must contain `admin-health.mjs` and `admin-metrics.mjs`. The installed village Compose file must pass both clock settings. Use a root-owned working directory and keep credentials in `/etc/dalecrest-admin`, readable only by the service account and host administrators.
+The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs` and `admin-commodities.mjs`. The installed village Compose file must pass both clock settings. Use a root-owned working directory and keep credentials in `/etc/dalecrest-admin`, readable only by the service account and host administrators.
+
+### Commodities
+
+The Commodities section shows the bread chain’s common reserves, actual capacities, standard recipes and current adult allowance. Bread activity covers up to seven village dates. It counts flour and oven fuel at baking time, loaves when placed on the shelves, and meals when eaten. The table marks partial dates. If the village ran an older release for a period, dates with no measured coverage are marked and their quantities are left blank. Opening balances, household draws, transfers and losses need a separate reconciliation.
+
+Commodity settings currently come from the release catalog in `engine/commodities.mjs`. Operator editing and revision history are planned in [Stage 3g](roadmap.md#stage-3g-commodity-catalog-and-bread-chain-l).
 
 ```dotenv
 ADMIN_ORIGIN=https://dalecrest.trinsicstudios.com

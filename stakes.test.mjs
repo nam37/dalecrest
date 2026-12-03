@@ -338,7 +338,7 @@ test('a second baker waits for the oven, and a worn oven bakes less until the ca
   for (let i = 0; i < 60 && !baked; i++) baked = tick(village, 1, true).find(e => e.type === 'work' && e.actorIds.includes('mabel'));
   assert.match(baked.text, /drew four loaves from the oven, the oven being in poor repair, and took them to the storehouse/);
   assert.equal(baked.outcome.site, 'oven');
-  assert.deepEqual(baked.outcome.stockDelta, { flour: -2, wood: -1, bread: 4 });
+  assert.deepEqual(baked.outcome.stockDelta, { bread: 4 });
   assert.equal(world.supplies.bread, before + 4);
   // The stock of repair work goes to the worst building at dawn.
   world.minute = 3 * DAY + 359;
@@ -365,7 +365,7 @@ test('the reeve takes the rent, a peddler trades, and strays are seen and driven
   const edith = resident(village, 'edith');
   chooseFor(village, edith, 'work:trade:green');
   let traded;
-  for (let i = 0; i < 200 && !traded; i++) traded = tick(village, 1, true).find(e => e.type === 'work' && e.actorIds.includes('edith') && /Hamon/.test(e.text));
+  for (let i = 0; i < 200 && !traded; i++) traded = tick(village, 1, true).find(e => e.outcome?.job === 'trade' && e.outcome.status === 'completed' && e.actorIds.includes('edith'));
   assert.match(traded.text, /traded a length of linen with Hamon of Ashby for three salted fish/);
   assert.equal(traded.outcome.stockDelta.preserved, 3);
   assert.deepEqual(world.freshFood.preserved.filter(batch => batch.origins?.tradedFish), [

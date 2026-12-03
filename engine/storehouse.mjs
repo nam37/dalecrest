@@ -7,6 +7,7 @@ import { dist } from './geom.mjs';
 import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
 import { remember } from './memory.mjs';
+import { breadCommodities } from './commodities.mjs';
 
 // What a cottage larder holds. Kept here so the larder and the allowance agree on it.
 export const LARDER_HOLDS = 8;
@@ -14,7 +15,7 @@ export const LARDER_HOLDS = 8;
 export const STOREHOUSE = 'storehouse';
 // Goods that are kept at the storehouse. Barley stays in the barn, flour and firewood at the oven,
 // water at the well, and fresh and cooked food at the hall.
-export const STORED = ['bread', 'cloth', 'preserved', 'leather'];
+export const STORED = [...Object.keys(breadCommodities).filter(id => breadCommodities[id].storage === STOREHOUSE), 'cloth', 'preserved', 'leather', 'willow'];
 // Nobody is offered a meal until they are this hungry. A loaf removes 53, so a meal below it is waste.
 export const MEAL_FLOOR = 30;
 // Loaves a grown resident is allowed each day. A resident eats a little over a loaf a day, and cooked
@@ -25,7 +26,7 @@ export const adultAllowance = world => world.bylaws?.allowance?.adultBread ?? AL
 // An allowance not drawn keeps for one more day, so nobody can lay up a store of their own.
 const KEEPS = 2;
 // The count below which a storekeeper calls the bread short.
-export const BREAD_LOW = 6;
+export const BREAD_LOW = breadCommodities.bread.low;
 
 const YEAR = 365.25 * 1440;
 export const eatsFromLarder = (child, minute) => minute - child.born >= YEAR;
@@ -104,7 +105,8 @@ export function shelfWords(stock) {
   const n = (count, one, many) => count === 0 ? 'no ' + many : count === 1 ? 'one ' + one : count + ' ' + many;
   return n(stock.bread, 'loaf', 'loaves') + ', ' + n(stock.cloth, 'length of linen', 'lengths of linen') + ', '
     + n(stock.preserved, 'portion of salt fish or smoked meat', 'portions of salt fish and smoked meat') + ' and '
-    + n(stock.leather, 'piece of leather', 'pieces of leather');
+    + n(stock.leather, 'piece of leather', 'pieces of leather')
+    + (stock.willow > 0 ? ', with ' + n(stock.willow, 'bundle of willow rods', 'bundles of willow rods') : '');
 }
 
 // A count of the storehouse, as a fact that can be passed from one resident to another.

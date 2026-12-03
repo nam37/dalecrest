@@ -11,6 +11,8 @@ import { seeShelves, storehouseOf } from './storehouse.mjs';
 import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from './smallholding.mjs';
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
 import { offerWildForage, wildForage, wildForageJob, wildStock } from './wild-forage.mjs';
+import { basketChoices, basketJob, basketJobs, basketWorkObstacle, finishBasket, willowStock } from './basketry.mjs';
+import { breadJobs } from './commodities.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -21,6 +23,7 @@ export const villageJobs = {
   ...farmJobs,
   ...alehouseJobs,
   ...cobblerJobs,
+  ...basketJobs,
   [wildForageJob]: wildForage,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
@@ -42,7 +45,7 @@ export function prepareCottage(world, owner, site) {
 }
 
 export function normalizeVillageWork({ world, actors, map }) {
-  for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock, ...wildStock })) {
+  for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock, ...wildStock, ...willowStock })) {
     world.capacity[item] ??= capacity;
     world.supplies[item] ??= 0;
   }
@@ -120,6 +123,7 @@ export function ownWorkChoices(actor, state, offer, weary) {
   }
   offerForaging(actor, state, offer, sky, daylight, weary);
   if (daylight) offerWildForage(actor, state, offer, sky, weary);
+  basketChoices(actor, state, offer, sky, weary);
   farmChoices(actor, state, offer, weary, daylight);
   householdChoices(actor, { world, map }, offer, weary, world.hearthRate || 0);
   visitorChoices(actor, { world, map }, offer, weary);
@@ -130,6 +134,7 @@ export function villageWorkObstacle(actor, state, sky) {
   const { world } = state;
   const { job, target, commitmentId } = actor.action;
   if (job === 'brewAle') return brewObstacle(actor, state);
+  if (Object.hasOwn(basketJobs, job)) return basketWorkObstacle(actor, state);
   if (Object.hasOwn(householdJobs, job)) return householdObstacle(actor, world);
   if (Object.hasOwn(visitorJobs, job)) return visitorObstacle(actor, world);
   if (Object.hasOwn(farmJobs, job)) return farmObstacle(world, job);
@@ -167,6 +172,7 @@ export function finishVillageWork(actor, state, spec) {
     return 'collected their re-soled shoes from the cobbler’s cottage';
   }
   if (job === 'brewAle') return finishBrew(world);
+  if (job === basketJob) return finishBasket(actor, world);
   if (job === 'hostAlehouse') return 'hosted the trial evening at ' + place(map, target).name;
   if (Object.hasOwn(householdJobs, job)) return finishHousehold(actor, world, spec.takes);
   if (Object.hasOwn(visitorJobs, job)) return finishVisitor(actor, { world, map });
@@ -205,11 +211,13 @@ export function ownWorkContext(actor, world) {
   const chores = [];
   if (world.minute >= cottage?.sweepDue) chores.push('The floor needs sweeping.');
   if (world.minute >= cottage?.floorDue) chores.push('A rotten floorboard lets in a draught.');
+  if (cottage?.basket?.uses === 0) chores.push('The household foraging basket has split.');
   return {
     ...(strip && { ownBarleyStrip: { weeds: strip.weeds >= 2 ? 'crowded' : 'light', soil: strip.moisture <= 1 ? 'dry' : 'moist',
-      barleyReady: world.fields[strip.site] >= 3 } }),
+      barleyReady: world.fields[strip.site] >= breadJobs.harvest.makes.grain } }),
     ...(cottage?.brokenBed && { ownBed: 'Broken. Rest at home restores less energy until the bed is repaired.' }),
     ...(chores.length && { ownCottage: chores }),
+    ...(cottage?.basket?.uses > 0 && { foragingBasket: 'I can bring back a second handful when the crop is plentiful.' }),
     ...(wornShoes(actor) && { ownShoes: actor.shoeRepairReady ? 'My re-soled shoes are ready for me to collect at the cobbler’s cottage.'
       : 'My soles are worn through. Long walks tire me more until they are re-soled.' }),
     ...householdContext(actor, world, world.hearthRate || 0),

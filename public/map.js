@@ -1304,11 +1304,11 @@ export function createMap(canvas, onSelect, cards) {
       const [mx, my] = toScreen(m.x, m.y);
       written.push({ x: mx - 15, y: my - 20, half: 8, size: 17 });
     }
-    const AREAS = new Set(['field', 'pasture', 'orchard', 'garden', 'wood', 'green', 'fishing', 'wildPatch']);
+    const AREAS = new Set(['field', 'pasture', 'orchard', 'garden', 'wood', 'green', 'fishing', 'wildPatch', 'willowStand']);
     const names = [];
     for (const p of map.places) {
       if (p.kind === 'cottage' || !p.name || (p.kind === 'well' && view.scale < 11)) continue;
-      if (p.kind === 'wildPatch' && view.scale < 9 && !actors.some(actor => actor.action.target === p.id)) continue;
+      if ((p.kind === 'wildPatch' || p.kind === 'willowStand') && view.scale < 9 && !actors.some(actor => actor.action.target === p.id)) continue;
       const [x, y] = toScreen(p.x, p.y);
       const drop = p.kind === 'field' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4 : p.kind === 'green' ? (p.ry + 1) * view.scale + 3 : ((p.d || 2.4) / 2 + 0.9) * view.scale + 4;
       const text = p.id === 'hall' && world?.school?.lesson ? 'Lessons at the hall'

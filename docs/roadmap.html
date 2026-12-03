@@ -303,6 +303,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
       <li><a href="#stage-3c"><span class="n">3c</span> Families and village lessons <i class="pip built"></i></a></li>
       <li><a href="#stage-3d"><span class="n">3d</span> What feeds the village <i class="pip built"></i></a></li>
       <li><a href="#stage-3e"><span class="n">3e</span> Pets <i class="pip built"></i></a></li>
+      <li><a href="#stage-3f"><span class="n">3f</span> Foraging and trades <i class="pip hand"></i></a></li>
+      <li><a href="#stage-3g"><span class="n">3g</span> Commodity catalog <i class="pip hand"></i></a></li>
       <li><a href="#stage-4"><span class="n">4</span> Voices and the moot <i class="pip built"></i></a></li>
       <li><a href="#stage-4a"><span class="n">4a</span> Lead characters <i class="pip"></i></a></li>
       <li><a href="#stage-5"><span class="n">5</span> Worth watching <i class="pip hand"></i></a></li>
@@ -356,6 +358,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li class="built"><a href="#stage-3c"><span class="stone">3c</span><b>Families</b><small>Built · previewing</small></a></li>
     <li class="built"><a href="#stage-3d"><span class="stone">3d</span><b>Food supply</b><small>Built · measuring</small></a></li>
     <li class="built"><a href="#stage-3e"><span class="stone">3e</span><b>Pets</b><small>Built · awaiting a stray</small></a></li>
+    <li class="hand"><a href="#stage-3f"><span class="stone">3f</span><b>Foraging and trades</b><small>First trade built</small></a></li>
+    <li class="hand"><a href="#stage-3g"><span class="stone">3g</span><b>Commodity catalog</b><small>Bread chain first</small></a></li>
     <li class="built"><a href="#stage-4"><span class="stone">4</span><b>Voices</b><small>Built · measuring</small></a></li>
     <li><a href="#stage-4a"><span class="stone">4a</span><b>Lead characters</b><small>Evening plans</small></a></li>
     <li class="hand"><a href="#stage-5"><span class="stone">5</span><b>Watching</b><small>In hand</small></a></li>
@@ -868,6 +872,49 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
       <li data-s="todo"><div class="what"><strong>Pets in the residents’ thinking.</strong> Tell an owner about their pet in their requests: its name, whether it has been fed, whether it has gone missing. Offer small choices around it, such as walking the dog, sparing scraps or looking for a dog that has wandered off, and let a new or lost pet become a memory that matters to its owner.</div></li>
     </ul>
     <p class="donewhen"><b>Done when</b> a stray has arrived in the live village and stayed a week, the larder and grain-loss records show its upkeep and its use, and a viewer can find the pet with its owner in either view.</p>
+  </article>
+
+  <!-- ============ Stage 3f ============ -->
+  <article class="stage" id="stage-3f">
+    <header>
+      <span class="numeral">3f</span>
+      <h3>Foraging and household trades</h3>
+      <span class="meta">Size M · Needs Stages 3a and 3d</span>
+      <span class="stamp hand">In hand</span>
+    </header>
+    <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
+    <p>Give residents a place to explore, a useful thing to bring back, and a reason to ask a particular neighbour for help. Extend the existing Storehouse and household records as each new good gets a use.</p>
+    <ul class="checks">
+      <li data-s="done"><div class="what"><strong>Find wild food.</strong> Residents can find juniper along Wood Lane and across the river, bilberries on the lower fell, and hazelnuts in the south wood and far-bank grove. Restless residents can scout, and neighbours can share discoveries. Juniper can be gathered in any month, bilberries ripen July through September, and hazelnuts ripen September through October. A picked patch regains one handful every three village days while in season. Backfilled from <code>8e589df</code>.</div></li>
+      <li data-s="done"><div class="what"><strong>Bring it home and show where it grew.</strong> Foragers deliver to the hall. Bilberries and hazelnuts can be eaten, drawn into larders and counted by source. Juniper seasons meat. Both views scatter shrubs irregularly, and the Wood Lane patch sits off the road before the chopping ground. Backfilled from <code>8e589df</code> and <code>6c6659e</code>.</div></li>
+      <li data-s="done"><div class="what"><strong>Willow rods and baskets.</strong> Oswin takes one household order at a time. A resident who gathered wild food twice in the past fortnight can ask for a basket, and a household with a split basket can ask for a repair. Oswin can cut rods on the east bank, deliver them to the Storehouse, and weave or mend a basket at home using a bundle. A sound basket makes seasonal foraging more worthwhile and lets anyone in the household carry a second handful when there is enough forage and room at the hall. The basket splits after three such loads. <a href="https://museum.wales/collections/online/object/28afeeb4-7349-3a1b-94ef-55f8eb09a72d/Medieval-wooden-fish-basket/">Medieval willow-and-hazel fish basket</a>.</div></li>
+      <li data-s="todo"><div class="what"><strong>Wool and blankets.</strong> Shear the existing flock, let a household spin the fleece, and give Edith a named request for a blanket, such as one from a family lodging in the barn.</div></li>
+      <li data-s="todo"><div class="what"><strong>Flax for linen.</strong> Try a plot beside the kitchen garden. Growers sow, harvest and prepare fiber for Edith’s loom. Track the fiber used in a length of linen.</div></li>
+      <li data-s="todo"><div class="what"><strong>Honey and beeswax.</strong> Give one household a couple of straw hives by the orchard. Use the honey in a feast-day bake and the wax for a special candle or trade with the peddler.</div></li>
+      <li data-s="todo"><div class="what"><strong>River clay and pottery.</strong> Use the clay bank from Mabel’s biography. Start with a vessel someone can request, such as a larder jar or a replacement jug for the Barley Mow. A kiln can come before the moot once there are enough orders.</div></li>
+    </ul>
+    <p><b>Seeded verification.</b> In 28 village days under local choice rules, seed 26111 recorded five finished baskets. Mabel brought two handfuls of bilberries back from the lower fell on two outings. <a href="../basketry.test.mjs">Basketmaking tests</a> also cover saved maps and a split basket being mended.</p>
+    <p class="donewhen"><b>Done when</b> the live records show a discovery leading to a foraging trip, a named basket request leading to work across the river, and that household later using its basket to bring back more food. Give each later trade a similar check from raw material to a person using the finished good.</p>
+  </article>
+
+  <!-- ============ Stage 3g ============ -->
+  <article class="stage" id="stage-3g">
+    <header>
+      <span class="numeral">3g</span>
+      <h3>Commodity catalog and bread chain</h3>
+      <span class="meta">Size L · Needs Stages 3a, 3d and 6a</span>
+      <span class="stamp hand">In hand</span>
+    </header>
+    <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
+    <p>Give existing goods and new trades a common definition for item IDs, names, units, storage and recipes. The simulation keeps responsibility for feasible choices, knowledge and real outcomes.</p>
+    <ul class="checks">
+      <li data-s="part"><div class="what"><strong>Start with bread.</strong> The <a href="../engine/commodities.mjs">shared catalog</a> now supplies barley, flour, bread and oven fuel definitions. Saved IDs, old records, the allowance bylaw, deliveries, queues, building wear and residents’ limited knowledge of stock still work.</div></li>
+      <li data-s="part"><div class="what"><strong>Prove the first migration.</strong> Two 14-day replays checked the original catalog extraction against its baseline. <a href="../bread-chain.test.mjs">Regression tests</a> cover yield under wear, promise quantities, inputs and deliveries across midnight, cargo at the moot, partial deliveries and an enacted allowance. Compare the first weekly report with the live event records.</div></li>
+      <li data-s="part"><div class="what"><strong>Inspect, monitor and report in /admin.</strong> The read-only view shows recipes, stock and capacity by site, the current allowance and up to seven village dates of measured harvests, milling, oven inputs, bread stocked and meals. It marks partial dates and gaps from older releases. Add a full stock balance when draws, transfers, losses and adjustments have structured records.</div></li>
+      <li data-s="todo"><div class="what"><strong>Manage definitions in /admin.</strong> Operators preview and validate draft edits. Each accepted revision records the operator, reason, previous revision and effective minute. Apply it at a tick boundary while preserving stocks and deliveries. Rehearse changes and restore in a separate village.</div></li>
+      <li data-s="todo"><div class="what"><strong>Use the catalog for more trades.</strong> Follow with hides and leather, the three wild foods, and willow basketry. Make flax the first new crop using the shared definitions.</div></li>
+    </ul>
+    <p class="donewhen"><b>Done when</b> bread agrees with its baseline, /admin can account for stock and completed work, and an operator can change and restore a supported setting in a preview.</p>
   </article>
 
   <!-- ============ Stage 4 ============ -->

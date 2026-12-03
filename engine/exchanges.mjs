@@ -6,16 +6,23 @@ import { rely, standingWith, warm } from './bonds.mjs';
 import { BREAD_LOW, storeFact } from './storehouse.mjs';
 import { canOrderShoes, canPromiseShoes, cobblerJob, cobblerOf, shoeCustomer, shoeJob, shoeOrder, shoePickupJob } from './footwear.mjs';
 import { knownWildPatch } from './wild-forage.mjs';
+import { basketCustomer, basketJob, basketRequest } from './basketry.mjs';
+import { breadCommodities, breadJobs, breadQuantity } from './commodities.mjs';
 
 const supplies = {
-  wood: { job: 'cut', terms: 'stack three bundles of firewood', low: 3, units: 3 },
-  flour: { job: 'mill', terms: 'grind three measures of flour', low: 3, units: 3 },
-  grain: { job: 'harvest', terms: 'bring in three measures of barley', low: 6, units: 3 },
-  water: { job: 'draw', terms: 'fill four buckets at the well', low: 8, units: 4 },
-  bread: { job: 'bake', terms: 'bake five loaves for the storehouse', low: BREAD_LOW, units: 5 }
+  wood: { job: 'cut', terms: () => 'stack three bundles of firewood', low: breadCommodities.wood.low, units: 3 },
+  flour: { job: 'mill', terms: quantity => 'grind ' + breadQuantity('flour', quantity), low: breadCommodities.flour.low },
+  grain: { job: 'harvest', terms: quantity => 'bring in ' + breadQuantity('grain', quantity), low: breadCommodities.grain.low },
+  water: { job: 'draw', terms: () => 'fill four buckets at the well', low: 8, units: 4 },
+  bread: { job: 'bake', terms: quantity => 'bake ' + breadQuantity('bread', quantity) + ' for the storehouse', low: BREAD_LOW }
 };
 // Asking for these is asking someone of the trade. Only a miller grinds and only a baker bakes.
 const tradeOnly = new Set(['mill', 'bake']);
+
+function supplyTerms(spec, item) {
+  const quantity = breadJobs[spec.job]?.makes[item] ?? spec.units;
+  return { quantity, terms: spec.terms(quantity) };
+}
 
 export function villageTime(minute) {
   const clock = [Math.floor(minute / 60) % 24, minute % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -125,9 +132,17 @@ export function repairConversationChoices(actor, state, menu) {
       friendId: cobbler.id, onSpot: near(actor, cobbler), remaining: 2, item: 'shoes',
     });
   }
+  const basket = basketRequest(actor, state);
+  if (basket && canContact(actor, basket.maker, world.minute)) {
+    const { maker, terms } = basket, target = maker.action.target;
+    menu.set(['ask', maker.id, 'basket', target].join(':'), {
+      kind: 'conversation', verb: 'ask', label: 'Ask ' + maker.name + ' to ' + terms + ' for my household', target,
+      friendId: maker.id, onSpot: near(actor, maker), remaining: 2, item: 'basket'
+    });
+  }
   for (const r of Object.values(actor.helpBook || {})) {
     if (r.helperId !== actor.id || r.status !== 'asked' || r.due < world.minute) continue;
-    if (r.job !== bedJob && (r.job !== cobblerJob || !shoeCustomer(state, actor, r))) continue;
+    if (r.job !== bedJob && !shoeCustomer(state, actor, r) && !basketCustomer(state, actor, r)) continue;
     const asker = actors.find(other => other.id === r.askerId);
     if (!asker || !canContact(actor, asker, world.minute)) continue;
     const terms = r.job === bedJob ? 'repair the bed' : r.terms;
@@ -181,8 +196,10 @@ export function conversationChoices(actor, state, menu) {
       if (requests.some(r => r.askerId === actor.id && r.item === item && requestIsOpen(r)) ||
           requests.some(r => r.askerId === other.id && r.helperId === actor.id && r.item === item && requestIsOpen(r)) ||
           actor.askedAbout?.[other.id]?.[item] === fact.id) continue;
-      offer('ask', 'Ask ' + other.name + ' (' + other.role + ') to ' + spec.terms +
-        (item === 'bread' ? '' : fact.topic === 'oven' ? ' for the oven' : ' for the village'), { item, fact }, item + '-' + fact.id);
+      const offeredSupply = supplyTerms(spec, item);
+      const offerId = item + '-' + fact.id + (Object.hasOwn(breadJobs, spec.job) ? '-' + offeredSupply.quantity : '');
+      offer('ask', 'Ask ' + other.name + ' (' + other.role + ') to ' + offeredSupply.terms +
+        (item === 'bread' ? '' : fact.topic === 'oven' ? ' for the oven' : ' for the village'), { item, fact, offeredSupply }, offerId);
     }
     for (const r of requests.filter(r => !r.site && r.job !== cobblerJob && r.helperId === actor.id && r.askerId === other.id && r.status === 'asked')) {
       for (const verb of ['accept', 'decline']) {
@@ -356,10 +373,19 @@ export function finishConversation(actor, state, emit) {
     (world.helpRequests ??= {})[id] = agreement;
     actor.lastShoeOrderAt = minute;
     text = actor.name + ' asked ' + other.name + ' to re-sole a pair of worn shoes by ' + villageTime(agreement.due) + '.';
+  } else if (verb === 'ask' && item === 'basket') {
+    const basket = basketRequest(actor, state);
+    if (other !== basket?.maker) return missedConversation(actor, minute, emit, 'a new basket order was no longer needed or possible');
+    const id = [actor.id, other.id, item, minute].join('-');
+    agreement = { id, askerId: actor.id, asker: actor.name, helperId: other.id, helper: other.name,
+      item, job: basketJob, site: actor.home, terms: basket.terms, since: minute, due: minute + 3 * 1440, status: 'asked' };
+    (world.helpRequests ??= {})[id] = agreement;
+    world.cottages[actor.home].lastBasketRequestAt = minute;
+    text = actor.name + ' asked ' + other.name + ' to ' + basket.terms + ' by ' + villageTime(agreement.due) + '.';
   } else if (verb === 'ask') {
     const id = [actor.id, other.id, item, minute].join('-');
     agreement = { id, askerId: actor.id, asker: actor.name, helperId: other.id, helper: other.name,
-      item, job: supplies[item].job, quantity: supplies[item].units, terms: supplies[item].terms,
+      item, job: supplies[item].job, ...(actor.action.offeredSupply ?? supplyTerms(supplies[item], item)),
       since: minute, due: minute + 1440, status: 'asked', evidence: fact.id,
       basedOn: { minute: fact.minute, count: fact.topic === 'oven' ? fact[item] : fact.stock[item] } };
     world.helpRequests ??= {};
@@ -373,6 +399,9 @@ export function finishConversation(actor, state, emit) {
     }
     if (verb === 'accept' && request.job === cobblerJob && !canPromiseShoes(world)) {
       return missedConversation(actor, minute, emit, 'there was no longer enough leather to promise another repair');
+    }
+    if (request.job === basketJob && !basketCustomer(state, actor, request)) {
+      return missedConversation(actor, minute, emit, 'the household no longer needed that basket order');
     }
     request.status = verb === 'accept' ? 'accepted' : 'declined';
     agreement = request;
@@ -416,10 +445,11 @@ export function recordPrivateReview(actor, minute, emit) {
 export function settleHelp(actor, { world, actors }, delta, emit) {
   const r = world.helpRequests?.[actor.action.commitmentId];
   if (!r || r.helperId !== actor.id || r.status !== 'accepted' || world.minute > r.due) return;
-  const customer = r.job === cobblerJob && actors.find(person => person.id === r.askerId);
+  const customer = [cobblerJob, basketJob].includes(r.job) && actors.find(person => person.id === r.askerId);
   const completed = r.job === bedJob ? actor.action.target === r.site && world.cottages?.[r.site]?.brokenBed === false
     : r.job === cobblerJob ? customer?.shoeRepairReady?.orderId === r.id
-    : delta[r.item] >= r.quantity;
+    : r.job === basketJob ? actor.action.job === basketJob && world.cottages?.[r.site]?.basket?.uses > 0
+      : delta[r.item] >= r.quantity;
   if (!completed) return;
   r.status = 'kept';
   actor.observations.lastWork.kept = true;
@@ -427,7 +457,7 @@ export function settleHelp(actor, { world, actors }, delta, emit) {
   actor.helpBook[r.id].proof = actor.observations.lastWork;
   if (customer) {
     saveRequest(customer, r);
-    learn(customer, world.minute, 'their shoes are ready at the cobbler’s cottage');
+    learn(customer, world.minute, r.job === basketJob ? 'their household has a sound foraging basket' : 'their shoes are ready at the cobbler’s cottage');
   }
   delete world.helpRequests[r.id];
   const text = actor.name + ' completed the promised shift for ' + r.asker + '.';

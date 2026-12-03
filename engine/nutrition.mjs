@@ -2,8 +2,9 @@ import { batchTotal, cottageBatches, larderFoods, produceFoods } from './fresh-f
 import { forageJobs } from './foraging.mjs';
 import { eatingChildren } from './storehouse.mjs';
 import { LOAVES } from './stores.mjs';
+import { breadCommodities } from './commodities.mjs';
 
-export const HUNGER = { bread: 53, cooked: 58, preserved: 48, peas: 48, apples: 32, bilberries: 22, hazelnuts: 35 };
+export const HUNGER = { bread: breadCommodities.bread.hungerRelief, cooked: 58, preserved: 48, peas: 48, apples: 32, bilberries: 22, hazelnuts: 35 };
 export const CHILD_NEED = HUNGER.preserved;
 export const HUNGRY_AT_DAWN = 85;
 export const hungerPerMinute = cold => 0.042 + 0.012 * cold;

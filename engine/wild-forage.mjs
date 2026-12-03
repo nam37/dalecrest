@@ -4,6 +4,7 @@ import { remember } from './memory.mjs';
 import { clearWalk, nearestOnRoads, place, placesOf, route, touch, walkingSpeed } from './roads.mjs';
 import { daylight } from './seasons.mjs';
 import { isWater, riverEast, slopeAt } from './terrain.mjs';
+import { WILLOW_STAND } from './basketry.mjs';
 
 const DAY = 1440;
 const OUTING_GAP = 3 * DAY;
@@ -57,13 +58,29 @@ function woodLanePatch(map, wood, lane, used) {
     || patchSite(map, verge, target, false, reach, false, used, 1.65);
 }
 
+function roadNodes(map, name) {
+  return [...new Set(map.edges.filter(([, , kind, road]) => kind !== 'bridge' && map.roads[road]?.name === name)
+    .flatMap(([a, b]) => [a, b]))];
+}
+
+export function addWillowStand(map) {
+  if (map.willowSurveyed) return;
+  const { cy } = map.terrain;
+  const target = [riverEast(map.terrain, cy) + 4.5, cy];
+  const spot = patchSite(map, roadNodes(map, 'High Road'), target, true, [3, 5, 7, 10], false, map.places, 1.5);
+  map.willowSurveyed = true;
+  if (!spot) return;
+  const { at, node } = spot;
+  map.places.push({ id: WILLOW_STAND, crop: 'willow', name: 'East-bank willows', kind: 'willowStand', stage: 2,
+    x: at[0], y: at[1], at, node });
+  touch(map);
+}
+
 export function addWildPatches(map, actors = []) {
   if (map.wildPatchVersion >= PATCH_VERSION) return;
   const wood = place(map, 'wood');
   if (!wood) return;
-  const roadNodes = name => [...new Set(map.edges.filter(([, , kind, road]) => kind !== 'bridge' && map.roads[road]?.name === name)
-    .flatMap(([a, b]) => [a, b]))];
-  const lane = roadNodes('Wood Lane'), highway = roadNodes('High Road');
+  const lane = roadNodes(map, 'Wood Lane'), highway = roadNodes(map, 'High Road');
   if (map.wildPatchVersion === 1) {
     const old = place(map, nearJuniper);
     const spot = woodLanePatch(map, wood, lane, map.places.filter(site => site.kind === 'wildPatch' && site !== old));
@@ -130,7 +147,8 @@ function seePatch(actor, world, site, ripe, emit, picked = 0) {
   const observations = actor.observations ??= {}, known = observations.wildPatches ??= {};
   const first = !known[site.id], minute = world.minute;
   const text = actor.name + (first ? ' discovered ' : ' checked for ') + crops[site.crop].name + ' at ' + site.name +
-    (ripe ? ' and saw a ripe crop.' : picked ? ' and picked the last ripe handful.' : ' and found the patch picked over or unripe.');
+    (ripe ? ' and saw a ripe crop.' : picked === 2 ? ' and picked the last two ripe handfuls.'
+      : picked ? ' and picked the last ripe handful.' : ' and found the patch picked over or unripe.');
   const topic = wildTopic(site.id);
   known[site.id] = { id: topic + '-' + actor.id + '-' + minute, topic, patch: site.id, name: site.name, crop: site.crop,
     ripe, minute, text, observer: actor.name, observerId: actor.id };
@@ -153,12 +171,15 @@ export function offerWildForage(actor, { world, map }, offer, sky, weary) {
   if (minute - (actor.lastWildOuting ?? -Infinity) < OUTING_GAP || time < sun.sunrise || time > sun.sunset - 90 ||
       sky.rain > 0.7 || sky.snow > 0.55 || Math.max(hunger, fatigue, cold || 0) >= 65) return;
   const restless = actor.traits.includes('restless'), woodLane = knownWildPatch(actor, nearJuniper);
+  const hasBasket = world.cottages?.[actor.home]?.basket?.uses > 0;
   const month = dateOf(minute).month;
   const candidates = [];
   for (const site of placesOf(map, 'wildPatch')) {
-    if (!inSeason(crops[site.crop], month)) continue;
+    const crop = crops[site.crop];
+    if (!inSeason(crop, month)) continue;
     const knowledge = knownWildPatch(actor, site.id);
-    if (!knowledge && !restless && !(site.id === eastJuniper && woodLane)) continue;
+    const fillBasket = hasBasket && Boolean(crop.months);
+    if (!knowledge && !restless && !fillBasket && !(site.id === eastJuniper && woodLane)) continue;
     if (knowledge && !knowledge.ripe && dayOf(minute) - dayOf(knowledge.minute) < REFILL_DAYS) continue;
     const from = [actor.position.x, actor.position.y], path = route(map, from, site.id);
     if (!path) continue;
@@ -168,7 +189,7 @@ export function offerWildForage(actor, { world, map }, offer, sky, weary) {
     const fresh = knowledge?.ripe && minute - knowledge.minute < REFILL_DAYS * DAY ? 6 : 0;
     const visitedAt = actor.observations?.wildPatches?.[site.id]?.minute;
     const variety = visitedAt == null ? 7 : Math.min(6, (minute - visitedAt) / DAY);
-    candidates.push({ site, knowledge, rank: scout + fresh + variety - walk * 0.12 });
+    candidates.push({ site, knowledge, rank: scout + fresh + variety + (fillBasket ? 12 : 0) - walk * 0.12 });
   }
   candidates.sort((a, b) => b.rank - a.rank);
   const chosen = candidates[0];
@@ -186,9 +207,14 @@ export function finishWildForage(actor, { world, map, actors }, emit) {
   const ripe = wildAvailable(world, site);
   const inbound = actors.reduce((sum, resident) => sum + (resident.action.carrying?.[site.crop] || 0), 0);
   const room = world.capacity[site.crop] - world.supplies[site.crop] - inbound;
-  const take = ripe > 0 && room >= 1 ? 1 : 0;
+  const basket = world.cottages?.[actor.home]?.basket;
+  const take = Math.max(0, Math.min(ripe, Math.floor(room), basket?.uses > 0 ? 2 : 1));
   if (take) (world.wildPatches ??= {})[site.id] = { minute: world.minute, left: ripe - take };
   seePatch(actor, world, site, Boolean(ripe - take), emit, take);
   if (!take) return { makes: {}, result: 'checked ' + site.name + (ripe ? ' but left the crop for another day' : ' and returned empty-handed') };
-  return { makes: { [site.crop]: take }, result: 'gathered ' + crop.portion + ' at ' + site.name, foodSource: site.crop };
+  actor.wildHarvests = [world.minute, ...(actor.wildHarvests ?? []).slice(0, 1)];
+  if (take === 2) basket.uses--;
+  const harvest = take === 1 ? crop.portion : crop.portion.replace('a handful', 'two handfuls');
+  const basketResult = take === 2 ? (basket.uses ? ' with the household basket' : ' with the household basket, which split under the load') : '';
+  return { makes: { [site.crop]: take }, result: 'gathered ' + harvest + ' at ' + site.name + basketResult, foodSource: site.crop };
 }

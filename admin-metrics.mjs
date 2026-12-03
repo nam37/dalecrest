@@ -2,6 +2,7 @@ import pg from 'pg';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDate } from './engine/calendar.mjs';
+import { readBreadReport } from './admin-commodities.mjs';
 
 const days = 14;
 const residentTokenLimit = 8;
@@ -102,7 +103,7 @@ export async function readAdminMetrics(db) {
     actors.get(id).starts.push({ fresh, standing });
   }
   return { timeZone, tokens, residentTokens, waits, activities: { days: [...activityDays.values()], actors: [...actors.values()] },
-    decisions: await readDecisionReports(db) };
+    decisions: await readDecisionReports(db), breadReport: await readBreadReport(db).catch(() => null) };
 }
 
 // ------------------------------------------------------------------- decision reports

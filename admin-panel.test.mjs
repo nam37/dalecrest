@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { createAdminServer } from './admin.mjs';
 import { keyDigest, passwordHash } from './admin-auth.mjs';
+import { commodityStatus } from './admin-commodities.mjs';
 
 const password = 'fixture password for dalecrest';
 const agentKey = 'a'.repeat(43);
@@ -130,13 +131,15 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     await new Promise(resolve => reservation.close(resolve));
     const host = '127.0.0.1:' + port;
     const origin = 'https://' + host;
+    const commodities = commodityStatus({ supplies: { bread: 9 }, capacity: { bread: 32 } });
+    const reports = { tokens: [{ openai: 20 }], breadReport: [{ date: '1 August 1312', partial: true, bread: 4 }] };
     server = await createAdminServer({
       publicOrigin: origin, basePath: '/admin', auditFile: path.join(directory, 'audit.ndjson'),
       credentials: {
         accounts: [{ name: 'operator', role: 'operator', password: await passwordHash(password) }],
         agentKeys: [{ name: 'fixture', digest: keyDigest(agentKey) }],
       },
-      clock: { health: async () => ({ clock: { mode: '1x' } }), metrics: async () => ({ tokens: [{ openai: 20 }] }) },
+      clock: { health: async () => ({ clock: { mode: '1x' }, commodities }), metrics: async () => reports },
     });
     server.listen(port, '127.0.0.1');
     await once(server, 'listening');
@@ -146,7 +149,9 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.equal(redirect.headers.get('location'), '/admin/');
     const page = await request('/admin/');
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /src="\.\/admin\.js"/);
+    const markup = await page.text();
+    assert.match(markup, /src="\.\/admin\.js"/);
+    assert.match(markup, /id="commodities-heading">Commodities/);
     assert.equal((await request('/admin/admin.js')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');
@@ -165,10 +170,12 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     const cookie = login.headers.get('set-cookie');
     assert.match(cookie, /^__Secure-dalecrest-admin=[^;]+; Path=\/admin\/; HttpOnly; SameSite=Strict; .*; Secure$/);
     const session = { Cookie: cookie.split(';')[0] };
-    assert.equal((await request('/admin/api/status', { headers: session })).status, 200);
+    const status = await request('/admin/api/status', { headers: session });
+    assert.equal(status.status, 200);
+    assert.deepEqual((await status.json()).health.commodities, commodities);
     const metrics = await request('/admin/api/metrics', { headers: session });
     assert.equal(metrics.status, 200);
-    assert.deepEqual(await metrics.json(), { tokens: [{ openai: 20 }] });
+    assert.deepEqual(await metrics.json(), reports);
 
     const headers = { Authorization: 'Bearer fixture.' + agentKey };
     assert.equal((await request('/admin/api/agent', { headers })).status, 200);
@@ -177,7 +184,7 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.equal((await request('/admin/api/metrics', { headers })).status, 401);
     const agentMetrics = await request('/admin/api/agent/metrics', { headers });
     assert.equal(agentMetrics.status, 200);
-    assert.deepEqual(await agentMetrics.json(), { tokens: [{ openai: 20 }] });
+    assert.deepEqual(await agentMetrics.json(), reports);
     assert.equal((await request('/admin/api/agent/metrics', { headers, method: 'POST' })).status, 405);
     assert.equal((await request('/admin/api/agent/metrics')).status, 401);
     assert.equal((await request('/admin/api/agent/metrics', { headers: session })).status, 401);

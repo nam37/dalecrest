@@ -5,6 +5,7 @@ import { place, placesOf, addNode, addEdge, walkLength, clearWalk, touch, route,
 import { FIELD_NAMES, addPlace, pickLot, extendLane, fieldSite } from './sites.mjs';
 import { prepareCottage } from './village-work.mjs';
 import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './stores.mjs';
+import { breadJobs } from './commodities.mjs';
 import { witnessProposal } from './civic-news.mjs';
 import { weatherAt } from './seasons.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
@@ -337,7 +338,8 @@ export function tick(state, emit, random, onMootInterruption, { externalBallots 
   if (minute === world.moot.at - 35) {
     for (const actor of actors) {
       const { action } = actor;
-      if (action.kind === 'meeting' || action.remaining <= 0 || (action.kind === 'rest' && actor.needs.fatigue >= 60)) continue;
+      // A resident carrying finished goods can reconsider at the delivery boundary.
+      if (action.kind === 'meeting' || action.carrying || action.remaining <= 0 || (action.kind === 'rest' && actor.needs.fatigue >= 60)) continue;
       onMootInterruption?.(actor);
       action.remaining = 0;
     }
@@ -446,7 +448,7 @@ export function dawn(state) {
   keepStores(world);
   const strain = (key, short) => { world.strain[key] = short ? Math.min(6, world.strain[key] + 1) : Math.max(0, world.strain[key] - 0.5); };
   strain('grain', foodDays(world, mouths(state)) < 2);
-  strain('bread', world.supplies.bread < pop * 0.5 && world.supplies.flour >= 4);
+  strain('bread', world.supplies.bread < pop * 0.5 && world.supplies.flour >= 2 * breadJobs.bake.takes.flour);
   strain('water', world.supplies.water < pop);
   for (const key of Object.keys(world.wear)) if (--world.wear[key] <= 0) delete world.wear[key];
   for (const key of Object.keys(world.cooldown)) if (world.cooldown[key] <= world.minute) delete world.cooldown[key];

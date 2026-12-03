@@ -3,6 +3,7 @@
 // how long the stores would feed everyone, not what fraction of a bin is full.
 import { dateOf } from './calendar.mjs';
 import { hash2 } from './geom.mjs';
+import { breadCapacity, breadCommodities, breadEquivalents } from './commodities.mjs';
 
 const DAY = 1440;
 
@@ -12,8 +13,8 @@ const GROWTH = [0, 0, 0, 1, 2, 3, 5, 6.5, 5, 1.5, 0, 0];
 // Ripe barley a field holds before the rest is lost standing.
 export const FIELD_HOLDS = 30;
 // What the founding village's barn holds, and what each granary adds.
-export const BARN = { grain: 160, flour: 34 };
-export const GRANARY = { grain: 120, flour: 20 };
+export const BARN = { grain: breadCapacity.grain, flour: breadCapacity.flour };
+export const GRANARY = { grain: breadCommodities.grain.granaryCapacity, flour: breadCommodities.flour.granaryCapacity };
 
 export const ripening = minute => GROWTH[dateOf(minute).month - 1];
 
@@ -33,7 +34,7 @@ export const growing = minute => ripening(minute) > 0;
 
 // One measure of barley grinds to a measure and a half of flour, and two measures of flour bake five
 // loaves. A resident eats a little over a loaf a day.
-export const LOAVES = { grain: 3.75, flour: 2.5, bread: 1, cooked: 1.1, preserved: 0.9 };
+export const LOAVES = { ...breadEquivalents, cooked: 1.1, preserved: 0.9 };
 export const EATS = 1.14;
 
 export function loavesIn(supplies) {

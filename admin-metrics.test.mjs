@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
+import { readBreadReport } from './admin-commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -116,7 +117,35 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       VALUES ('test-song','{"actorId":"robin"}',now(),200)`);
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
-    const { tokens, residentTokens } = await readAdminMetrics(pool);
+    await pool.query(`UPDATE dalecrest.world SET state = (state - 'breadReportCoverage') || '{"breadReportingSince":421}' WHERE id=1`);
+    assert.deepEqual(await readBreadReport(pool), [], 'history before measured coverage has no inferred totals');
+    const day = 1440;
+    await pool.query(`UPDATE dalecrest.world SET state = state || $1::jsonb WHERE id=1`,
+      [JSON.stringify({ minute: 4 * day + 5, breadReportCoverage: [
+        { from: day + 10, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
+      ] })]);
+    const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
+      VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
+    const work = (minute, job, stockDelta, status = 'completed') => event(minute, 'work', { job, stockDelta, status });
+    await work(day + 9, 'harvest', { grain: 3 });
+    await work(day + 10, 'harvest', { grain: 3 });
+    await work(day + 11, 'mill', { grain: -2, flour: 2 });
+    await work(3 * day - 1, 'bake', { flour: -2, wood: -1 }, 'produced');
+    await work(4 * day, 'bake', { bread: 2 });
+    await work(day + 13, 'bake', { bread: 5 }, 'blocked');
+    await event(day + 14, 'meal', { meal: { food: 'bread', portions: 1 } });
+    await event(3 * day + 1, 'meal', { meal: { food: 'bread', portions: 1 } });
+    await event(4 * day + 1, 'meal', { meal: { food: 'peas', portions: 1 } });
+    await event(4 * day + 3, 'meal', { meal: { food: 'bread', portions: 1 } });
+    await event(4 * day + 6, 'meal', { meal: { food: 'bread', portions: 1 } });
+
+    const { tokens, residentTokens, breadReport } = await readAdminMetrics(pool);
+    assert.deepEqual(breadReport.map(({ date, ...row }) => row), [
+      { partial: true, harvested: 3, milled: 2, flour: 2, flourUsed: 0, fuelUsed: 0, bread: 0, eaten: 1 },
+      { partial: false, harvested: 0, milled: 0, flour: 0, flourUsed: 2, fuelUsed: 1, bread: 0, eaten: 0 },
+      { gap: true },
+      { partial: true, harvested: 0, milled: 0, flour: 0, flourUsed: 0, fuelUsed: 0, bread: 2, eaten: 0 },
+    ]);
     assert.equal(tokens.length, 14);
     assert.equal(tokens.reduce((sum, day) => sum + day.openai, 0), 2200);
     assert.equal(tokens.reduce((sum, day) => sum + day.anthropic, 0), 1560);

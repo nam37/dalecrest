@@ -18,8 +18,9 @@ import { repairConversationChoices, canContact, conversationChoices, finishConve
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
 import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
 import { advanceForageShift, finishForageShift, outingResult } from './engine/foraging.mjs';
-import { addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
-import { BARN, foodDays, mouths, normalizeStores } from './engine/stores.mjs';
+import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
+import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
+import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverBreadReport, numberWords } from './engine/commodities.mjs';
 import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
@@ -34,6 +35,7 @@ import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from '.
 import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.mjs';
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
 import { cobblerJob, shoeJob, shoePickupJob, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
+import { basketJob } from './engine/basketry.mjs';
 import { DROP_IN_MINUTES, finishWorkplaceVisit, isWorkplaceVisit, mayVisitAgain, personAtVisitSite } from './engine/visits.mjs';
 
 export const FOCUSES = ['work', 'social', 'rest', 'food'];
@@ -55,16 +57,14 @@ const households = [
 // Each job is done at the nearest finished place of its kind; 'home' is the resident's own house.
 const jobs = {
   ...villageJobs,
-  harvest: { at: 'field', label: 'Gathering barley', duration: 80, makes: { grain: 3 }, result: 'brought three measures of barley in from the fields' },
-  mill: { at: 'mill', label: 'Grinding barley', duration: 69, takes: { grain: 2 }, makes: { flour: 3 }, result: 'ground two measures of barley into three of flour' },
-  bake: { at: 'oven', label: 'Baking bread', duration: 58, takes: { flour: 2, wood: 1 }, makes: { bread: 5 }, result: 'drew five loaves from the oven' },
+  ...breadJobs,
   cut: { at: 'wood', label: 'Stacking firewood', duration: 78, makes: { wood: 3 }, result: 'stacked three bundles of dry wood' },
   weave: { at: 'home', label: 'Weaving linen', duration: 99, makes: { cloth: 1 }, result: 'finished a length of linen for the village' },
   mend: { at: 'hall', label: 'Mending the hall', duration: 84, makes: { repair: 2 }, result: 'repaired another section of the hall' },
   draw: { at: 'well', label: 'Drawing water', duration: 39, makes: { water: 4 }, result: 'filled four buckets at the well' },
   keep: { at: 'storehouse', label: 'Counting the storehouse shelves', duration: 40, makes: {}, result: 'counted the shelves at the storehouse' },
 };
-const CAPACITY = { grain: BARN.grain, flour: BARN.flour, bread: 32, wood: 32, cloth: 12, repair: 14, water: 28 };
+const CAPACITY = { ...breadCapacity, cloth: 12, repair: 14, water: 28 };
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 function random(world) {
   world.seed = (Math.imul(world.seed, 1664525) + 1013904223) >>> 0;
@@ -148,6 +148,7 @@ function normalize({ world, actors, map }) {
   raiseFell(map);
   normalizeSmallholding({ world, map });
   addWildPatches(map, actors);
+  addWillowStand(map);
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });
@@ -156,7 +157,7 @@ function normalize({ world, actors, map }) {
 
 export function createVillage(seed = DEFAULT_SEED, { songwriting = false } = {}) {
   const map = generateMap(seed);
-  const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0, supplies: { grain: 12, flour: 7, bread: 12, wood: 11, cloth: 4, repair: 5, water: 12 } };
+  const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0, supplies: { ...breadStartingStock, cloth: 4, repair: 5, water: 12 } };
   if (songwriting) world.songwritingPilot = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
@@ -194,16 +195,16 @@ export function adoptVillage({ world, actors }, seed = DEFAULT_SEED) {
 }
 
 function workSite(actor, key, { world, map }) {
-  const kind = jobs[key].at;
+  const { at: kind, makes } = jobs[key];
   if (kind === 'home') return actor.home;
   const strip = world.barleyStrip;
-  if (kind === 'field' && strip?.keeper === actor.id && world.fields[strip.site] >= 3 && place(map, strip.site)?.stage === 2) return strip.site;
+  if (kind === 'field' && strip?.keeper === actor.id && world.fields[strip.site] >= makes.grain && place(map, strip.site)?.stage === 2) return strip.site;
   let best, value = -Infinity;
   for (const p of map.places) {
     if (p.kind !== kind || p.stage !== 2) continue;
     let score = -Math.hypot(p.at[0] - actor.position.x, p.at[1] - actor.position.y);
     if (kind === 'field') {
-      if ((world.fields[p.id] || 0) < 3) continue;
+      if ((world.fields[p.id] || 0) < makes.grain) continue;
       score += world.fields[p.id] * 6;
     }
     if (score > value) { value = score; best = p.id; }
@@ -221,6 +222,19 @@ function stockObstacle(world, job, allowUnknown = false) {
   }
   return null;
 }
+
+const workBuildings = { mill: 'mill', bake: 'oven', draw: 'well' };
+
+function batchAt(key, job, world, site) {
+  const building = workBuildings[key];
+  const wear = building ? repairLoss(world, site) : 0;
+  if (!wear) return job;
+  if (wear === Infinity) return { ...job, blocked: 'the ' + building + ' was out of use for want of repair' };
+  const makes = Object.fromEntries(Object.entries(job.makes).map(([item, amount]) => [item, Math.max(0, amount - wear)]));
+  if (!Object.values(makes).some(Boolean)) return { ...job, blocked: 'the ' + building + ' was too worn to turn out a batch' };
+  return { ...job, makes, wornBuilding: building };
+}
+
 function jobCandidate(actor, key, state, perceived, daylight) {
   const job = jobs[key];
   if (!tradeOpen(key, perceived.minute)) {
@@ -234,9 +248,10 @@ function jobCandidate(actor, key, state, perceived, daylight) {
   if (key === 'keep' && perceived.minute - (actor.lastShelfCount?.minute ?? -Infinity) < 360) {
     return { status: 'recent_count', note: 'I counted the shelves recently. My next round is later.' };
   }
-  const obstacle = stockObstacle(perceived, job, true);
-  if (obstacle) return { status: 'stocks', note: 'As far as I know, ' + obstacle + ' for my trade.' };
   const site = workSite(actor, key, state);
+  const batch = site ? batchAt(key, job, state.world, site) : job;
+  const obstacle = batch.blocked || stockObstacle(perceived, batch, true);
+  if (obstacle) return { status: 'stocks', note: 'As far as I know, ' + obstacle + ' for my trade.' };
   if (!site) return job.at === 'field'
     ? { status: 'no_ripe_barley', note: 'There is no strip ready to reap.' }
     : { status: 'no_site', note: 'There is no place ready for my trade.' };
@@ -346,10 +361,12 @@ function choose(actor, state, menu, diagnostics) {
     for (const action of conversations.values()) {
       const { kind, label, target, remaining, verb, ...extra } = action;
       const shoes = action.item === 'shoes' || actor.helpBook?.[action.requestId]?.job === cobblerJob;
-      const ask = shoes ? 40 + (actor.traits.includes('gregarious') ? 6 : 0) : 46;
+      const basket = action.item === 'basket' || actor.helpBook?.[action.requestId]?.job === basketJob;
+      const ask = shoes ? 40 + (actor.traits.includes('gregarious') ? 6 : 0) : basket ? 51 : 46;
       const score = verb === 'ask' ? ask + (action.onSpot ? 12 : 0) : verb === 'accept' ? 72 : 40;
       offer(kind, label, target, remaining, score - weary, shoes ? 'There is a pair of worn shoes that needs mending.'
-        : 'There is a broken bed that needs attention.', { verb, ...extra });
+        : basket ? 'A sound basket would help bring more forage home in one trip.'
+          : 'There is a broken bed that needs attention.', { verb, ...extra });
     }
   }
   const build = !ill && tradeOpen('build', world.minute) && civic.buildChoice(actor, { ...state, world: perceived });
@@ -367,7 +384,8 @@ function choose(actor, state, menu, diagnostics) {
   // count is how a requester learns whether promised work arrived.
   const party = Object.values(actor.helpBook || {}).some(r => (r.askerId === actor.id || r.helperId === actor.id) && requestIsOpen(r));
   // A routine baker's count helps when a batch could be made. A request may still need its own check.
-  const batchFits = world.supplies.bread <= world.capacity.bread - jobs.bake.makes.bread;
+  const batch = batchAt('bake', jobs.bake, world, oven?.id);
+  const batchFits = !batch.blocked && world.supplies.bread <= world.capacity.bread - batch.makes.bread;
   const curious = party || (actor.trade === 'bake' ? tradeOpen('bake', world.minute) && batchFits
     : seen?.site !== oven?.id || world.minute - seen.minute >= 1440);
   if (oven && !countedTwice && curious) {
@@ -461,7 +479,7 @@ function travel(actor, state, emit) {
   if (!action.path) {
     const found = route(map, [actor.position.x, actor.position.y], action.target);
     if (!found) {
-      endShiftEarly(actor, state, emit, 'blocked', 'the worksite could not be reached');
+      endShiftEarly(actor, state, emit, 'blocked', action.carrying ? 'the destination could not be reached' : 'the worksite could not be reached');
       if (action.kind === 'conversation') missedConversation(actor, state.world.minute, emit, 'the meeting place could not be reached');
       action.remaining = 0;
       return false;
@@ -593,15 +611,16 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
 
 const tracksShift = action => action.kind === 'work' && (action.job === 'bake' || action.job === 'cut' || Object.hasOwn(villageJobs, action.job));
 
-function recordWork(actor, minute, emit, text, status, stockDelta, reason) {
+function recordWork(actor, minute, emit, text, status, stockDelta, reason, delivery) {
   const { action } = actor;
-  const outcome = tracksShift(action) || action.commitmentId ? {
+  const completedBreadWork = status === 'completed' && Object.hasOwn(breadJobs, action.job);
+  const outcome = tracksShift(action) || action.commitmentId || completedBreadWork || delivery ? {
     job: action.job, site: action.workedAt ?? action.target, workerId: actor.id, helperIds: action.helpers || [],
     status, stockDelta, ...(reason && { reason }),
     ...(action.basis && { basis: action.basis.kind }),
     traceId: action.basis?.trace ?? action.decisionTraceId ?? null,
     ...(action.commitmentId != null && { commitmentId: action.commitmentId }),
-    ...(action.shoeOrderId && { requestId: action.shoeOrderId })
+    ...(action.shoeOrderId && { requestId: action.shoeOrderId }), ...(delivery && { delivery })
   } : undefined;
   // A storekeeper's count is already remembered, with its shortage, as what was seen.
   const last = actor.memories.at(-1);
@@ -609,10 +628,10 @@ function recordWork(actor, minute, emit, text, status, stockDelta, reason) {
   emit('work', text, [actor.id], outcome);
 }
 
-// A shift cut short. Keep the active shift's delivery bookkeeping if it already produced goods.
+// A delivery that cannot reach its destination does not change the shelves.
 function endShiftEarly(actor, state, emit, status, reason) {
   const minute = state.world.minute;
-  if (actor.action.carrying) return deliver(actor, state, emit);
+  if (actor.action.carrying) return failDelivery(actor, state, emit, reason);
   if (!tracksShift(actor.action) && !actor.action.commitmentId) return;
   const task = { bake: 'baking', cut: 'woodcutting' }[actor.action.job] || jobs[actor.action.job].task || jobs[actor.action.job].label.toLowerCase();
   recordWork(actor, minute, emit, actor.name + ' could not finish the ' + task + ' shift because ' + reason + '.', status, {}, reason);
@@ -682,26 +701,18 @@ function finishShift(actor, state, emit, sky) {
   }
   const changes = key === wildForageJob ? finishWildForage(actor, state, emit)
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
-  let job = changes ? { ...spec, ...changes } : spec;
-  // A mill, oven or well in poor repair turns out less, and one out of use turns out nothing.
-  const worn = ['mill', 'bake', 'draw'].includes(key) ? repairLoss(world, target) : 0, what = { mill: 'mill', bake: 'oven', draw: 'well' }[key];
-  if (worn === Infinity) {
-    endShiftEarly(actor, state, emit, 'blocked', 'the ' + what + ' was out of use for want of repair');
-    return;
-  }
-  if (worn) job = { ...job, makes: Object.fromEntries(Object.entries(job.makes).map(([k, v]) => [k, v - worn])),
-    result: job.result.replace(/\b(five|four|three)\b(?= (loaves|of flour|buckets))/, w => ({ five: 'four', four: 'three', three: 'two' })[w]) + ', the ' + what + ' being in poor repair' };
+  let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
   const localObstacle = villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
-  const obstacle = localObstacle || stockObstacle(world, job);
+  const obstacle = job.blocked || localObstacle || stockObstacle(world, job);
   if (obstacle) {
     if (key === 'hunt' || key === 'fish') finishForageShift(actor, world, job.result);
     endShiftEarly(actor, state, emit, 'blocked', obstacle);
     return;
   }
   if (key === 'harvest') {
-    if (!(world.fields[target] >= 3)) return;
-    world.fields[target] -= 3;
+    if (!(world.fields[target] >= job.makes.grain)) return;
+    world.fields[target] -= job.makes.grain;
   }
   const stockDelta = {}, ingredients = {};
   const larder = drawnFood ? cottageBatches(world.cottages[actor.home], drawnFood, true) : undefined;
@@ -715,21 +726,35 @@ function finishShift(actor, state, emit, sky) {
   // Stock carried to the hall or Storehouse is available there once the shift delivers it.
   const store = job.delivery ? place(state.map, job.delivery) : storehouseOf(state.map), carried = {};
   for (const [item, quantity] of Object.entries(job.makes)) {
-    stockDelta[item] = (stockDelta[item] || 0) + quantity;
     if (store?.stage === 2 && (job.delivery || STORED.includes(item)) && quantity > 0) carried[item] = quantity;
-    else addStock(world, item, quantity, origins);
+    else {
+      addStock(world, item, quantity, origins);
+      stockDelta[item] = (stockDelta[item] || 0) + quantity;
+    }
   }
   if (key === 'fetchBread') actor.action.drawn = job.takes.bread;
   actor.lastJob = minute;
   if (actor.lastWorkDay !== Math.floor(minute / 1440)) { actor.daysWorked++; actor.lastWorkDay = Math.floor(minute / 1440); }
-  const result = key === 'keep' ? keepShelves(actor, world, state.actors)
-    : finishVillageWork(actor, state, job) || finishForageShift(actor, world, job.result);
+  let result = key === 'keep' ? keepShelves(actor, world, state.actors)
+    : Object.hasOwn(breadJobs, key) ? breadWorkResult(key, job)
+      : finishVillageWork(actor, state, job) || finishForageShift(actor, world, job.result);
+  if (job.wornBuilding) {
+    if (key === 'draw') result = 'filled ' + numberWords(job.makes.water) + ' buckets at the well';
+    result += ', the ' + job.wornBuilding + ' being in poor repair';
+  }
   if (Object.keys(carried).length) {
-    // Delivery is the last leg of the same shift and needs no choice of its own.
+    // Book inputs at the worksite and outputs when the worker reaches the shelves.
     const what = goodsWords(carried);
+    if (Object.values(stockDelta).some(Boolean)) {
+      emit('work', actor.name + ' ' + result + (result.includes(',') ? ',' : '') + ' and set out with ' + what + '.', [actor.id],
+        { job: key, site: target, workerId: actor.id, status: 'produced', stockDelta, traceId: actor.action.basis?.trace ?? null });
+    }
+    // Keep the legacy batch summary on the saved action so an older release can finish it after rollback.
+    const batchDelta = { ...stockDelta };
+    for (const [item, amount] of Object.entries(carried)) batchDelta[item] = (batchDelta[item] || 0) + amount;
     Object.assign(actor.action, { label: 'Carrying ' + what + ' to the ' + (store.id === 'hall' ? 'hall' : 'storehouse'),
       target: store.id, phase: 'travelling', remaining: 1, carrying: carried, ...(origins && { foodOrigins: origins }),
-      workedAt: actor.action.target, result, stockDelta, indoors: false });
+      workedAt: actor.action.target, result, stockDelta: batchDelta, indoors: false });
     delete actor.action.path;
     return;
   }
@@ -737,9 +762,9 @@ function finishShift(actor, state, emit, sky) {
 }
 
 // The record of a finished shift, its credit and what the worker now knows.
-function settleShift(actor, state, emit, text, stockDelta, key) {
+function settleShift(actor, state, emit, text, stockDelta, key, delivery) {
   const { world } = state;
-  recordWork(actor, world.minute, emit, text, 'completed', stockDelta);
+  recordWork(actor, world.minute, emit, text, 'completed', stockDelta, null, delivery);
   observeGrain(actor, state, key);
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
@@ -748,32 +773,53 @@ function settleShift(actor, state, emit, text, stockDelta, key) {
   if (key === shoeJob || key === shoePickupJob) settleShoeWork(actor, state, emit);
 }
 
-const GOODS = { bread: ['loaf', 'loaves'], cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
+const GOODS = { cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
+  willow: ['bundle of willow rods', 'bundles of willow rods'],
   peas: ['portion of peas', 'portions of peas'], apples: ['apple', 'apples'], mutton: ['portion of mutton', 'portions of mutton'],
   juniper: ['handful of juniper berries', 'handfuls of juniper berries'], bilberries: ['handful of bilberries', 'handfuls of bilberries'], hazelnuts: ['handful of hazelnuts', 'handfuls of hazelnuts'] };
-const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 function goodsWords(goods) {
-  return Object.entries(goods).map(([item, n]) => (NUMBERS[n] || n) + ' ' + GOODS[item][n === 1 ? 0 : 1]).join(' and ');
+  return Object.entries(goods).map(([item, n]) => item === 'bread' ? breadQuantity(item, n)
+    : numberWords(n) + ' ' + (GOODS[item]?.[n === 1 ? 0 : 1] ?? item)).join(' and ');
 }
 
-// Goods set on the storehouse shelves, as far as there is room. The shift is recorded now, so the stock
-// change in its record is the one the shelves show.
-function deliver(actor, state, emit) {
-  const { world } = state, action = actor.action, stockDelta = { ...action.stockDelta };
-  for (const [item, quantity] of Object.entries(action.carrying)) {
-    const room = Math.max(0, (world.capacity[item] ?? Infinity) - world.supplies[item]), placed = Math.min(quantity, room);
-    addStock(world, item, placed, action.foodOrigins);
-    stockDelta[item] -= quantity - placed;
-  }
-  const at = place(state.map, action.target);
-  const arrived = at && Math.hypot(actor.position.x - at.at[0], actor.position.y - at.at[1]) < 0.2;
-  const them = Object.values(action.carrying).reduce((a, b) => a + b, 0) === 1 ? 'it' : 'them';
-  const destination = action.target === 'hall' ? 'hall' : 'storehouse';
-  const text = actor.name + ' ' + action.result + (arrived ? (action.result.includes(',') ? ',' : '') + ' and took ' + them + ' to the ' + destination : '') + '.';
+function failDelivery(actor, state, emit, reason) {
+  const { action } = actor;
+  const delivery = { site: action.target, undelivered: action.carrying };
+  const text = actor.name + ' could not deliver ' + goodsWords(action.carrying) + ' because ' + reason + '.';
+  recordWork(actor, state.world.minute, emit, text, 'blocked', {}, reason, delivery);
   delete action.carrying;
   delete action.foodOrigins;
   action.remaining = 0;
-  settleShift(actor, state, emit, text, stockDelta, action.job);
+}
+
+function deliver(actor, state, emit) {
+  const { world } = state, action = actor.action;
+  const at = place(state.map, action.target);
+  if (at?.stage !== 2) return failDelivery(actor, state, emit, 'the destination was unavailable');
+  if (Math.hypot(actor.position.x - at.at[0], actor.position.y - at.at[1]) >= 0.2) {
+    action.phase = 'travelling';
+    action.remaining = 1;
+    delete action.path;
+    return;
+  }
+  const stockDelta = {}, undelivered = {};
+  for (const [item, quantity] of Object.entries(action.carrying)) {
+    const room = Math.max(0, (world.capacity[item] ?? Infinity) - world.supplies[item]), placed = Math.min(quantity, room);
+    addStock(world, item, placed, action.foodOrigins);
+    if (placed) stockDelta[item] = placed;
+    if (placed < quantity) undelivered[item] = quantity - placed;
+  }
+  const them = Object.values(action.carrying).reduce((a, b) => a + b, 0) === 1 ? 'it' : 'them';
+  const destination = action.target === 'hall' ? 'hall' : 'storehouse';
+  const leftovers = Object.keys(undelivered).length > 0;
+  const deposit = leftovers && !Object.keys(stockDelta).length ? ', but there was no room at the ' + destination
+    : (action.result.includes(',') ? ',' : '') + ' and took ' + (leftovers ? goodsWords(stockDelta) : them) + ' to the ' + destination
+      + (leftovers ? ', where there was no room for ' + goodsWords(undelivered) : '');
+  const text = actor.name + ' ' + action.result + deposit + '.';
+  delete action.carrying;
+  delete action.foodOrigins;
+  action.remaining = 0;
+  settleShift(actor, state, emit, text, stockDelta, action.job, { site: at.id, ...(leftovers && { undelivered }) });
 }
 
 // Where an event took place: at the site named for it, or wherever its first resident stood.
@@ -924,7 +970,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       // A remembered count can be out of date. Discover the obstacle at the oven,
       // after the decision, so a change elsewhere cannot silently alter the offered menu.
       if (action.job === 'bake' && !action.carrying) {
-        const obstacle = stockObstacle(world, jobs.bake);
+        const batch = batchAt('bake', jobs.bake, world, action.target);
+        const obstacle = batch.blocked || stockObstacle(world, batch);
         if (obstacle) {
           endShiftEarly(actor, state, emit, 'blocked', obstacle);
           inspectOven(actor, place(map, action.target), world, emit, 'checking a blocked baking shift');
@@ -1093,10 +1140,12 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
   if (!Number.isSafeInteger(minutes) || minutes < 0) throw new RangeError('minutes must be a nonnegative integer');
   normalize(state);
   const events = [];
+  const firstMinute = state.world.minute + 1;
   for (let i = 0; i < minutes; i++) {
     stepMinute(state, events, externalActions, records, pilot, songDrafts);
     observe?.(state);
   }
+  coverBreadReport(state.world, firstMinute);
   syncCobblerBench(state);
   state.world.mapRevision = state.map.revision;
   return events;

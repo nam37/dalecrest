@@ -944,7 +944,7 @@ export function createWalk(container, onSelect, onNote) {
       }
     } else if (p.kind === 'orchard' || p.kind === 'pasture') {
       entry.object = draped(p, '#a9b584', 0.016);
-    } else if (p.kind === 'wildPatch') {
+    } else if (wildPlants) {
       const group = new THREE.Group(), leafShape = new THREE.IcosahedronGeometry(1, 1);
       const berryShape = new THREE.IcosahedronGeometry(1, 0);
       const fruit = wildPlants.map(({ x, y, foliage, berries, fruit }) => {
@@ -974,9 +974,10 @@ export function createWalk(container, onSelect, onNote) {
     }
     if (p.name && p.kind !== 'field' && p.kind !== 'wood' && p.kind !== 'green') {
       const sprite = textSprite(p.stage < 2 ? p.name + ' (building)' : p.name);
-      const labelHeight = p.kind === 'fishing' || p.kind === 'wildPatch' || isFarmSite(p.kind) ? 0.8 : p.kind === 'well' ? 1.5 : 2.3;
+      const labelHeight = p.kind === 'willowStand' || p.kind === 'well' ? 1.5
+        : p.kind === 'fishing' || p.kind === 'wildPatch' || isFarmSite(p.kind) ? 0.8 : 2.3;
       sprite.position.set(p.x, heightAt(map, p.x, p.y) + labelHeight, p.y);
-      sprite.userData.reach = p.kind === 'wildPatch' ? 24 : 46; sprite.userData.size = 0.34;
+      sprite.userData.reach = wildPlants ? 24 : 46; sprite.userData.size = 0.34;
       entry.label = sprite;
     }
     return entry;
@@ -1010,7 +1011,7 @@ export function createWalk(container, onSelect, onNote) {
       reuse('bridge:' + deck.a + ':' + deck.b, [deck.A, deck.B, deck.from, deck.to], () => ({ object: bridge(deck) }));
     }
     for (const p of map.places) {
-      const plants = p.kind === 'wildPatch' ? parish.wild.find(({ site }) => site.id === p.id)?.plants : null;
+      const plants = parish.wild.find(({ site }) => site.id === p.id)?.plants;
       const { green, field, wheel, object, wildFruit } = reuse('place:' + p.id, plants ? [p, plants] : p, () => placeScenery(p, plants));
       if (green) dressed.green = green;
       if (field) dressed.fields.push(field);

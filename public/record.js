@@ -214,6 +214,7 @@ function household({ household, residents, children, stores, stage, cold, minute
   if (Number.isFinite(stores?.wood)) provisions.push(el('p', Math.floor(stores.wood) + ' bundles of firewood'));
   if (Number.isFinite(stores?.bread)) provisions.push(el('p', stores.bread + (stores.bread === 1 ? ' loaf in the larder' : ' loaves in the larder')));
   for (const [item, quantity] of Object.entries(stores?.food || {})) provisions.push(el('p', larderFoodWords(item, quantity) + ' in the larder'));
+  if (stores?.basket) provisions.push(el('p', stores.basket === 'sound' ? 'Foraging basket in use' : 'Split foraging basket needs mending'));
   if (Number.isFinite(stores?.allowance)) provisions.push(el('p', Math.floor(stores.allowance) + ' loaves due at the storehouse'));
   if (cold) provisions.push(el('p', 'The hearth went without firewood this morning.'));
   if (provisions.length) section('Household stores', ...provisions);
