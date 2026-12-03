@@ -189,9 +189,39 @@ function building(c, p, line, lodgers, snowed = color => color, toward = PLAIN_L
   c.restore();
 }
 
+// Darken wet ways in one pass so their crossings are no darker than the rest.
+function paintWetWays(c, look, scale, sodden, bright) {
+  const wet = look.wet;
+  if (sodden.width !== c.canvas.width || sodden.height !== c.canvas.height) {
+    sodden.width = c.canvas.width; sodden.height = c.canvas.height;
+  }
+  const s = sodden.getContext('2d');
+  s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, sodden.width, sodden.height);
+  s.setTransform(c.getTransform());
+  s.strokeStyle = '#8f7a5e'; s.lineCap = 'round'; s.lineJoin = 'round';
+  for (const way of look.chains) {
+    if (!WAYS[way.kind]) continue;
+    s.lineWidth = WAYS[way.kind][0]; curve(s, way.pts); s.stroke();
+  }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.34 * wet;
+  c.drawImage(sodden, 0, 0); c.restore();
+
+  const shine = blend('#7e949b', '#c8d7db', bright);
+  for (const [x, y, size, turn, lasts] of look.puddles) {
+    const r = size * puddleFill(wet, lasts);
+    if (r * scale < 0.8) continue;
+    c.save(); c.translate(x, y); c.rotate(turn);
+    c.fillStyle = 'rgba(110,92,66,.35)'; c.beginPath(); c.ellipse(0, 0, r * 1.5, r * 0.82, 0, 0, TAU); c.fill();
+    c.fillStyle = shine; c.beginPath(); c.ellipse(0, 0, r * 1.32, r * 0.66, 0, 0, TAU); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(-r * 0.35, -r * 0.18, r * 0.5, r * 0.16, 0, 0, TAU); c.fill();
+    c.restore();
+  }
+}
+
 // With a canopy context the trees are painted there instead, on a clear sheet of their own, so that
 // what stands under them on the live map, such as a dog or a pile of wood, is drawn beneath their crowns.
-function paintPaper(c, map, look, scale, canopy = null) {
+function paintPaper(c, map, look, scale, { canopy, sodden, bright } = {}) {
   const line = Math.max(0.085, 1.05 / scale);
   c.lineCap = 'round'; c.lineJoin = 'round';
   // The season and any lying snow change the colours the sheet is painted in.
@@ -389,6 +419,8 @@ function paintPaper(c, map, look, scale, canopy = null) {
       c.fill();
     }
   }
+  // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
+  if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
   for (const { A, B, from, to } of bridgeDecks(map)) {
     c.save(); c.translate(A[0], A[1]); c.rotate(Math.atan2(B[1] - A[1], B[0] - A[0]));
     c.fillStyle = '#2f454433'; c.fillRect(from + 0.1, -0.36, to - from - 0.2, 1.3);
@@ -711,7 +743,10 @@ export function createMap(canvas, onSelect, cards) {
     if (!map || !look) return;
     wx = skyOver(clock, map.seed);
     wind = windAt(clock, map.seed);
-    look.wet = wetness(clock, map.seed);
+    const snow = Math.round(wx.lying * 4) / 4;
+    const wet = snow > 0.3 || wx.temp < 0 ? 0 : wetness(clock, map.seed);
+    const roadWet = wet < 0.03 ? 0 : wet;
+    if (roadWet !== look.wet) { look.wet = roadWet; stale = true; }
     // Thatch on a building in progress spreads as the work is done.
     const raised = new Map(), raisedKey = map.places.filter(p => p.stage === 1).map(p => { const f = Math.round(raisedOf(world, p.id) * 12) / 12; raised.set(p.id, f); return p.id + f; }).join();
     if (raisedKey !== look.raisedKey) { look.raisedKey = raisedKey; look.raised = raised; stale = true; }
@@ -733,9 +768,9 @@ export function createMap(canvas, onSelect, cards) {
     // Shadows move with the sun, a few minutes at a time, and soften as cloud comes over.
     const sunKey = Math.floor(clock / 5) + ':' + Math.round(wx.cloud * 6);
     if (sunKey !== look.sunKey) { look.sunKey = sunKey; look.sun = sunOver(clock, wx.cloud); stale = true; }
-    const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4);
+    const key = Math.floor(clock / 1440) + ':' + snow;
     if (key === look.key) return;
-    look.key = key; look.year = yearLook(clock); look.snow = Math.round(wx.lying * 4) / 4; stale = true;
+    look.key = key; look.year = yearLook(clock); look.snow = snow; stale = true;
   }
   const pointers = new Map();
   let drag = null, engaged = false;
@@ -869,7 +904,6 @@ export function createMap(canvas, onSelect, cards) {
     c.clip(); c.drawImage(paper, 0, 0, w, h); c.restore();
     hoarFrost();
     cornWind(time, sky);
-    wetWays(sky);
     cloudShadows(time, sky);
     // Mist lies along the river as the light comes up, and the sun burns it off through the morning.
     const mist = wx?.rain || wx?.snow ? 0 : smooth(0, 0.05, sky.p) * (1 - smooth(0.1, 0.2, sky.p));
@@ -976,38 +1010,6 @@ export function createMap(canvas, onSelect, cards) {
           c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
         }
       }
-      c.restore();
-    }
-  }
-
-  // Rain darkens the earth of the ways, and after it water stands in their hollows until the ground
-  // dries. A puddle shows the sky. Frozen or snowy ground stays as it is.
-  function wetWays(sky) {
-    const wet = look.wet ?? 0;
-    if (wet < 0.03 || look.snow > 0.3 || (wx && wx.temp < 0)) return;
-    const k = view.scale;
-    if (sodden.width !== canvas.width || sodden.height !== canvas.height) { sodden.width = canvas.width; sodden.height = canvas.height; }
-    const s = sodden.getContext('2d');
-    s.setTransform(1, 0, 0, 1, 0, 0); s.clearRect(0, 0, sodden.width, sodden.height);
-    s.setTransform(dpr * k, 0, 0, dpr * k, dpr * (w / 2 - view.x * k), dpr * (h / 2 - view.y * k));
-    s.strokeStyle = '#8f7a5e'; s.lineCap = 'round'; s.lineJoin = 'round';
-    for (const way of look.chains) {
-      if (!WAYS[way.kind]) continue;
-      s.lineWidth = WAYS[way.kind][0]; curve(s, way.pts); s.stroke();
-    }
-    c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.34 * wet;
-    c.drawImage(sodden, 0, 0, w, h); c.restore();
-    // The puddles themselves, each with a darker margin and the pale of the sky in it.
-    const shine = blend('#7e949b', '#c8d7db', sky.bright);
-    for (const [px, py, size, turn, lasts] of look.puddles ?? []) {
-      const fill = puddleFill(wet, lasts), r = size * fill * k;
-      if (r < 0.8) continue;
-      const [x, y] = toScreen(px, py);
-      if (x < -r * 2 || y < -r * 2 || x > w + r * 2 || y > h + r * 2) continue;
-      c.save(); c.translate(x, y); c.rotate(turn);
-      c.fillStyle = 'rgba(110,92,66,.35)'; c.beginPath(); c.ellipse(0, 0, r * 1.5, r * 0.82, 0, 0, TAU); c.fill();
-      c.fillStyle = shine; c.beginPath(); c.ellipse(0, 0, r * 1.32, r * 0.66, 0, 0, TAU); c.fill();
-      c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(-r * 0.35, -r * 0.18, r * 0.5, r * 0.16, 0, 0, TAU); c.fill();
       c.restore();
     }
   }
@@ -1166,6 +1168,7 @@ export function createMap(canvas, onSelect, cards) {
     if (!stale && time - lastPaint < 46 && !reduced.matches && (!watching || watching.settled)) { schedule(); return; }
     lastPaint = time;
     if (watching) follow(time);
+    const sky = light(clock);
     if (stale) {
       stale = false;
       const p = paper.getContext('2d');
@@ -1176,9 +1179,9 @@ export function createMap(canvas, onSelect, cards) {
       t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, canopy.width, canopy.height);
       p.setTransform(k, 0, 0, k, dpr * (w / 2 - view.x * view.scale), dpr * (h / 2 - view.y * view.scale));
       t.setTransform(p.getTransform()); t.lineCap = 'round'; t.lineJoin = 'round';
-      paintPaper(p, map, look, view.scale, t);
+      paintPaper(p, map, look, view.scale, { canopy: t, sodden, bright: sky.bright });
     }
-    const sky = light(clock), lit = hearths(map, actors, cold), still = reduced.matches ? 0 : time;
+    const lit = hearths(map, actors, cold), still = reduced.matches ? 0 : time;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.drawImage(paper, 0, 0, w, h);
     const storehouse = storehouseOf(map);
