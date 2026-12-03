@@ -61,7 +61,7 @@
         <div id="commodity-catalog" hidden>
           <div class="table-scroll">
             <table>
-              <caption>Bread chain stocks</caption>
+              <caption>Commodity stocks</caption>
               <thead><tr><th scope="col">Commodity</th><th scope="col">Storage</th><th scope="col">Stock / capacity</th></tr></thead>
               <tbody id="commodity-stocks"></tbody>
             </table>
@@ -69,7 +69,7 @@
           <div class="table-scroll">
             <table>
               <caption>Standard recipes</caption>
-              <thead><tr><th scope="col">Job</th><th scope="col">Uses</th><th scope="col">Produces</th><th scope="col">Village minutes</th></tr></thead>
+              <thead><tr><th scope="col">Job</th><th scope="col">Worksite</th><th scope="col">Uses</th><th scope="col">Produces</th><th scope="col">Village minutes</th></tr></thead>
               <tbody id="commodity-recipes"></tbody>
             </table>
           </div>
@@ -81,6 +81,15 @@
           <table aria-label="Daily bread activity">
             <thead><tr><th scope="col">Village date</th><th scope="col">Barley gathered</th><th scope="col">Barley milled</th><th scope="col">Flour made</th><th scope="col">Flour used</th><th scope="col">Fuel used</th><th scope="col">Loaves stocked</th><th scope="col">Loaves eaten</th></tr></thead>
             <tbody id="bread-report"></tbody>
+          </table>
+        </div>
+        <h3>Leather activity</h3>
+        <p class="chart-note">Hides and water count at tanning. Leather counts on the shelves after delivery. Bench repairs and pickups are counted separately.</p>
+        <p id="leather-report-message" role="status"></p>
+        <div id="leather-report-table" class="table-scroll" hidden>
+          <table aria-label="Daily leather activity">
+            <thead><tr><th scope="col">Village date</th><th scope="col">Hides dressed</th><th scope="col">Hides tanned</th><th scope="col">Water used</th><th scope="col">Leather stocked</th><th scope="col">Leather undelivered</th><th scope="col">Leather used</th><th scope="col">Self repairs</th><th scope="col">Bench repairs ready</th><th scope="col">Pairs collected</th></tr></thead>
+            <tbody id="leather-report"></tbody>
           </table>
         </div>
       </section>

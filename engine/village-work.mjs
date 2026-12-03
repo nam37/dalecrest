@@ -12,7 +12,7 @@ import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from '
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
 import { offerWildForage, wildForage, wildForageJob, wildStock } from './wild-forage.mjs';
 import { basketChoices, basketJob, basketJobs, basketWorkObstacle, finishBasket, willowStock } from './basketry.mjs';
-import { breadJobs } from './commodities.mjs';
+import { breadJobs, commodities } from './commodities.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -47,7 +47,7 @@ export function prepareCottage(world, owner, site) {
 export function normalizeVillageWork({ world, actors, map }) {
   for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock, ...wildStock, ...willowStock })) {
     world.capacity[item] ??= capacity;
-    world.supplies[item] ??= 0;
+    world.supplies[item] ??= commodities[item]?.initial ?? 0;
   }
   normalizeFreshFood(world);
   addFishingBank(map);

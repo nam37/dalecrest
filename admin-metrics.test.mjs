@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
-import { readBreadReport } from './admin-commodities.mjs';
+import { readBreadReport, readLeatherReport } from './admin-commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -117,12 +117,15 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       VALUES ('test-song','{"actorId":"robin"}',now(),200)`);
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
-    await pool.query(`UPDATE dalecrest.world SET state = (state - 'breadReportCoverage') || '{"breadReportingSince":421}' WHERE id=1`);
+    await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage']) || '{"breadReportingSince":421}' WHERE id=1`);
     assert.deepEqual(await readBreadReport(pool), [], 'history before measured coverage has no inferred totals');
+    assert.deepEqual(await readLeatherReport(pool), [], 'bread reporting does not imply leather coverage');
     const day = 1440;
     await pool.query(`UPDATE dalecrest.world SET state = state || $1::jsonb WHERE id=1`,
       [JSON.stringify({ minute: 4 * day + 5, breadReportCoverage: [
         { from: day + 10, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
+      ], leatherReportCoverage: [
+        { from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
       ] })]);
     const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
@@ -139,7 +142,24 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(4 * day + 3, 'meal', { meal: { food: 'bread', portions: 1 } });
     await event(4 * day + 6, 'meal', { meal: { food: 'bread', portions: 1 } });
 
-    const { tokens, residentTokens, breadReport } = await readAdminMetrics(pool);
+    await work(day + 10, 'dressGame', { hide: 2 }); // Still before the leather report began.
+    await work(day + 11, 'dressGame', { game: -1, meat: 3, hide: 1 });
+    await work(day + 12, 'repairShoes', { leather: -1 });
+    await work(day + 13, 'repairShoes', { leather: -1 }, 'blocked');
+    await work(3 * day - 1, 'tanHide', { hide: -1, water: -2 }, 'produced');
+    await work(4 * day, 'tanHide', { leather: 1 }); // Tanned on an earlier date.
+    await event(4 * day + 1, 'work', { job: 'tanHide', status: 'blocked', stockDelta: {}, delivery: { undelivered: { leather: 1 } } });
+    await work(4 * day + 1, 'cobbleShoes', { leather: -1 });
+    await work(4 * day + 5, 'collectShoes', {});
+
+    const { tokens, residentTokens, breadReport, leatherReport } = await readAdminMetrics(pool);
+    assert.deepEqual(leatherReport.map(({ date, ...row }) => row), [
+      { partial: true, hidesDressed: 1, hidesTanned: 0, waterUsed: 0, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 1, selfRepairs: 1, benchRepairs: 0, shoesCollected: 0 },
+      { partial: false, hidesDressed: 0, hidesTanned: 1, waterUsed: 2, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 0, selfRepairs: 0, benchRepairs: 0, shoesCollected: 0 },
+      { gap: true },
+      { partial: true, hidesDressed: 0, hidesTanned: 0, waterUsed: 0, leatherStocked: 1, leatherUndelivered: 1, leatherUsed: 1, selfRepairs: 0, benchRepairs: 1, shoesCollected: 1 },
+    ]);
+
     assert.deepEqual(breadReport.map(({ date, ...row }) => row), [
       { partial: true, harvested: 3, milled: 2, flour: 2, flourUsed: 0, fuelUsed: 0, bread: 0, eaten: 1 },
       { partial: false, harvested: 0, milled: 0, flour: 0, flourUsed: 2, fuelUsed: 1, bread: 0, eaten: 0 },

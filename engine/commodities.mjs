@@ -12,6 +12,30 @@ export const breadJobs = {
   bake: { at: 'oven', label: 'Baking bread', duration: 58, takes: { flour: 2, wood: 1 }, makes: { bread: 5 } }
 };
 
+export const leatherCommodities = {
+  game: { name: 'Undressed game', unit: 'animals', storage: 'hall', initial: 0, capacity: 4 },
+  meat: { name: 'Game meat', unit: 'portions', storage: 'hall', initial: 0, capacity: 12 },
+  hide: { name: 'Raw hides', unit: 'hides', storage: 'hall', initial: 0, capacity: 6 },
+  leather: { name: 'Leather', unit: 'pieces', storage: 'storehouse', initial: 0, capacity: 12 },
+  water: { name: 'Water', unit: 'buckets', storage: 'well', initial: 12, capacity: 28 },
+};
+
+const soleMaterials = { leather: 1 };
+export const leatherJobs = {
+  hunt: { site: 'wood', label: 'Looking for game', task: 'hunt', duration: 62, makes: { game: 1 }, foodSource: 'game' },
+  dressGame: { site: 'hall', label: 'Skinning and dressing game', task: 'dressing', duration: 42,
+    takes: { game: 1 }, makes: { meat: 3, hide: 1 }, result: 'dressed the game and brought meat and a raw hide to the common stores' },
+  tanHide: { site: 'hall', label: 'Tanning a hide', task: 'tanning', duration: 92,
+    takes: { hide: 1, water: 2 }, makes: { leather: 1 }, result: 'finished a piece of leather from a game hide' },
+  repairShoes: { site: 'storehouse', label: 'Mending my shoes', task: 'shoe repair', duration: 36,
+    takes: soleMaterials, makes: {}, indoors: true },
+  cobbleShoes: { site: 'cobbler', label: 'Re-soling shoes at the bench', task: 'cobbling', duration: 28,
+    takes: soleMaterials, makes: {} },
+};
+
+export const commodities = { ...breadCommodities, ...leatherCommodities };
+export const commodityJobs = { ...breadJobs, ...leatherJobs };
+
 const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);
 
@@ -27,15 +51,15 @@ export function breadWorkResult(key, { takes, makes }) {
   return 'drew ' + breadQuantity('bread', makes.bread) + ' from the oven';
 }
 
-export const BREAD_REPORT_DAYS = 7;
+export const COMMODITY_REPORT_DAYS = 7;
 export const VILLAGE_DAY_MINUTES = 1440;
 
 // Older releases can advance the saved clock without recording these movements.
-export function coverBreadReport(world, first) {
+export function coverCommodityReport(world, first, field) {
   const through = world.minute;
   if (first > through) return;
-  const cutoff = (Math.floor(through / VILLAGE_DAY_MINUTES) - BREAD_REPORT_DAYS + 1) * VILLAGE_DAY_MINUTES;
-  const coverage = world.breadReportCoverage ??= [];
+  const cutoff = (Math.floor(through / VILLAGE_DAY_MINUTES) - COMMODITY_REPORT_DAYS + 1) * VILLAGE_DAY_MINUTES;
+  const coverage = world[field] ??= [];
   while (coverage.at(-1)?.from >= first) coverage.pop();
   const previous = coverage.at(-1);
   if (previous?.through >= first - 1) previous.through = through;

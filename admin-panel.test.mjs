@@ -131,8 +131,9 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     await new Promise(resolve => reservation.close(resolve));
     const host = '127.0.0.1:' + port;
     const origin = 'https://' + host;
-    const commodities = commodityStatus({ supplies: { bread: 9 }, capacity: { bread: 32 } });
-    const reports = { tokens: [{ openai: 20 }], breadReport: [{ date: '1 August 1312', partial: true, bread: 4 }] };
+    const commodities = commodityStatus({ supplies: { bread: 9, leather: 3 }, capacity: { bread: 32, leather: 12 } });
+    const reports = { tokens: [{ openai: 20 }], breadReport: [{ date: '1 August 1312', partial: true, bread: 4 }],
+      leatherReport: [{ date: '1 August 1312', partial: true, leatherStocked: 1 }] };
     server = await createAdminServer({
       publicOrigin: origin, basePath: '/admin', auditFile: path.join(directory, 'audit.ndjson'),
       credentials: {

@@ -4,6 +4,7 @@ import { clearWalk, nearestOnRoads, place, route, touch, walkingSpeed } from './
 import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
 import { riverEast } from './terrain.mjs';
+import { leatherCommodities, leatherJobs } from './commodities.mjs';
 
 export const CAST_MINUTES = 55;
 export const BAIT_MINUTES = 12;
@@ -12,12 +13,12 @@ export const EAST_FISHING_BANK = 'fishing-bank-east';
 const FISHING_BANK = 'fishing-bank';
 const SIGHT_DISTANCE = 4;
 
-export const provisions = { game: 4, meat: 12, hide: 6, fish: 12, cooked: 16, preserved: 20, leather: 12 };
+export const provisions = { game: leatherCommodities.game.capacity, meat: leatherCommodities.meat.capacity,
+  hide: leatherCommodities.hide.capacity, fish: 12, cooked: 16, preserved: 20, leather: leatherCommodities.leather.capacity };
 
 export const forageJobs = {
-  hunt: { label: 'Looking for game', task: 'hunt', duration: 62, makes: { game: 1 }, foodSource: 'game' },
-  dressGame: { label: 'Skinning and dressing game', task: 'dressing', duration: 42, takes: { game: 1 }, makes: { meat: 3, hide: 1 },
-    result: 'dressed the game and brought meat and a raw hide to the common stores' },
+  hunt: leatherJobs.hunt,
+  dressGame: leatherJobs.dressGame,
   cookMeat: { label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
     result: 'cooked three portions of game for the hall' },
   smokeMeat: { label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
@@ -26,8 +27,7 @@ export const forageJobs = {
     result: 'cooked three portions of mutton for the hall' },
   smokeMutton: { label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
     result: 'smoked three portions of mutton to keep' },
-  tanHide: { label: 'Tanning a hide', task: 'tanning', duration: 92, takes: { hide: 1, water: 2 }, makes: { leather: 1 },
-    result: 'finished a piece of leather from a game hide' },
+  tanHide: leatherJobs.tanHide,
   fish: { label: 'Fishing for supper', task: 'fishing', duration: CAST_MINUTES, makes: { fish: 2 }, foodSource: 'fish' },
   mendPole: { label: 'Mending the fishing pole', task: 'pole repair', duration: 31, takes: { repair: 1 }, makes: {}, indoors: true,
     result: 'mended the fishing pole and can cast again' },
@@ -236,7 +236,7 @@ export function outingResult(actor, { world, map }, sky) {
   const roll = hash2(map.seed + (job === 'fish' ? 73 : 102), dayOf(world.minute), resident);
   if (job === 'hunt') {
     return roll < (sky.snow || sky.rain > 0.5 ? 0.32 : 0.53)
-      ? { makes: { game: 1 }, result: 'brought game back from the coppice' }
+      ? { makes: leatherJobs.hunt.makes, result: 'brought game back from the coppice' }
       : { makes: {}, result: 'searched the coppice and returned empty-handed' };
   }
   const east = actor.action.target === EAST_FISHING_BANK;

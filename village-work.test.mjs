@@ -10,6 +10,7 @@ import { FRESH_LIFE } from './engine/fresh-food.mjs';
 import { SHOE_WEAR } from './engine/footwear.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { EAST_FISHING_BANK, knownEastFishingBank, noticeEastFishingBank } from './engine/foraging.mjs';
+import { commodityStatus } from './admin-commodities.mjs';
 
 const tick = (village, minutes = 1) => stepVillage(village, { minutes, externalActions: true });
 
@@ -286,6 +287,54 @@ test('legacy raw food survives one dawn, then expires once across a saved game',
   assert.equal(resumed.world.supplies.game, 0);
   assert.equal(resumed.world.supplies.fish, 0);
   assert.ok(!tick(resumed).some(e => e.outcome?.spoiled));
+});
+
+test('saved hides go from the hall to the storehouse and pay for a shoe repair exactly once', () => {
+  let village = JSON.parse(JSON.stringify(createVillage()));
+  let { world } = village;
+  world.minute = 720;
+  world.supplies.game = 1;
+  world.supplies.hide = 2;
+  world.capacity.hide = 8;
+  let worker = village.actors.find(actor => actor.id === 'oswin');
+  moveTo(village, worker, 'hall');
+  const dress = choose(village, worker, 'work:dressGame:');
+  const dressed = tick(village, dress.remaining).find(event => event.outcome?.job === 'dressGame');
+  assert.deepEqual(dressed.outcome.stockDelta, { game: -1, meat: 3, hide: 1 });
+  assert.equal(world.capacity.hide, 8);
+  const opening = { ...world.supplies };
+
+  world.minute = 1438;
+  choose(village, worker, 'work:tanHide:').remaining = 1;
+  const tanning = tick(village).find(event => event.outcome?.job === 'tanHide');
+  assert.equal(tanning.minute, 1439);
+  assert.equal(tanning.outcome.status, 'produced');
+  assert.deepEqual(tanning.outcome.stockDelta, { hide: -1, water: -2 });
+  assert.deepEqual(worker.action.carrying, { leather: 1 });
+  assert.equal(world.supplies.leather, opening.leather);
+
+  village = JSON.parse(JSON.stringify(village));
+  ({ world } = village);
+  worker = village.actors.find(actor => actor.id === 'oswin');
+  const delivered = tick(village, 24).filter(event => event.outcome?.job === 'tanHide');
+  assert.equal(delivered.length, 1);
+  assert.ok(delivered[0].minute >= 1440);
+  assert.deepEqual(delivered[0].outcome.stockDelta, { leather: 1 });
+  assert.equal(delivered[0].outcome.delivery.site, 'storehouse');
+  assert.equal(world.supplies.hide, opening.hide - 1);
+  assert.equal(world.supplies.water, opening.water - 2);
+  assert.equal(world.supplies.leather, opening.leather + 1);
+
+  worker.shoeWear = SHOE_WEAR;
+  const mend = choose(village, worker, 'work:repairShoes:');
+  const repair = tick(village, mend.remaining).find(event => event.outcome?.job === 'repairShoes');
+  assert.deepEqual(repair.outcome.stockDelta, { leather: -1 });
+  assert.equal(worker.shoeWear, 0);
+  const catalog = commodityStatus(world);
+  assert.deepEqual(catalog.stocks.find(item => item.id === 'leather'),
+    { id: 'leather', name: 'Leather', unit: 'pieces', storage: 'storehouse', amount: opening.leather, capacity: 12 });
+  assert.deepEqual(catalog.recipes.find(recipe => recipe.id === 'cobbleShoes').takes, { leather: 1 });
+  assert.deepEqual(world.leatherReportCoverage, world.breadReportCoverage);
 });
 
 test('one catch can be claimed for curing, carried to the storehouse and counted on delivery', () => {

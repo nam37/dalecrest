@@ -20,7 +20,7 @@ import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repair
 import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
-import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverBreadReport, numberWords } from './engine/commodities.mjs';
+import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverCommodityReport, leatherCommodities, numberWords } from './engine/commodities.mjs';
 import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
@@ -64,7 +64,7 @@ const jobs = {
   draw: { at: 'well', label: 'Drawing water', duration: 39, makes: { water: 4 }, result: 'filled four buckets at the well' },
   keep: { at: 'storehouse', label: 'Counting the storehouse shelves', duration: 40, makes: {}, result: 'counted the shelves at the storehouse' },
 };
-const CAPACITY = { ...breadCapacity, cloth: 12, repair: 14, water: 28 };
+const CAPACITY = { ...breadCapacity, cloth: 12, repair: 14, water: leatherCommodities.water.capacity };
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 function random(world) {
   world.seed = (Math.imul(world.seed, 1664525) + 1013904223) >>> 0;
@@ -158,7 +158,8 @@ function normalize({ world, actors, map }) {
 
 export function createVillage(seed = DEFAULT_SEED, { songwriting = false } = {}) {
   const map = generateMap(seed);
-  const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0, supplies: { ...breadStartingStock, cloth: 4, repair: 5, water: 12 } };
+  const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
+    supplies: { ...breadStartingStock, cloth: 4, repair: 5, water: leatherCommodities.water.initial } };
   if (songwriting) world.songwritingPilot = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
@@ -1150,7 +1151,8 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
     stepMinute(state, events, externalActions, records, pilot, songDrafts);
     observe?.(state);
   }
-  coverBreadReport(state.world, firstMinute);
+  coverCommodityReport(state.world, firstMinute, 'breadReportCoverage');
+  coverCommodityReport(state.world, firstMinute, 'leatherReportCoverage');
   syncCobblerBench(state);
   state.world.mapRevision = state.map.revision;
   return events;

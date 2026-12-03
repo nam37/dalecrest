@@ -1,5 +1,6 @@
 import { place, touch } from './roads.mjs';
 import { requestIsOpen } from './request-review.mjs';
+import { leatherJobs } from './commodities.mjs';
 
 export const SHOE_WEAR = 160;
 export const COBBLER_ID = 'thomas';
@@ -8,10 +9,9 @@ export const cobblerJob = 'cobbleShoes';
 export const cobblerPracticeJob = 'sortLeather';
 export const COBBLER_PRACTICE_TO_TRAIN = 3;
 export const shoePickupJob = 'collectShoes';
-export const shoeRepair = { label: 'Mending my shoes', task: 'shoe repair', duration: 36,
-  takes: { leather: 1 }, makes: {}, indoors: true };
+export const shoeRepair = leatherJobs[shoeJob];
 export const cobblerJobs = {
-  [cobblerJob]: { label: 'Re-soling shoes at the bench', task: 'cobbling', duration: 28, takes: shoeRepair.takes, makes: {} },
+  [cobblerJob]: leatherJobs[cobblerJob],
   [shoePickupJob]: { label: 'Collecting my mended shoes', duration: 2, makes: {} },
 };
 const MAX_OPEN_SHOE_ORDERS = 2;
@@ -36,18 +36,19 @@ export function syncCobblerBench(state) {
 
 const shoeOrders = world => Object.values(world.helpRequests || {}).filter(r =>
   r.job === cobblerJob && r.due >= world.minute && requestIsOpen(r));
+const repairCapacity = world => Math.floor(world.supplies.leather / cobblerJobs[cobblerJob].takes.leather);
 export const shoeOrder = (actor, world) => shoeOrders(world).find(r => r.askerId === actor.id);
 
 export function canOrderShoes(actor, world) {
   if (!wornShoes(actor) || actor.shoeRepairReady ||
       world.minute - (actor.lastShoeOrderAt ?? -Infinity) < SHOE_ORDER_INTERVAL) return false;
   const orders = shoeOrders(world);
-  return orders.length < Math.min(MAX_OPEN_SHOE_ORDERS, world.supplies.leather) &&
+  return orders.length < Math.min(MAX_OPEN_SHOE_ORDERS, repairCapacity(world)) &&
     !orders.some(order => order.askerId === actor.id);
 }
 
 export function canPromiseShoes(world) {
-  return shoeOrders(world).filter(order => order.status === 'accepted').length < world.supplies.leather;
+  return shoeOrders(world).filter(order => order.status === 'accepted').length < repairCapacity(world);
 }
 
 export function shoeCustomer(state, cobbler, order) {
