@@ -5,7 +5,7 @@ import { dist } from './geom.mjs';
 import { fieldsFeed } from './civic.mjs';
 import { dateOf } from './calendar.mjs';
 import { daysToHarvest, foodDays, mouths } from './stores.mjs';
-import { NAMES, YEAR } from './lives.mjs';
+import { NAMES, sexOfName, YEAR } from './lives.mjs';
 import { createAppearance } from './appearance.mjs';
 import { COBBLER_PRACTICE_TO_TRAIN } from './footwear.mjs';
 
@@ -110,8 +110,11 @@ export function newcomer(state, random, wanted, family) {
   const taken = new Set(actors.map(a => a.id));
   const names = family ? NAMES[family.sex] : FIRST;
   const free = names.filter(n => !taken.has(n.toLowerCase()));
-  const name = free.length ? pick(free) : pick(names) + ' the younger';
-  let id = name.toLowerCase().replace(/[^a-z]+/g, '-');
+  const given = free.length ? pick(free) : pick(names) + ' the younger';
+  const sex = family?.sex ?? sexOfName(given.split(' ')[0]);
+  const reserved = sex === 'f' && world.nextFemaleArrivalName;
+  const name = reserved || given;
+  let id = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z]+/g, '-');
   while (taken.has(id)) id += '-' + (world.arrivals + 1);
   const trade = TRADES[wanted] ? wanted : shortestTrade(state, random), [kind, roles, goal, craft] = TRADES[trade];
   const traits = [pick(TRAITS)];
@@ -137,6 +140,7 @@ export function newcomer(state, random, wanted, family) {
   return {
     id, name: full, role, home, workplace, trade, traits,
     appearance: createAppearance({ id, arrived: world.minute }),
+    ...(reserved && { sex }),
     ...(family && { sex: family.sex, born: world.minute - family.age * YEAR }),
     backstory: story + ' ' + name + ' ' + craft + '.',
     goals: [goal, 'Find a place among the households of Dalecrest'],

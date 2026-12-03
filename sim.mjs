@@ -838,6 +838,9 @@ function registerArrival({ world, actors }, resident) {
   resident.desires = inferDesires(resident);
   normalizeGoals(resident, world.minute);
   actors.push(resident);
+  if (resident.sex === 'f' && resident.name.split(' ')[0] === world.nextFemaleArrivalName) {
+    delete world.nextFemaleArrivalName;
+  }
   world.lastArrival = world.minute;
   world.arrivals = (world.arrivals ?? 0) + 1;
 }

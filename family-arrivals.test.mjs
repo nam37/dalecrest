@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
+import { availableActions, createVillage, startChosen, stepVillage, welcomeResidents } from './sim.mjs';
 import { ageOf, YEAR } from './engine/lives.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import * as civic from './engine/civic.mjs';
@@ -27,6 +27,49 @@ function addCottage({ map }) {
   return addPlace(map, 'cottage', pickLot(map, 'cottage', () => 0));
 }
 const familyEvents = events => events.filter(event => event.type === 'arrival' && event.outcome?.arrival === 'family');
+
+test('the reserved name waits through a man’s arrival and is used once by a woman travelling alone', () => {
+  const village = createVillage();
+  village.world.seed = 1000;
+  const ordinary = structuredClone(village);
+  welcomeResidents(ordinary, 10);
+  village.world.nextFemaleArrivalName = 'Mélanie';
+  welcomeResidents(village, 9);
+  assert.equal(village.actors.at(-1).sex, 'm');
+  assert.equal(village.world.nextFemaleArrivalName, 'Mélanie');
+
+  const resumed = JSON.parse(JSON.stringify(village));
+  const [event] = welcomeResidents(resumed, 10);
+  const woman = resumed.actors.at(-1);
+  const usual = ordinary.actors.at(-1);
+  assert.equal(woman.sex, 'f');
+  assert.equal(woman.id, 'melanie');
+  assert.equal(woman.name, 'Mélanie ' + usual.name.split(' ').at(-1));
+  assert.equal(woman.trade, usual.trade);
+  assert.equal(resumed.world.seed, ordinary.world.seed);
+  assert.match(event.text, /^Mélanie /);
+  assert.equal(resumed.world.nextFemaleArrivalName, undefined);
+});
+
+test('the reservation survives a delayed family arrival and appears in the household records', () => {
+  const village = stockedVillage(), { world } = village;
+  world.familyArrivals = [];
+  world.nextFemaleArrivalName = 'Mélanie';
+  world.supplies.bread = 0;
+  assert.equal(familyEvents(at(village, 0, 540)).length, 0);
+  assert.equal(world.nextFemaleArrivalName, 'Mélanie');
+
+  world.supplies.bread = 32;
+  const [event] = familyEvents(at(village, 1, 540));
+  assert.equal(event.actorIds[0], 'melanie');
+  const mother = village.actors.find(actor => actor.id === 'melanie');
+  const father = village.actors.find(actor => actor.id === mother.spouse);
+  assert.match(mother.name, /^Mélanie /);
+  assert.match(event.text, /^Mélanie /);
+  assert.equal(father.spouseName, mother.name);
+  assert.equal(father.name.split(' ').at(-1), mother.name.split(' ').at(-1));
+  assert.equal(world.nextFemaleArrivalName, undefined);
+});
 
 test('families keep their place in the housing queue and arrive only as a provisioned household', () => {
   const village = stockedVillage(), { world } = village;
@@ -247,7 +290,7 @@ test('a free-running family preview records school, play and delivered kindling'
   assert.equal(new Set(chores.map(event => Math.floor(event.minute / DAY) + '/' + event.outcome.home)).size, chores.length);
 });
 
-test('the hosted clock saves a family, their household and their bread together', { skip: !adminUrl }, async () => {
+test('the hosted clock saves a family, their bread and the use of a reserved name together', { skip: !adminUrl }, async () => {
   const admin = new pg.Client({ connectionString: adminUrl });
   const name = 'dalecrest_family_test_' + randomUUID().replaceAll('-', '');
   let db, created = false;
@@ -268,6 +311,7 @@ test('the hosted clock saves a family, their household and their bread together'
     const village = stockedVillage();
     const home = addCottage(village).id;
     village.world.minute = 539;
+    village.world.nextFemaleArrivalName = 'Mélanie';
     village.world.mapRevision = village.map.revision;
     await db.pool.query('UPDATE dalecrest.map SET revision=$1,state=$2 WHERE id=1', [village.map.revision, village.map]);
     await db.pool.query('UPDATE dalecrest.world SET state=$1,next_tick=now() WHERE id=1', [village.world]);
@@ -280,14 +324,18 @@ test('the hosted clock saves a family, their household and their bread together'
     assert.equal(snapshot.world.supplies.bread, 26);
     assert.equal(snapshot.world.cottages[home].larder, 6);
     assert.equal(snapshot.world.cottages[home].children.length, 4);
+    assert.equal(snapshot.world.nextFemaleArrivalName, undefined);
     const family = snapshot.world.familyArrivals[0];
     assert.equal(family.home, home);
+    assert.match(snapshot.actors.find(actor => actor.id === family.parents[0]).name, /^Mélanie /);
     assert.deepEqual(snapshot.actors.filter(actor => actor.home === home).map(actor => actor.id), family.parents);
     assert.equal(snapshot.events.filter(event => event.type === 'arrival').length, 1);
 
     await db.initialize();
     await db.advance();
-    assert.deepEqual((await db.snapshot()).world.familyArrivals, [family]);
+    const resumed = await db.snapshot();
+    assert.deepEqual(resumed.world.familyArrivals, [family]);
+    assert.equal(resumed.world.nextFemaleArrivalName, undefined);
   } finally {
     if (db) await db.pool.end();
     if (created) await admin.query('DROP DATABASE ' + name);
