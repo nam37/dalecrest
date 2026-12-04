@@ -26,6 +26,19 @@ export const processing = {
   tanHide: { input: 'hide', effect: 'Tanning uses a hide and two buckets of water, then delivers a piece of leather that can mend worn shoes.' },
 };
 
+export function preparedBatchFits(actor, state, job, includeOtherCooks = true) {
+  const portions = forageJobs[job]?.makes?.cooked;
+  if (!portions) return true;
+  const { world, actors } = state;
+  const target = Math.min(world.capacity.cooked, Math.max(portions, Math.ceil(actors.length / 2)));
+  const pending = includeOtherCooks ? actors.reduce((total, other) => {
+    const action = other.action;
+    if (other === actor || action.kind !== 'work' || action.remaining <= 0 || action.carrying) return total;
+    return total + (forageJobs[action.job]?.makes?.cooked ?? 0);
+  }, 0) : 0;
+  return world.supplies.cooked + pending + portions <= target;
+}
+
 function unclaimedIngredients(actor, { world, actors }) {
   const remaining = { ...world.supplies };
   for (const other of actors) {
@@ -182,9 +195,12 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
   const bareShelf = world.supplies.preserved === 0;
   process('dressGame', bareShelf ? 61 : 49, 'Dressing game gives us meat and a raw hide.');
   process('tanHide', 41, 'A tanned hide gives the village leather to mend shoes.');
-  const roomForSupper = world.supplies.cooked < 5;
+  let roomForSupper = false;
   for (const job of ['cookMeat', 'cookFish', 'cookMutton']) {
-    process(job, roomForSupper ? 55 : 32, 'Cooking fresh food gives the village another supper.');
+    if (preparedBatchFits(actor, state, job)) {
+      roomForSupper = true;
+      process(job, 55, 'There is room for a fresh batch of supper on the hall shelf.');
+    }
   }
   for (const job of ['smokeMeat', 'cureFish', 'smokeMutton']) {
     process(job, bareShelf ? 58 : roomForSupper ? 40 : 53, 'Preserving the surplus will keep it for another day.');

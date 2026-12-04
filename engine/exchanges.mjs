@@ -127,7 +127,7 @@ export function repairConversationChoices(actor, state, menu) {
     }
   }
   const cobbler = cobblerOf(state);
-  if (cobbler && actor !== cobbler && canContact(actor, cobbler, world.minute) && canOrderShoes(actor, world)) {
+  if (cobbler && actor !== cobbler && canContact(actor, cobbler, world.minute) && canOrderShoes(actor, state)) {
     const target = cobbler.action.target;
     menu.set(['ask', cobbler.id, 'shoes', target].join(':'), {
       kind: 'conversation', verb: 'ask', label: 'Ask ' + cobbler.name + ' to re-sole my worn shoes', target,
@@ -149,7 +149,7 @@ export function repairConversationChoices(actor, state, menu) {
     if (!asker || !canContact(actor, asker, world.minute)) continue;
     const terms = r.job === bedJob ? 'repair the bed' : r.terms;
     for (const verb of ['accept', 'decline']) {
-      if (verb === 'accept' && r.job === cobblerJob && !canPromiseShoes(world)) continue;
+      if (verb === 'accept' && r.job === cobblerJob && !canPromiseShoes(state)) continue;
       menu.set([verb, asker.id, r.id, asker.action.target].join(':'), {
         kind: 'conversation', verb, label: verb === 'accept' ? 'Promise ' + asker.name + ' to ' + terms : 'Tell ' + asker.name + ' I cannot ' + terms,
         target: asker.action.target, friendId: asker.id, onSpot: near(actor, asker), remaining: 2, requestId: r.id
@@ -368,7 +368,7 @@ export function finishConversation(actor, state, emit) {
     markSpoken(actor, other, 'askedAbout', 'bed', id);
     text = actor.name + ' asked ' + other.name + ' to repair the broken bed by ' + villageTime(agreement.due) + '.';
   } else if (verb === 'ask' && item === 'shoes') {
-    if (other !== cobblerOf(state) || !canOrderShoes(actor, world)) {
+    if (other !== cobblerOf(state) || !canOrderShoes(actor, state)) {
       return missedConversation(actor, minute, emit, 'a new shoe repair was no longer possible');
     }
     const id = [actor.id, other.id, item, minute].join('-');
@@ -401,7 +401,7 @@ export function finishConversation(actor, state, emit) {
     if (request.job === cobblerJob && !shoeCustomer(state, actor, request)) {
       return missedConversation(actor, minute, emit, 'the customer no longer needed the shoe repair');
     }
-    if (verb === 'accept' && request.job === cobblerJob && !canPromiseShoes(world)) {
+    if (verb === 'accept' && request.job === cobblerJob && !canPromiseShoes(state)) {
       return missedConversation(actor, minute, emit, 'there was no longer enough leather to promise another repair');
     }
     if (request.job === basketJob && !basketCustomer(state, actor, request)) {

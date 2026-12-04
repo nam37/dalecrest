@@ -36,19 +36,39 @@ export function syncCobblerBench(state) {
 
 const shoeOrders = world => Object.values(world.helpRequests || {}).filter(r =>
   r.job === cobblerJob && r.due >= world.minute && requestIsOpen(r));
-const repairCapacity = world => Math.floor(world.supplies.leather / cobblerJobs[cobblerJob].takes.leather);
 export const shoeOrder = (actor, world) => shoeOrders(world).find(r => r.askerId === actor.id);
 
-export function canOrderShoes(actor, world) {
+const repairing = ({ action }) => action.kind === 'work' && action.remaining > 0 &&
+  (action.job === shoeJob || action.job === cobblerJob);
+const leatherFor = job => leatherJobs[job].takes.leather;
+
+// The saved activity holds the claim during travel and work. A completed shift charges the
+// ledger once, and an interrupted shift leaves the piece on the shelf for somebody else.
+export function canStartShoeRepair(actor, { world, actors }, job, order = shoeOrder(actor, world)) {
+  const others = actors.filter(other => other !== actor && repairing(other));
+  if (order && others.some(other => other.action.commitmentId === order.id ||
+      (other.id === order.askerId && other.action.job === shoeJob))) return false;
+  const reserved = others.reduce((sum, other) => sum + leatherFor(other.action.job), 0);
+  return world.supplies.leather - reserved >= leatherFor(job);
+}
+
+function repairCapacity({ world, actors }) {
+  // Accepted orders already occupy a slot, including any that the cobbler has started.
+  const selfRepairs = actors.filter(actor => repairing(actor) && actor.action.job === shoeJob).length;
+  return Math.floor((world.supplies.leather - selfRepairs * leatherFor(shoeJob)) / leatherFor(cobblerJob));
+}
+
+export function canOrderShoes(actor, state) {
+  const { world } = state;
   if (!wornShoes(actor) || actor.shoeRepairReady ||
       world.minute - (actor.lastShoeOrderAt ?? -Infinity) < SHOE_ORDER_INTERVAL) return false;
   const orders = shoeOrders(world);
-  return orders.length < Math.min(MAX_OPEN_SHOE_ORDERS, repairCapacity(world)) &&
+  return orders.length < Math.min(MAX_OPEN_SHOE_ORDERS, repairCapacity(state)) &&
     !orders.some(order => order.askerId === actor.id);
 }
 
-export function canPromiseShoes(world) {
-  return shoeOrders(world).filter(order => order.status === 'accepted').length < repairCapacity(world);
+export function canPromiseShoes(state) {
+  return shoeOrders(state.world).filter(order => order.status === 'accepted').length < repairCapacity(state);
 }
 
 export function shoeCustomer(state, cobbler, order) {

@@ -418,8 +418,12 @@ function choose(actor, state, menu, diagnostics) {
       offer('food', 'Eating preserved food at home', actor.home, 15, hunger * 1.35 - 12,
         'There is a preserved portion in the larder beyond what the children need for breakfast.', { meal: 'homePreserved', indoors: true });
     }
-    if (world.supplies.cooked > 0) offer('food', 'Eating a cooked meal', 'hall', 21, hunger * 1.35 - 11,
-      'A cooked portion is ready at the hall.', { meal: 'cooked', indoors: true });
+    const hall = place(map, 'hall');
+    if (hall && world.supplies.cooked > 0) {
+      const preparedMealNearby = !night && Math.hypot(actor.position.x - hall.x, actor.position.y - hall.y) <= 10;
+      offer('food', 'Eating a cooked meal', hall.id, 21, hunger * 1.35 - 11 + (preparedMealNearby ? 16 : 0),
+        'A cooked portion is ready at the hall.', { meal: 'cooked', indoors: true, ...(preparedMealNearby && { preparedMealNearby }) });
+    }
     if (world.supplies.preserved > 0) offer('food', 'Eating preserved food at the hall', 'hall', 20, hunger * 1.35 - 21,
       'Salt fish and smoked meat from the storehouse are served at the hall.', { meal: 'preserved', indoors: true });
     for (const [food, portion] of Object.entries(produceFoods)) {
@@ -616,6 +620,7 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
   if (action.kind === 'ballot' && !ballot) return null;
   // Immediate choices use the current menu. A delayed reply carries the offer the model actually saw.
   if (state.world.moot && (trace.mootWasOffered ?? menu.has('meeting:hall'))) actor.mootWeighed = state.world.moot.at;
+  if (trace.preparedMealWasOffered ?? menu.get('food:cooked:hall')?.preparedMealNearby) actor.lastPreparedMealChoice = minute;
   if (action.update) actor.helpBook[action.requestId].consideredFact = action.update.factId;
   let visitChange = blockedVisit;
   // The friend may have started somewhere else while the resident was waiting for the decision.

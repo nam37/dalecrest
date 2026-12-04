@@ -8,6 +8,8 @@ export { farmJobs };
 
 const DAY = 1440;
 export const PEAS_RIPE = 56 * DAY, PEAS_LAST = 25 * DAY;
+export const LATE_PEAS_RIPE = 42 * DAY;
+const LATE_PEAS_LAST = 18 * DAY;
 export const FRUIT_RIPE = 150 * DAY;
 const SPRING_MONTHS = [30, 31, 30, 31, 31, 30, 31];
 const MAX_SHEEP = 8;
@@ -19,7 +21,7 @@ export const farmSites = {
 };
 export const isFarmSite = kind => Object.hasOwn(farmSites, kind);
 export const sheepCount = flock => flock.ewes + flock.rams + flock.spare + flock.lambs;
-
+export const oxCount = world => (world.familyArrivals ?? []).reduce((total, family) => total + (family.cart?.oxen || 0), 0);
 
 export function normalizeSmallholding({ world, map }) {
   const green = place(map, 'green');
@@ -48,24 +50,34 @@ function beginFruit(world) {
   orchard.fruit = { year, readyAt: bloom + FRUIT_RIPE, remaining: orchard.trees * (orchard.prunedYear === year ? 4 : 3) };
 }
 
-const hayTarget = flock => Math.min(farmCommodities.hay.capacity, Math.ceil(sheepCount(flock) * 91 * farmCommodities.hay.sheepDaily));
+export function winterHayTarget(world) {
+  const hay = farmCommodities.hay;
+  const daily = sheepCount(world.smallholding.flock) * hay.sheepDaily + oxCount(world) * hay.oxDaily;
+  return Math.min(world.capacity.hay ?? hay.capacity, Math.ceil(91 * daily));
+}
 const room = (world, item) => Math.max(0, world.capacity[item] - world.supplies[item]);
 const daysSinceSown = (garden, minute) => garden.sownAt == null ? Infinity : minute - garden.sownAt;
+const peaYield = garden => garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4;
+const peaRipe = garden => garden.late ? LATE_PEAS_RIPE : PEAS_RIPE;
+const peaEnds = garden => peaRipe(garden) + (garden.late ? LATE_PEAS_LAST : PEAS_LAST);
+const latePlanting = month => month === 7 || month === 8;
+const roomForOrchard = orchard => orchard.trees + orchard.saplings.length < (orchard.fruit?.remaining === 0 ? 6 : 4);
 
 // Used both when making a menu and when a shift finishes. Another worker may have got there first.
 function ready(world, job, { month, year }) {
   const { minute, smallholding: { garden, orchard, flock }, supplies } = world;
   const age = daysSinceSown(garden, minute);
   switch (job) {
-    case 'sowPeas': return month >= 3 && month <= 6 && (age >= PEAS_RIPE + PEAS_LAST || garden.picked >= (garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4));
-    case 'tendPeas': return age >= 10 * DAY && age < PEAS_RIPE && !garden.tended;
-    case 'harvestPeas': return age >= PEAS_RIPE && age < PEAS_RIPE + PEAS_LAST && garden.picked < (garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4) && room(world, 'peas') > 0;
-    case 'plantApple': return month === 3 && orchard.trees + orchard.saplings.length < 4;
+    case 'sowPeas': return ((month >= 3 && month <= 6) || (latePlanting(month) && garden.lateSownYear !== year))
+      && (age >= peaEnds(garden) || garden.picked >= peaYield(garden));
+    case 'tendPeas': return age >= 10 * DAY && age < peaRipe(garden) && !garden.tended;
+    case 'harvestPeas': return age >= peaRipe(garden) && age < peaEnds(garden) && garden.picked < peaYield(garden) && room(world, 'peas') > 0;
+    case 'plantApple': return (month === 3 || month === 11) && roomForOrchard(orchard);
     case 'pruneApples': return (month === 2 || month === 3) && orchard.trees > 0 && orchard.prunedYear !== year;
     case 'harvestApples': return month <= 10 && orchard.fruit?.year === year && minute >= orchard.fruit.readyAt
       && orchard.fruit.remaining > 0 && room(world, 'apples') > 0;
     case 'tendSheep': return sheepCount(flock) > 0 && minute - flock.lastTended >= 6 * DAY;
-    case 'cutHay': return month >= 6 && month <= 9 && supplies.hay < hayTarget(flock);
+    case 'cutHay': return month >= 6 && month <= 9 && supplies.hay < winterHayTarget(world);
     case 'takeMutton': return flock.spare > 0 && room(world, 'mutton') >= farmJobs.takeMutton.actualOutput.mutton && supplies.mutton === 0;
     default: return false;
   }
@@ -80,7 +92,16 @@ export function farmChoices(actor, { world, actors, map }, offer, weary, dayligh
   const choices = Object.entries(farmJobs).filter(([job, spec]) => (spec.site === 'pasture' ? actor === shepherd : actor === gardener)
     && place(map, farmSites[spec.site].id) && ready(world, job, date));
   const first = choices.reduce((best, entry) => !best || entry[1].score > best[1].score ? entry : best, null);
-  for (const [job, spec] of choices) offer(job, farmSites[spec.site].id, spec.score - weary, spec.reason, { seasonalFood: job === first?.[0] });
+  for (const [job, spec] of choices) {
+    const late = job === 'sowPeas' && latePlanting(date.month);
+    const expand = job === 'plantApple' && world.smallholding.orchard.fruit?.remaining === 0;
+    const reason = late ? 'The first pea crop is finished. A late sowing can feed us in autumn.'
+      : expand ? 'The orchard was picked bare. Another tree could yield fruit in later years.'
+        : job === 'cutHay' && oxCount(world) ? 'The sheep and the oxen will need hay through winter.' : spec.reason;
+    offer(job, farmSites[spec.site].id, spec.score - weary, reason,
+      { seasonalFood: job === first?.[0] || late || expand, ...(late && { label: 'Sowing a late crop of peas' }),
+        ...(expand && { label: 'Planting another apple tree after the orchard was picked bare' }) });
+  }
 }
 
 export function farmObstacle(world, job) {
@@ -88,10 +109,10 @@ export function farmObstacle(world, job) {
 }
 
 export function farmOutput(world, key, job) {
-  const { garden, orchard, flock } = world.smallholding;
-  if (key === 'harvestPeas') return { peas: Math.min((garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4) - garden.picked, room(world, 'peas')) };
+  const { garden, orchard } = world.smallholding;
+  if (key === 'harvestPeas') return { peas: Math.min(peaYield(garden) - garden.picked, room(world, 'peas')) };
   if (key === 'harvestApples') return { apples: Math.min(job.maximumOutput.apples, orchard.fruit?.remaining ?? 0, room(world, 'apples')) };
-  if (key === 'cutHay') return { hay: Math.min(job.maximumOutput.hay, Math.max(0, hayTarget(flock) - world.supplies.hay), room(world, 'hay')) };
+  if (key === 'cutHay') return { hay: Math.min(job.maximumOutput.hay, Math.max(0, winterHayTarget(world) - world.supplies.hay), room(world, 'hay')) };
   if (key === 'takeMutton') return job.actualOutput;
   return job.makes;
 }
@@ -99,14 +120,20 @@ export function farmOutput(world, key, job) {
 export function finishFarmWork(world, job, made) {
   const { garden, orchard, flock } = world.smallholding, { minute } = world;
   switch (job) {
-    case 'sowPeas': Object.assign(garden, { sownAt: minute, tended: false, picked: 0 }); return 'sowed peas in the kitchen garden';
+    case 'sowPeas': {
+      const { month, year } = dateOf(minute);
+      const late = latePlanting(month);
+      Object.assign(garden, { sownAt: minute, tended: false, picked: 0, late });
+      if (late) garden.lateSownYear = year;
+      return late ? 'sowed a late crop of peas in the kitchen garden' : 'sowed peas in the kitchen garden';
+    }
     case 'tendPeas': garden.tended = true; return 'weeded and watered the pea rows';
     case 'harvestPeas': garden.picked += made.peas; return 'picked ' + made.peas + ' bowls’ worth of peas';
     case 'plantApple': orchard.saplings.push(minute + 2 * 365 * DAY); return 'planted an apple sapling';
     case 'pruneApples': orchard.prunedYear = dateOf(minute).year; return 'pruned the apple trees before blossom';
     case 'harvestApples': orchard.fruit.remaining -= made.apples; return 'picked ' + made.apples + (made.apples === 1 ? ' apple' : ' apples');
     case 'tendSheep': flock.lastTended = minute; return 'checked the sheep and tended their pasture';
-    case 'cutHay': return 'stored ' + made.hay + ' bundles of hay for the flock';
+    case 'cutHay': return 'stored ' + made.hay + ' bundles of hay for ' + (oxCount(world) ? 'the sheep and oxen' : 'the flock');
     case 'takeMutton': flock.spare--; return 'took a sheep from the flock and prepared four portions of mutton';
   }
 }

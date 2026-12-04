@@ -4,7 +4,7 @@ import { availableActions, createVillage, startChosen, stepVillage } from './sim
 import { dateOf } from './engine/calendar.mjs';
 import { batchTotal, cottageBatches } from './engine/fresh-food.mjs';
 import { place } from './engine/roads.mjs';
-import { farmSites, sheepCount } from './engine/smallholding.mjs';
+import { farmObstacle, farmSites, LATE_PEAS_RIPE, sheepCount, winterHayTarget } from './engine/smallholding.mjs';
 import { parishLayout, visibleSheep } from './public/parish.js';
 
 const DAY = 1440;
@@ -126,4 +126,60 @@ test('hay carries the flock through winter, spring lambing replenishes it, and a
   assert.equal(birth.outcome.lambs, 3);
   assert.equal(sheepCount(world.smallholding.flock), 7);
   assert.equal(visibleSheep(layout, world).length, 7);
+});
+
+test('haymaking tops up the barn for both the flock and the family oxen', () => {
+  const village = createVillage(), { world } = village;
+  world.minute = dayWhen(9, 15) + 660;
+  world.smallholding.flock.spare = 0;
+  world.familyArrivals = [{ cart: { oxen: 2 } }, { cart: { oxen: 2 } }];
+  world.supplies.hay = 114;
+  assert.equal(winterHayTarget(world), 128);
+  const pasture = farmSites.pasture.id;
+  const gathered = work(village, 'oswin', pasture, 'work:cutHay:' + pasture)
+    .find(event => event.outcome?.job === 'cutHay');
+  assert.deepEqual(gathered.outcome.stockDelta, { hay: 14 });
+  assert.equal(world.supplies.hay, 128);
+  assert.ok(farmObstacle(world, 'cutHay'));
+});
+
+test('a late sowing follows a spent pea crop and delivers a second harvest in autumn', () => {
+  const village = createVillage(), { world, actors: [agnes] } = village;
+  const site = farmSites.garden.id, garden = world.smallholding.garden;
+  world.minute = dayWhen(8, 5) + 660;
+  assert.ok(farmObstacle(world, 'sowPeas'), 'a crop with peas left cannot be replaced');
+  garden.picked = 4;
+  const planted = work(village, agnes.id, site, 'work:sowPeas:' + site)
+    .find(event => event.outcome?.job === 'sowPeas');
+  assert.match(planted.text, /late crop of peas/);
+  const sown = garden.sownAt;
+  const spent = structuredClone(world);
+  spent.smallholding.garden.picked = 4;
+  assert.ok(farmObstacle(spent, 'sowPeas'), 'only one late sowing per year');
+  world.minute = sown + LATE_PEAS_RIPE - 1;
+  assert.ok(farmObstacle(world, 'harvestPeas'));
+  world.minute++;
+  assert.equal(dateOf(world.minute).month, 9);
+  const harvest = work(village, agnes.id, site, 'work:harvestPeas:' + site)
+    .find(event => event.outcome?.stockDelta?.peas);
+  assert.deepEqual(harvest.outcome.stockDelta, { peas: 4 });
+  assert.equal(world.supplies.peas, 4);
+});
+
+test('a gardener can expand a picked-bare orchard in November with a bounded number of saplings', () => {
+  const village = createVillage(), { world, actors: [agnes] } = village;
+  const site = farmSites.orchard.id, orchard = world.smallholding.orchard;
+  const choice = 'work:plantApple:' + site;
+  world.minute = dayWhen(11, 5) + 660;
+  orchard.trees = 4;
+  orchard.fruit.remaining = 1;
+  assert.ok(farmObstacle(world, 'plantApple'));
+  orchard.fruit.remaining = 0;
+  assert.equal(availableActions(agnes, village).get(choice)?.seasonalFood, true);
+  work(village, agnes.id, site, choice);
+  assert.equal(orchard.saplings[0], world.minute + 730 * DAY);
+  work(village, agnes.id, site, choice);
+  assert.equal(orchard.trees, 4, 'saplings do not bear immediately');
+  assert.equal(orchard.saplings.length, 2);
+  assert.ok(farmObstacle(world, 'plantApple'));
 });

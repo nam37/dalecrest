@@ -6,7 +6,7 @@ import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
 import { remember } from './memory.mjs';
 import { dateOf } from './calendar.mjs';
-import { WINTER } from './smallholding.mjs';
+import { oxCount, WINTER } from './smallholding.mjs';
 import { newcomer, POPULATION_LIMIT, travelSeason } from './people.mjs';
 import { LARDER_HOLDS, adultAllowance, eatingChildren, stockLarder, storehouseOf } from './storehouse.mjs';
 import { prepareCottage } from './village-work.mjs';
@@ -80,7 +80,7 @@ export function moveFamilyIn(state, family, site) {
 export const OX_HAY = farmCommodities.hay.oxDaily;
 export function feedOxen(world) {
   if (!WINTER.has(dateOf(world.minute).month)) return 0;
-  const oxen = (world.familyArrivals || []).reduce((n, family) => n + (family.cart?.oxen || 0), 0);
+  const oxen = oxCount(world);
   if (!oxen) return 0;
   world.oxenHayOwed = (world.oxenHayOwed || 0) + oxen * OX_HAY;
   const due = Math.floor(world.oxenHayOwed + 1e-9);

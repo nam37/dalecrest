@@ -8,7 +8,7 @@ import { visitorContext } from './engine/visitors.mjs';
 import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
 import { activeGoals, goalContext } from './engine/goals.mjs';
-import { preferredOuting, processing } from './engine/foraging.mjs';
+import { forageJobs, preferredOuting, processing } from './engine/foraging.mjs';
 import { restockingPreference } from './engine/action-menu.mjs';
 import { nextFreshExpiry } from './engine/fresh-food.mjs';
 import { songwritingContext } from './engine/songwriting.mjs';
@@ -60,13 +60,15 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const last = actor.action.previous, hearth = actor.observations?.hearth;
   const outing = preferredOuting(actor, menu);
   const restocking = restockingPreference(actor, world, menu);
+  const preparedMealNearby = menu.get('food:cooked:hall')?.preparedMealNearby;
   const hall = names.hall;
   const atHall = hall && Math.hypot(actor.position.x - hall.x, actor.position.y - hall.y) <= 3;
   const processingOptions = [...menu].flatMap(([choice, action]) => {
     const work = processing[action.job];
     if (!work) return [];
     const expires = atHall ? nextFreshExpiry(world, work.input) : undefined;
-    return [{ choice, effect: work.effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }) }];
+    return [{ choice, effect: work.effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }),
+      ...(atHall && forageJobs[action.job].makes.cooked && { preparedPortionsOnShelf: world.supplies.cooked }) }];
   });
   const ballot = [...menu.values()].find(action => action.kind === 'ballot');
   const isAlehouseBallot = ballot?.proposalKey === ALEHOUSE_MOTION;
@@ -84,6 +86,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...(songwriting && { songwriting }),
     ...(dog && { dogMissedScraps: { name: dog.name, noticedMinutesAgo: world.minute - dog.missedScrapsAt } }),
     ...(processingOptions.length && { processingOptions }),
+    ...(preparedMealNearby && { preparedMealNearby }),
     ...menuContext,
     ...civic,
     ...((ballot || civic.civicNews || [...menu.values()].some(action => action.kind === 'civic')) &&
@@ -110,12 +113,13 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const preference = outing ? ' Favor the preferred activity when the resident’s needs and responsibilities allow, and decide whether this is a good time to go.' : '';
   const resupply = restocking ? ' Favor processing an existing catch when the restocking opportunity advances the resident’s goal or addresses a known shortage and their needs allow it. Consider the time and the ingredients.' : preference;
   const children = observation.ownHousehold?.children?.length ? ' Consider what the children have done and what they need at home.' : '';
+  const supper = preparedMealNearby ? ' If the resident chooses to eat now, favor the nearby prepared meal so it is eaten while fresh and the household can save its bread.' : '';
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
-        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + resupply + review }]
+        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + supper + resupply + review }]
   });
 }
 

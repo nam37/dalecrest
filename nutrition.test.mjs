@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
+import { availableActions, createVillage, locationsOf, startChosen, stepVillage } from './sim.mjs';
+import { actionBody } from './decisions.mjs';
 import { addStock, batchTotal, larderFoodStock } from './engine/fresh-food.mjs';
 import { householdContext } from './engine/households.mjs';
 import { CHILD_NEED, HUNGER, foodReserve } from './engine/nutrition.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { place } from './engine/roads.mjs';
+import { consider, keep } from './engine/standing.mjs';
 
 const step = (village, minutes = 1) => stepVillage(village, { minutes, externalActions: true });
 function act(village, actor, site, prefix) {
@@ -82,6 +84,33 @@ test('a mixed cooked batch preserves its source shares through spoilage and cred
   assert.equal(meal.portions, 1);
   assert.deepEqual(Object.fromEntries(meal.sources.map(s => [s.source, s.portions])), { unknown: 0.5, fish: 0.5 });
   assert.equal(meal.sources.reduce((relief, source) => relief + source.hungerRelieved, 0), meal.hungerRelieved);
+});
+
+test('a prepared portion near a hungry resident can interrupt an old bread routine', () => {
+  const village = createVillage(), { world, actors: [agnes], map } = village;
+  world.minute = 720;
+  world.cottages[agnes.home].larder = 2;
+  const { x, y } = place(map, 'hall');
+  agnes.position = { x, y };
+  agnes.action = { kind: 'waiting', phase: 'waiting', target: 'hall', remaining: 0, since: world.minute };
+  agnes.needs.hunger = 40;
+  addStock(world, 'cooked', 1, { fish: 1 });
+  const cooked = 'food:cooked:hall', bread = 'food:larder:' + agnes.home;
+  const available = availableActions(agnes, village);
+  const { menu, audit } = shapeActionMenu(agnes, village, available);
+  assert.equal(audit.protected[cooked], 'nearby_prepared_meal');
+  const request = JSON.parse(actionBody(agnes, world, menu, locationsOf(map, village.actors)));
+  assert.equal(request.input[0].content[0].data.preparedMealNearby, true);
+  assert.match(request.questions[0].instructions, /favor the nearby prepared meal/);
+
+  agnes.needs.hunger = 60;
+  keep(agnes, village, available.get(bread), 'old-bread-routine');
+  assert.equal(consider(agnes, village, available).fresh, 'a prepared meal is available nearby');
+  assert.ok(startChosen(agnes, village, bread, { id: 'choose-bread' }));
+  assert.equal(agnes.lastPreparedMealChoice, world.minute);
+  assert.equal(consider(agnes, village, available).follow?.id, bread);
+  world.minute += 360;
+  assert.equal(consider(agnes, village, available).fresh, 'a prepared meal is available nearby');
 });
 
 test('foraged portions keep their origin through a household draw, and juniper seasons a meal', () => {

@@ -6,7 +6,7 @@ import { weatherAt } from './engine/seasons.mjs';
 import { ripeningOn } from './engine/stores.mjs';
 import { clearWalk, nearestOnRoads, place, route } from './engine/roads.mjs';
 import { isWater, riverEast } from './engine/terrain.mjs';
-import { FRESH_LIFE } from './engine/fresh-food.mjs';
+import { addStock, FRESH_LIFE } from './engine/fresh-food.mjs';
 import { SHOE_WEAR } from './engine/footwear.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { EAST_FISHING_BANK, knownEastFishingBank, noticeEastFishingBank } from './engine/foraging.mjs';
@@ -392,6 +392,32 @@ test('processing takes the oldest fish and a new catch keeps its own expiry', ()
   world.minute = oldest - 1;
   assert.ok(!tick(village).some(e => e.outcome?.spoiled?.fish));
   assert.equal(world.supplies.fish, 2);
+});
+
+test('cooking allows for ready portions and other batches, and rechecks the shelf before using ingredients', () => {
+  const village = createVillage(), { world, map, actors } = village;
+  const [fisher, cook] = actors;
+  world.minute = 720;
+  addStock(world, 'cooked', 1);
+  addStock(world, 'fish', 2, { fish: 1 });
+  addStock(world, 'meat', 3, { game: 1 });
+  moveTo(village, fisher, 'hall');
+  moveTo(village, cook, 'hall');
+  const options = availableActions(fisher, village);
+  const request = JSON.parse(actionBody(fisher, world, options, locationsOf(map, actors)));
+  const processing = request.input[0].content[0].data.processingOptions;
+  assert.equal(processing.find(option => option.choice === 'work:cookFish:hall').preparedPortionsOnShelf, 1);
+  const action = choose(village, fisher, 'work:cookFish:');
+  const other = availableActions(cook, village);
+  assert.ok(!other.has('work:cookMeat:hall'), 'the current shelf and fish batch fill the target');
+  assert.ok(other.has('work:smokeMeat:hall'));
+  addStock(world, 'cooked', 1);
+  const result = tick(village, action.remaining).find(event => event.outcome?.job === 'cookFish');
+  assert.equal(result.outcome.status, 'blocked');
+  assert.match(result.outcome.reason, /already had enough prepared portions/);
+  assert.equal(world.supplies.fish, 2);
+  assert.equal(world.supplies.cooked, 2);
+  assert.ok(!availableActions(cook, village).has('work:cookMeat:hall'));
 });
 
 test('one piece of delivered leather repairs shoes and makes a long walk less tiring', () => {

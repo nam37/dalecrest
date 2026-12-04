@@ -86,7 +86,8 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   if (!actor) return { status: 'actor_missing' };
   if (actor.action.kind !== 'waiting' || actor.action.since !== Number(trace.decision_since)) return { status: 'superseded' };
   const action = availableActions(actor, village).get(choice);
-  const choices = JSON.parse(trace.request_body).questions[0].choices;
+  const request = JSON.parse(trace.request_body);
+  const choices = request.questions[0].choices;
   const offered = choices.find(option => option.value === choice);
   if (!offered || !action || !sameOffer(actionDescription(action, locationsOf(village.map, village.actors)), offered.description)) return { status: 'unavailable' };
   const minute = village.world.minute;
@@ -94,7 +95,8 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   // The request's minute also distinguishes the current moot from an earlier one.
   const mootWasOffered = mootAttendanceOpen(village.world.moot, Number(trace.observed_minute))
     && choices.some(option => option.value === 'meeting:hall');
-  const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered });
+  const preparedMealWasOffered = request.input?.[0]?.content?.[0]?.data?.preparedMealNearby === true;
+  const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered });
   if (!started) return { status: 'unavailable' };
   await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
     WHERE actor_id=$1 AND status='applied' AND ended_minute IS NULL`, [actor.id, minute]);

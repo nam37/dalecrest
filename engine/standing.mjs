@@ -5,6 +5,8 @@ import { place, route, walkingSpeed } from './roads.mjs';
 import { nextOutdoorStart } from './seasons.mjs';
 import { villageJobs } from './village-work.mjs';
 
+const PREPARED_MEAL_RECONSIDER = 360;
+
 // Pilot parameters, in village minutes unless noted. These are starting values to be tuned.
 export const PILOT = {
   lasts: { sleep: 2880, meal: 2880, again: 240 },  // how long each kind of instruction stays valid
@@ -132,5 +134,10 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   if (moot && actor.mootWeighed !== moot.at && [...menu.values()].some(a => a.kind === 'meeting')) return result('would run into the moot');
   const promise = promiseAtRisk(actor, state, menu, action, pilot.lookahead);
   if (promise) return result(promise);
+  if (routine === 'meal' && (action.meal === 'larder' || action.meal === 'draw') &&
+      menu.get('food:cooked:hall')?.preparedMealNearby &&
+      minute - (actor.lastPreparedMealChoice ?? -Infinity) >= PREPARED_MEAL_RECONSIDER) {
+    return result('a prepared meal is available nearby');
+  }
   return { follow: { routine, id, action, instruction: ins }, ended };
 }

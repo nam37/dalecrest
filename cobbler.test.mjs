@@ -98,6 +98,27 @@ test('Thomas can decline a repair, and self-repair closes only the matching open
   assert.equal(state.world.helpRequests[otherOrder].status, 'accepted');
 });
 
+test('a saved repair in progress reserves the last piece of leather until it ends', () => {
+  const { state, home } = setup();
+  state.world.supplies.leather = 1;
+  const [first, second] = state.actors;
+  first.shoeWear = second.shoeWear = SHOE_WEAR;
+  const choice = 'work:repairShoes:storehouse';
+  assert.ok(availableActions(second, state).has(choice));
+  choose(first, state, action => action.job === shoeJob);
+  assert.equal(first.action.phase, 'travelling');
+  assert.equal(state.world.supplies.leather, 1);
+  const reloaded = JSON.parse(JSON.stringify(state));
+  const [repairer, other] = reloaded.actors;
+  assert.equal(startChosen(other, reloaded, choice, { id: 'stale-reply' }), null);
+  waiting(repairer, home, reloaded.world.minute);
+  assert.ok(startChosen(other, reloaded, choice, { id: 'fresh-reply' }));
+  const repairs = advance(reloaded, 150).filter(event => event.outcome?.job === shoeJob);
+  assert.equal(repairs.length, 1);
+  assert.deepEqual(repairs[0].outcome.stockDelta, { leather: -1 });
+  assert.equal(reloaded.world.supplies.leather, 0);
+});
+
 test('the map derives one bench from the cobbler’s current cottage, including after a move', () => {
   const { state, cobbler, home } = setup();
   const bench = parishLayout(state.map).bench;
