@@ -1,6 +1,6 @@
 # Dalecrest admin control panel
 
-The panel runs as a separate host service. It reads health from the running village and asks the installed clock helper to change a preset. The helper retains the deploy lock and verifies the running pace. The panel stays available while the village app restarts and records each request and its outcome.
+The panel runs as a separate host service. It reads health from the running village and uses the installed helpers for clock and commodity operations. The clock helper retains the deploy lock and verifies the running pace. The panel stays available while the village app restarts and records each clock request and outcome.
 
 ## Sign-in and access
 
@@ -13,6 +13,7 @@ The host service uses Node.js 22 and runs as the unprivileged `dalecrest-admin` 
 | `admin.mjs`, `admin-auth.mjs`, `admin-audit.mjs` and `admin-ui/` | `/opt/dalecrest-admin/` |
 | ECharts browser build, license and notice from the deployed image's pinned npm dependency | `/opt/dalecrest-admin/node_modules/echarts/` |
 | `deploy/dalecrest-set-clock` | `/usr/local/sbin/dalecrest-set-clock`, executable and owned by root |
+| `deploy/dalecrest-catalog` | `/usr/local/sbin/dalecrest-catalog`, executable and owned by root |
 | `deploy/dalecrest-admin.sudoers` | `/etc/sudoers.d/dalecrest-admin`, validated with `visudo` and mode `0440` |
 | `deploy/dalecrest-admin.service` | `/etc/systemd/system/dalecrest-admin.service` |
 
@@ -28,7 +29,15 @@ Common supplies activity lets you select fish, prepared portions, preserved food
 
 Alehouse activity shows the current batch, any time still owed before it is ready, batches brewed, trial evenings held or missed, and cups served. Ale stays in the alehouse’s trial batch. Each activity report covers up to seven village dates and marks partial dates and gaps in its own coverage.
 
-Commodity settings currently come from the release catalog in `engine/commodities.mjs`. Operator editing and revision history are planned in [Stage 3g](roadmap.md#stage-3g-commodity-catalog-and-bread-chain-l).
+Common Supplies records actual opening and closing counts. An in-progress row shows the latest recorded count. The difference compares the opening count plus receipts minus work inputs, larder transfers, common use and spoilage with the actual closing count. Meals already included in those movements, larder spoilage, and undelivered loads stay out of the calculation. The difference is blank when a complete opening count or uninterrupted coverage is unavailable. **View records** opens the entries for the chosen item and date. The shortage list counts shifts actually blocked by insufficient common stock in the preceding village day.
+
+### Catalog editor
+
+Operators can add a seasonal food gathered at a finished source by a named resident. The form sets the harvest months, yield, regrowth, duration, Hall capacity, shelf life and hunger relief. It can add a preservation recipe that consumes two portions and one bundle of firewood. The finished crop uses the ordinary delivery, food reserve, meal and spoilage rules. The common supply report picks up each new item from its publication date.
+
+Preview shows the definition and work it adds. Publishing requires that preview and a reason. The village checks the revision and reachable site again, then saves the new stock definition and the operator’s audit record in one transaction at the simulation boundary. The ID remains reserved for the life of the village. Restoring a revision preserves stock, deliveries, and history. It makes another recorded revision and retires definitions added after the revision being restored. Retired food can still be eaten or spoil.
+
+The editor currently adds seasonal Hall foods. Other templates and edits to the built-in bread, leather, or other chains remain part of [Stage 3g](roadmap.md#stage-3g-commodity-catalog-and-bread-chain-l).
 
 ```dotenv
 ADMIN_ORIGIN=https://dalecrest.trinsicstudios.com
@@ -63,11 +72,14 @@ Restart the admin service after adding or revoking credentials. The audit journa
 
 ## Update the panel
 
-The automatic deploy rebuilds only the village app. It carries changes to `admin-health.mjs` and `admin-metrics.mjs`, which run inside the village container, but never touches the panel itself. After a release changes `admin.mjs`, `admin-auth.mjs`, `admin-audit.mjs` or `admin-ui/`, copy those files from the same release to `/opt/dalecrest-admin/` and restart the service.
+The automatic deploy rebuilds only the village app. Its admin health, metrics and catalog commands run inside the village container. After a release changes `admin.mjs`, `admin-auth.mjs`, `admin-audit.mjs` or `admin-ui/`, copy those files from the same release to `/opt/dalecrest-admin/` and restart the service. The catalog editor also needs the matching host helper and sudoers entry. Validate the sudoers file before putting it in service.
 
 ```bash
 sudo install -m 644 admin.mjs admin-auth.mjs admin-audit.mjs /opt/dalecrest-admin/
 sudo cp -r admin-ui/. /opt/dalecrest-admin/admin-ui/
+sudo install -m 755 deploy/dalecrest-catalog /usr/local/sbin/dalecrest-catalog
+sudo visudo -cf deploy/dalecrest-admin.sudoers
+sudo install -m 440 deploy/dalecrest-admin.sudoers /etc/sudoers.d/dalecrest-admin
 sudo systemctl restart dalecrest-admin.service
 ```
 

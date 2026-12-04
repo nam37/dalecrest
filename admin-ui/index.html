@@ -58,6 +58,11 @@
         <div class="heading"><h2 id="commodities-heading">Commodities</h2><p id="commodity-allowance"></p></div>
         <p id="commodity-message" role="status"></p>
         <p id="commodity-reserve" class="chart-note"></p>
+        <section id="commodity-shortages" hidden aria-labelledby="commodity-shortages-heading">
+          <h3 id="commodity-shortages-heading">Work blocked by shortages</h3>
+          <p class="chart-note">Shifts that ran short of an input in the last village day.</p>
+          <ul id="commodity-shortage-list"></ul>
+        </section>
         <div id="commodity-catalog" hidden>
           <div class="table-scroll">
             <table>
@@ -118,7 +123,7 @@
         </details>
         <details class="commodity-activity">
           <summary>Common supplies activity</summary>
-          <p class="chart-note">Counts use the selected commodity’s unit. Other use includes meals from common stock, winter feed, rent and upkeep. Meals also count portions eaten from larders.</p>
+          <p class="chart-note">Counts use the selected commodity’s unit. Other use includes meals from common stock, winter feed, rent and upkeep. Meals also count portions eaten from larders. Balance checks need an opening count and uninterrupted coverage.</p>
           <p id="supplies-report-message" role="status"></p>
           <div id="supplies-report-controls" hidden>
             <label for="supplies-report-item">Commodity</label>
@@ -126,7 +131,7 @@
           </div>
           <div id="supplies-report-table" class="table-scroll" hidden>
             <table aria-label="Daily common supplies activity">
-              <thead><tr><th scope="col">Village date</th><th scope="col">Stocked</th><th scope="col">Used in work</th><th scope="col">To larders</th><th scope="col">Other use</th><th scope="col">Meals</th><th scope="col">Spoiled in common stock</th><th scope="col">Spoiled in larders</th><th scope="col">Undelivered</th></tr></thead>
+              <thead><tr><th scope="col">Village date</th><th scope="col">Opening stock</th><th scope="col">Stocked</th><th scope="col">Used in work</th><th scope="col">To larders</th><th scope="col">Other use</th><th scope="col">Meals</th><th scope="col">Spoiled in common stock</th><th scope="col">Spoiled in larders</th><th scope="col">Undelivered</th><th scope="col">Closing stock</th><th scope="col">Difference</th><th scope="col">Records</th></tr></thead>
               <tbody id="supplies-report"></tbody>
             </table>
           </div>
@@ -141,6 +146,52 @@
               <tbody id="ale-report"></tbody>
             </table>
           </div>
+        </details>
+        <section id="commodity-records" hidden aria-labelledby="commodity-record-title">
+          <div class="heading"><h3 id="commodity-record-title" tabindex="-1">Commodity records</h3><button type="button" id="close-commodity-records">Close</button></div>
+          <p id="commodity-record-message" role="status"></p>
+          <ul id="commodity-record-list"></ul>
+        </section>
+        <details class="commodity-activity" id="catalog-editor" hidden>
+          <summary>Commodity catalog editor</summary>
+          <p id="catalog-message" role="status"></p>
+          <form id="catalog-form" hidden>
+            <fieldset>
+              <legend>New seasonal food</legend>
+              <p class="chart-note">The assigned resident gathers at a finished site and carries the food to the Hall. Each portion can be eaten there.</p>
+              <div class="catalog-fields">
+                <label>Name <input name="name" required maxlength="48"></label>
+                <label>Stable ID <input name="slug" required pattern="[a-z][a-z0-9\-]{1,30}" maxlength="31" placeholder="rose-hips"></label>
+                <label>Source <select name="site" required></select></label>
+                <label>Resident <select name="worker" required></select></label>
+                <label>First month (1–12) <input name="firstMonth" type="number" min="1" max="12" value="8" required></label>
+                <label>Last month (1–12) <input name="lastMonth" type="number" min="1" max="12" value="10" required></label>
+                <label>Hall capacity <input name="capacity" type="number" min="1" max="64" value="8" required></label>
+                <label>Portions per harvest <input name="harvest" type="number" min="1" max="8" value="2" required></label>
+                <label>Days to regrow <input name="regrowDays" type="number" min="1" max="30" value="3" required></label>
+                <label>Minutes per harvest <input name="duration" type="number" min="10" max="120" value="25" required></label>
+                <label>Days before spoilage <input name="shelfDays" type="number" min="1" max="365" value="3" required></label>
+                <label>Hunger relief per portion <input name="hungerRelief" type="number" min="15" max="55" value="30" required></label>
+              </div>
+              <label class="catalog-option"><input name="preserve" type="checkbox"> Add a recipe that preserves two portions with one bundle of firewood</label>
+              <button type="submit">Preview definition</button>
+            </fieldset>
+          </form>
+          <section id="catalog-preview" hidden aria-labelledby="catalog-preview-heading">
+            <h3 id="catalog-preview-heading">Publish preview</h3>
+            <ul id="catalog-preview-list"></ul>
+            <form id="catalog-publish">
+              <label>Reason for publishing <input name="reason" required maxlength="300"></label>
+              <button type="submit">Publish revision</button>
+              <button type="button" id="catalog-cancel">Cancel preview</button>
+            </form>
+          </section>
+          <section id="catalog-history" hidden aria-labelledby="catalog-history-heading">
+            <h3 id="catalog-history-heading">Catalog revisions</h3>
+            <p id="catalog-revision"></p>
+            <ul id="catalog-active"></ul>
+            <ul id="catalog-history-list"></ul>
+          </section>
         </details>
       </section>
       <section aria-labelledby="charts-heading">

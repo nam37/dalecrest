@@ -1,5 +1,6 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
 import { commodities, wildFoodCommodities } from './commodities.mjs';
+import { customFood } from './custom-commodities.mjs';
 
 export { FRESH_LIFE } from './commodities.mjs';
 const produce = ['peas', 'apples', ...Object.keys(wildFoodCommodities).filter(id => commodities[id].hungerRelief != null)];
@@ -30,7 +31,10 @@ export function larderFoodWords(item, count) {
   return count + ' ' + measure + (count === 1 ? '' : 's') + ' of ' + (item === 'preserved' ? 'preserved food' : item);
 }
 
-const expiry = (world, item) => LIFE[item] ? world.minute + LIFE[item] : undefined;
+const expiry = (world, item) => {
+  const life = LIFE[item] ?? customFood(world, item)?.freshMinutes;
+  return life ? world.minute + life : undefined;
+};
 
 export function foodMix(amounts) {
   const sources = Object.keys(amounts).sort();
@@ -89,9 +93,11 @@ export function takeStock(world, item, quantity, destination) {
 
 export function normalizeFreshFood(world) {
   const food = world.freshFood ??= {};
-  for (const item of TRACKED) {
+  for (const item of [...TRACKED, ...Object.keys(world.customCommodities ?? {})]) {
     const batches = food[item] ??= [];
     const difference = world.supplies[item] - batchTotal(batches);
+    // A rollback release can receive a custom delivery without assigning its shelf life.
+    if (customFood(world, item)) for (const batch of batches) batch.expires ??= expiry(world, item);
     // Existing portions keep their recorded expiry. Only unrecorded raw stock gets a new one.
     if (difference > 0) putFoodBatch(batches, difference, undefined, expiry(world, item));
     if (difference < 0) takeFoodBatches(batches, -difference);
@@ -104,7 +110,7 @@ export function nextFreshExpiry(world, item) {
 
 export function spoilFreshFood(world) {
   const spoiled = {};
-  for (const item of Object.keys(LIFE)) {
+  for (const item of [...Object.keys(LIFE), ...Object.keys(world.customCommodities ?? {})]) {
     const loss = expireBatches(world.freshFood[item], world.minute);
     if (loss) {
       world.supplies[item] -= loss;

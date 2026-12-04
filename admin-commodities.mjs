@@ -8,21 +8,24 @@ import { basketJob, cutWillow } from './engine/basketry.mjs';
 import { wildForageJob } from './engine/wild-forage.mjs';
 import { batchTotal, cottageBatches, larderFoods } from './engine/fresh-food.mjs';
 import { foodDrawJobs } from './engine/households.mjs';
+import { catalogInSeason, catalogRecipes, customFoods } from './engine/custom-commodities.mjs';
 
 const larderItems = ['bread', ...larderFoods];
 const reportedSupplies = Object.keys(remainingCommonCommodities);
 
 export function commodityStatus(world) {
   const cottages = Object.values(world.cottages ?? {});
-  const stocks = Object.entries(commodities).map(([id, item]) => {
+  const additions = customFoods(world);
+  const stocks = [...Object.entries(commodities), ...additions.map(food => [food.id, food])].map(([id, item]) => {
     const amount = world.supplies?.[id] ?? null, capacity = world.capacity?.[id] ?? null;
     const larders = larderItems.includes(id) ? cottages.reduce((total, cottage) => total
       + (id === 'bread' ? cottage.larder ?? 0 : batchTotal(cottageBatches(cottage, id))), 0) : null;
     return { id, name: item.name, unit: item.unit, storage: item.storage, amount, capacity,
       ...(larders != null && { larders }),
+      ...(item.active != null && { state: !item.active ? 'retired' : catalogInSeason(item, world.minute) ? 'in season' : 'out of season' }),
       ...(item.lowFraction != null && amount != null && capacity != null && { low: amount < capacity * item.lowFraction }) };
   });
-  const recipes = Object.entries(commodityJobs).map(([id, job]) => ({
+  const recipes = [...Object.entries(commodityJobs), ...catalogRecipes(world).map(recipe => [recipe.id, recipe])].map(([id, job]) => ({
     id, label: job.label, site: job.at ?? job.site, minutes: job.duration, takes: job.reportInputs ?? job.takes ?? {},
     makes: job.maximumOutput ?? job.actualOutput ?? job.makes,
     ...(job.variableInputs && { variableInputs: true }), ...(job.possibleOutputs && { possibleOutputs: job.possibleOutputs }),
@@ -43,7 +46,7 @@ export function commodityStatus(world) {
 }
 
 const reportDates = `WITH bounds AS (
-    SELECT (state->>'minute')::bigint AS minute, coalesce(state->($3::text),'[]'::jsonb) AS intervals
+    SELECT state, (state->>'minute')::bigint AS minute, coalesce(state->($3::text),'[]'::jsonb) AS intervals
     FROM dalecrest.world WHERE id=1
   ), coverage AS (
     SELECT "from", through FROM bounds
@@ -183,7 +186,13 @@ export function readBasketReport(db) {
 
 export function readSuppliesReport(db) {
   return readReport(db, 'suppliesReportCoverage', `items AS (
-    SELECT id, ordinal FROM unnest($4::text[]) WITH ORDINALITY AS item(id, ordinal)
+    SELECT id, ordinal, 0 AS introduced FROM unnest($4::text[]) WITH ORDINALITY AS item(id, ordinal)
+    UNION ALL
+    SELECT id, 100 + row_number() OVER (ORDER BY id), (item->>'introducedAt')::int
+    FROM bounds b CROSS JOIN LATERAL jsonb_each(coalesce(b.state->'customCommodities','{}')) AS food(id, item)
+  ), balances AS (
+    SELECT entry.* FROM bounds b CROSS JOIN LATERAL jsonb_to_recordset(coalesce(b.state->'commodityBalances','[]'))
+      AS entry(day int, "from" int, opening jsonb, closing jsonb)
   ), movements AS (
     SELECT e.minute / $1::int AS day, item.id, e.kind, e.outcome->>'job' AS job, e.outcome->>'status' AS status,
       (e.outcome->'stockDelta'->>item.id)::numeric AS delta,
@@ -208,12 +217,51 @@ export function readSuppliesReport(db) {
       sum(undelivered) FILTER (WHERE kind='work' AND status IN ('completed','blocked')) AS undelivered
     FROM movements GROUP BY day, id
   )
-  SELECT ${coveredDayColumns}, jsonb_agg(jsonb_build_object('id', item.id,
+  SELECT ${coveredDayColumns}, d.day::int AS "villageDay", jsonb_agg(jsonb_build_object('id', item.id,
       'stocked', coalesce(t.stocked,0), 'workUsed', coalesce(t."workUsed",0), 'toLarders', coalesce(t."toLarders",0),
       'otherUsed', coalesce(t."otherUsed",0), 'spoiled', coalesce(t.spoiled,0), 'larderSpoiled', coalesce(t."larderSpoiled",0),
-      'meals', coalesce(t.meals,0), 'undelivered', coalesce(t.undelivered,0)) ORDER BY item.ordinal) AS items
-  FROM dates d CROSS JOIN items item LEFT JOIN totals t ON t.day=d.day AND t.id=item.id
+      'meals', coalesce(t.meals,0), 'undelivered', coalesce(t.undelivered,0),
+      'opening', CASE WHEN balance."from"=d.day*$1::int THEN (balance.opening->>item.id)::numeric END,
+      'closing', (CASE WHEN d.day=d.today AND balance.day IS NOT NULL THEN b.state->'supplies' ELSE balance.closing END->>item.id)::numeric,
+      'reconciledFromOpening', coalesce(balance."from"=d.day*$1::int AND balance.opening ? item.id AND
+        d.covered=least(b.minute+1-d.day*$1::int,$1::int), false)) ORDER BY item.ordinal) AS items
+  FROM dates d CROSS JOIN bounds b JOIN items item ON item.introduced < (d.day+1)*$1::int
+  LEFT JOIN totals t ON t.day=d.day AND t.id=item.id LEFT JOIN balances balance ON balance.day=d.day
   GROUP BY d.day, d.covered, d.today ORDER BY d.day`, reportedSupplies, Object.keys(foodDrawJobs));
+}
+
+export async function readCommodityActivity(db, input) {
+  const { item, day } = input ?? {};
+  if (typeof item !== 'string' || !/^[a-z][a-zA-Z0-9-]{0,40}$/.test(item)
+      || !Number.isInteger(day) || day < 0 || day > 10000000) return { records: [], available: false };
+  const { rows } = await db.query(`WITH w AS (
+    SELECT (state->>'minute')::int / $3::int AS today, state->'supplies' AS supplies,
+      coalesce(state->'suppliesReportCoverage','[]') AS coverage FROM dalecrest.world WHERE id=1
+  ) SELECT e.id::text, e.minute::int, e.description, e.kind
+  FROM dalecrest.events e CROSS JOIN w
+  WHERE w.supplies ? $1 AND $2 BETWEEN w.today-$4+1 AND w.today AND e.minute >= $2*$3 AND e.minute < ($2+1)*$3
+    AND EXISTS (SELECT 1 FROM jsonb_to_recordset(w.coverage) AS c("from" int, through int)
+      WHERE e.minute BETWEEN c."from" AND c.through)
+    AND (e.outcome->'stockDelta' ? $1 OR (e.outcome #> '{delivery,undelivered}') ? $1
+      OR e.outcome->'commonUsed' ? $1 OR e.outcome->'rent' ? $1 OR e.outcome->'spoiled' ? $1
+      OR e.outcome->'larderSpoiled' ? $1 OR e.outcome #>> '{meal,food}'=$1
+      OR e.outcome->>'reason'='there was too little ' || $1 || ' in store')
+  ORDER BY e.minute DESC, e.id DESC LIMIT 61`, [item, day, VILLAGE_DAY_MINUTES, COMMODITY_REPORT_DAYS]);
+  return { available: true, truncated: rows.length > 60,
+    records: rows.slice(0, 60).map(({ minute, ...row }) => ({ ...row, at: villageTime(minute) })) };
+}
+
+export async function readSupplyShortages(db) {
+  const { rows } = await db.query(`WITH w AS (
+      SELECT (state->>'minute')::integer AS minute FROM dalecrest.world WHERE id=1
+    ), blocked AS (
+      SELECT e.minute, substring(e.outcome->>'reason' FROM '^there was too little ([a-zA-Z0-9-]+) in store$') AS item
+      FROM dalecrest.events e CROSS JOIN w
+      WHERE e.minute BETWEEN w.minute-$1::int+1 AND w.minute AND e.kind='work' AND e.outcome->>'status'='blocked'
+    )
+    SELECT item, count(*)::int AS shifts, max(minute)::int / $1::int AS day
+    FROM blocked WHERE item IS NOT NULL GROUP BY item ORDER BY shifts DESC, item LIMIT 6`, [VILLAGE_DAY_MINUTES]);
+  return rows;
 }
 
 export function readAleReport(db) {

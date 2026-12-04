@@ -22,6 +22,7 @@ test('operators can verify and restore the live pace and read-only credentials c
   await new Promise(resolve => reservation.close(resolve));
   const origin = 'http://127.0.0.1:' + port;
   let mode = '1x', unblock, setCalls = [];
+  const catalogCalls = [];
   const options = {
     publicOrigin: origin, preview: true, auditFile: path.join(directory, 'audit.ndjson'),
     credentials: { accounts: [{ name: 'operator', role: 'operator', password: hash }, { name: 'monitor', role: 'monitor', password: hash }],
@@ -35,6 +36,10 @@ test('operators can verify and restore the live pace and read-only credentials c
         if (next === 'day-night') throw new Error('The helper rejected the change.');
         mode = next;
       },
+    },
+    async catalog(command, payload, operator) {
+      catalogCalls.push({ command, payload, operator });
+      return { command };
     },
   };
   let server;
@@ -79,9 +84,18 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/status', { headers: agent })).status, 401);
     const proposed = { mode: '2x', expected: '1x', reason: 'Check the queue at a faster pace.' };
     const monitor = await login('monitor');
+    assert.equal((await request('/api/commodities/activity?item=fish&day=4', { cookie: monitor })).status, 200);
+    assert.equal((await request('/api/commodities/catalog', { cookie: monitor })).status, 403);
+    assert.equal((await request('/api/commodities/publish', { cookie: monitor, body: {} })).status, 403);
+    assert.equal((await request('/api/commodities/activity?item=fish&day=4', { headers: agent })).status, 401);
     assert.equal((await request('/api/clock', { cookie: monitor, body: proposed })).status, 403);
     assert.equal((await request('/api/clock', { headers: agent, body: proposed })).status, 401);
     let operator = await login('operator');
+    assert.equal((await request('/api/commodities/catalog', { cookie: operator })).status, 200);
+    assert.equal((await request('/api/commodities/preview', { cookie: operator, body: {}, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
+    assert.equal((await request('/api/commodities/preview', { cookie: operator, body: { expected: 0 } })).status, 200);
+    assert.equal((await request('/api/commodities/publish', { cookie: operator, body: { expected: 0, operator: 'imposter' } })).status, 200);
+    assert.deepEqual(catalogCalls.at(-1), { command: 'publish', payload: { expected: 0, operator: 'imposter' }, operator: 'operator' });
     assert.equal((await request('/api/clock', { cookie: operator, body: proposed, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
     assert.equal((await request('/api/clock', { cookie: operator, body: { ...proposed, mode: '4x' } })).status, 400);
     assert.equal((await request('/api/clock', { cookie: operator, body: { ...proposed, expected: 'day-night' } })).status, 409);
@@ -171,6 +185,7 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.match(markup, /aria-label="Daily common supplies activity"/);
     assert.match(markup, /aria-label="Daily alehouse activity"/);
     assert.equal((await request('/admin/admin.js')).status, 200);
+    assert.equal((await request('/admin/commodity-tools.js')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');
     assert.equal(chartLibrary.status, 200);

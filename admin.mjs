@@ -13,10 +13,12 @@ const execute = promisify(execFile);
 const modes = new Set(['1x', '2x', 'day-night']);
 const maxBody = 4096;
 const helper = '/usr/local/sbin/dalecrest-set-clock';
+const catalogHelper = '/usr/local/sbin/dalecrest-catalog';
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/admin.js', ['admin.js', 'text/javascript']],
   ['/charts.js', ['charts.js', 'text/javascript']],
+  ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
   ['/echarts.js', ['../node_modules/echarts/dist/echarts.min.js', 'text/javascript']],
   ['/admin.css', ['admin.css', 'text/css']],
 ]);
@@ -57,7 +59,25 @@ export function hostClockCommands() {
   };
 }
 
-export async function createAdminServer({ publicOrigin, basePath = '', preview = false, villageName = 'Dalecrest', credentials, auditFile, clock }) {
+function hostCatalogCommand(command, payload, operator) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout: 9000, maxBuffer: 128 * 1024 }, (error, stdout) => {
+      if (error) return reject(new RequestError(503, 'The village could not be reached for this commodity request.'));
+      try {
+        const result = JSON.parse(stdout);
+        if (result.error) reject(new RequestError(result.status, result.error));
+        else resolve(result.result);
+      } catch {
+        reject(new RequestError(503, 'The village returned an unreadable commodity response.'));
+      }
+    });
+    child.stdin.on('error', () => {}); // A helper that exits before reading the request is handled by execFile.
+    child.stdin.end(JSON.stringify({ command, payload, operator }));
+  });
+}
+
+export async function createAdminServer({ publicOrigin, basePath = '', preview = false, villageName = 'Dalecrest',
+  credentials, auditFile, clock, catalog }) {
   const origin = new URL(publicOrigin);
   const local = origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
   if ((origin.protocol !== 'https:' && !(preview && local)) || origin.pathname !== '/' || origin.search ||
@@ -149,7 +169,8 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
       if (req.headers.host !== origin.host) throw new RequestError(403, 'This host is outside the admin origin.');
-      const pathname = new URL(req.url, origin).pathname;
+      const url = new URL(req.url, origin);
+      const pathname = url.pathname;
       if (basePath && pathname === basePath && (req.method === 'GET' || req.method === 'HEAD')) {
         res.writeHead(308, { Location: panelPath }).end();
         return;
@@ -198,6 +219,24 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
       }
       if (req.method === 'GET' && path === '/api/metrics') return json(res, 200, await recentMetrics());
       if (req.method === 'GET' && path === '/api/changes') return json(res, 200, { changes: audit.recent() });
+      if (req.method === 'GET' && path === '/api/commodities/activity') {
+        if (!catalog) throw new RequestError(503, 'Commodity activity is unavailable.');
+        const day = url.searchParams.get('day');
+        return json(res, 200, await catalog('activity', { item: url.searchParams.get('item'), day: /^\d+$/.test(day ?? '') ? Number(day) : null }));
+      }
+      if (path === '/api/commodities/catalog' && req.method === 'GET') {
+        if (viewer.role !== 'operator') throw new RequestError(403, 'The catalog editor requires an operator account.');
+        if (!catalog) throw new RequestError(503, 'The catalog editor is unavailable.');
+        return json(res, 200, await catalog('config'));
+      }
+      if (req.method === 'POST' && ['/api/commodities/preview', '/api/commodities/publish'].includes(path)) {
+        if (viewer.role !== 'operator') throw new RequestError(403, 'Catalog changes require an operator account.');
+        if (!catalog) throw new RequestError(503, 'The catalog editor is unavailable.');
+        const command = path.endsWith('/preview') ? 'preview' : 'publish';
+        const result = await catalog(command, await readJson(req), viewer.name);
+        if (command === 'publish') { checked = 0; metricsAt = 0; }
+        return json(res, 200, result);
+      }
       if (req.method === 'POST' && path === '/api/clock') {
         if (viewer.role !== 'operator') throw new RequestError(403, 'Clock changes require an operator account.');
         const entry = await requestChange(viewer, await readJson(req));
@@ -230,7 +269,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     publicOrigin: env.ADMIN_ORIGIN, basePath: env.ADMIN_BASE_PATH, villageName: env.ADMIN_VILLAGE_NAME,
     credentials: JSON.parse(await readFile(env.ADMIN_CREDENTIALS, 'utf8')),
     auditFile: env.ADMIN_AUDIT_FILE,
-    clock: hostClockCommands(),
+    clock: hostClockCommands(), catalog: hostCatalogCommand,
   });
   server.listen(port, host, () => console.log('Dalecrest administration is listening on ' + host + ':' + port));
 }

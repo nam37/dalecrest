@@ -3,6 +3,7 @@ import { forageJobs } from './foraging.mjs';
 import { eatingChildren } from './storehouse.mjs';
 import { LOAVES } from './stores.mjs';
 import { commodities } from './commodities.mjs';
+import { customFoods } from './custom-commodities.mjs';
 
 export const HUNGER = Object.fromEntries(['bread', 'cooked', 'preserved', ...Object.keys(produceFoods)]
   .map(id => [id, commodities[id].hungerRelief]));
@@ -15,12 +16,14 @@ const produceRelief = supplies => Object.keys(produceFoods).reduce((total, item)
 // The ready food in the hall and the Storehouse, counted in loaves by how much hunger it relieves: bread,
 // salt fish and smoked meat, cooked portions, peas and apples, and raw fish, meat, game and mutton as the
 // portions they cook into. Grain and flour still wait on the mill and the oven, so they are not counted.
-export function readyLoaves(supplies) {
+const customRelief = world => customFoods(world).reduce((total, food) => total + (world.supplies[food.id] || 0) * food.hungerRelief, 0);
+
+export function readyLoaves(supplies, custom = undefined) {
   const meat = (supplies.meat || 0) + (supplies.game || 0) * yieldPer('dressGame', 'game', 'meat');
   const meals = (supplies.fish || 0) * yieldPer('cookFish', 'fish', 'cooked') + meat * yieldPer('cookMeat', 'meat', 'cooked')
     + (supplies.mutton || 0) * yieldPer('cookMutton', 'mutton', 'cooked');
   const relief = (supplies.bread || 0) * HUNGER.bread + (supplies.preserved || 0) * HUNGER.preserved
-    + ((supplies.cooked || 0) + meals) * HUNGER.cooked + produceRelief(supplies);
+    + ((supplies.cooked || 0) + meals) * HUNGER.cooked + produceRelief(supplies) + customRelief({ supplies, customCommodities: custom });
   return relief / HUNGER.bread;
 }
 
@@ -45,7 +48,7 @@ export function foodReserve({ world, actors }, cold) {
     larders += (cottage.larder || 0) * HUNGER.bread;
     for (const item of larderFoods) larders += batchTotal(cottageBatches(cottage, item)) * HUNGER[item];
   }
-  const hall = supplies.cooked * HUNGER.cooked + produceRelief(supplies);
+  const hall = supplies.cooked * HUNGER.cooked + produceRelief(supplies) + customRelief(world);
   const storehouse = supplies.bread * HUNGER.bread + supplies.preserved * HUNGER.preserved;
   // A theoretical yield before labour, fuel, spoilage and capacity limits. Each ingredient appears once.
   const meat = supplies.meat + supplies.game * yieldPer('dressGame', 'game', 'meat');

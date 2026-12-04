@@ -6,7 +6,7 @@ export const SHOWN_MEMORIES = 4;
 export const SHOWN_GOALS = 2;
 const SETTLED = new Set(['met', 'missed', 'overtaken']);
 const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories'];
-const WORLD_PRIVATE = ['mootHistory', 'told'];
+const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances'];
 
 export function publicResident(actor) {
   const shown = { ...actor };

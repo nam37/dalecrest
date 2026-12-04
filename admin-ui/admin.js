@@ -1,4 +1,5 @@
 import { clearCharts, renderCharts } from './charts.js';
+import { commodityTools } from './commodity-tools.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, enabled) => { $(id).hidden = !enabled; };
@@ -21,6 +22,7 @@ let current = null, user = null, restoring, active = null, sending = false, refr
 let historySignature = '';
 let chartsChecked = 0, chartsLoading = false;
 let latestSuppliesReport = null;
+const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
 
 async function api(path, body) {
   const response = await fetch(new URL('./api/' + path, import.meta.url), body === undefined ? {} : {
@@ -32,6 +34,7 @@ async function api(path, body) {
 }
 
 function auth(viewer) {
+  if (user?.name !== viewer?.name || user?.role !== viewer?.role || !viewer) commodityPanel.auth(viewer);
   user = viewer;
   show('sign-in', !user);
   show('dashboard', Boolean(user));
@@ -137,7 +140,7 @@ function renderCommodities(catalog) {
     .map(([id, value]) => variable ? itemName(id) + ' (varies)' : number(value) + ' ' + itemName(id)).join(', ') || '—';
   $('commodity-stocks').replaceChildren(...[...items.values()].map(item => tableRow([
     item.name, item.id === 'grain' ? 'Barn and granaries' : commoditySite(item.storage),
-    number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit + (item.low ? ' · Low' : ''),
+    number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit + (item.low ? ' · Low' : '') + (item.state ? ' · ' + item.state : ''),
     number(item.larders)
   ])));
   $('commodity-recipes').replaceChildren(...(catalog?.recipes ?? []).map(recipe => tableRow([
@@ -178,17 +181,32 @@ function renderCommodityReport(kind, report) {
   if (kind === 'supplies') {
     latestSuppliesReport = report;
     const select = $('supplies-report-item'), selected = select.value;
-    const ids = report?.find(day => day.items?.length)?.items.map(item => item.id) ?? [];
+    const ids = report?.findLast(day => day.items?.length)?.items.map(item => item.id) ?? [];
     show('supplies-report-controls', ids.length > 0);
     select.replaceChildren(...ids.map(id => new Option(stocks.find(item => item.id === id)?.name ?? id, id)));
     if (ids.includes(selected)) select.value = selected;
   }
   $(kind + '-report').replaceChildren(...(report ?? []).flatMap(day => {
     const date = day.date + (day.gap ? ' · No coverage' : day.partial ? ' · Partial' : '');
-    const entries = kind === 'supplies' && !day.gap ? day.items.filter(item => item.id === $('supplies-report-item').value)
+    const selected = kind === 'supplies' ? $('supplies-report-item').value : null;
+    const entries = kind === 'supplies' && !day.gap ? [day.items.find(item => item.id === selected) ?? {}]
       : byItem && !day.gap ? day.items : [day];
-    return entries.map(entry => tableRow([date, ...(byItem ? [names.get(entry.id) ?? entry.id ?? '—'] : []),
-      ...columns.map(key => number(entry[key]))]));
+    return entries.map(entry => {
+      const row = tableRow([date, ...(byItem ? [names.get(entry.id) ?? entry.id ?? '—'] : []),
+        ...(selected ? [number(entry.opening)] : []), ...columns.map(key => number(entry[key]))]);
+      if (selected) {
+        const delta = entry.reconciledFromOpening && Number.isFinite(entry.opening) && Number.isFinite(entry.closing)
+          ? entry.closing - (entry.opening + entry.stocked - entry.workUsed - entry.toLarders - entry.otherUsed - entry.spoiled) : null;
+        row.insertCell().textContent = number(entry.closing);
+        row.insertCell().textContent = number(delta);
+        const cell = row.insertCell();
+        if (entry.id && Number.isInteger(day.villageDay)) {
+          const name = stocks.find(item => item.id === selected)?.name ?? selected;
+          cell.append(commodityPanel.recordButton(selected, day.villageDay, 'View records', name + ' · ' + day.date));
+        }
+      }
+      return row;
+    });
   }));
 }
 
@@ -238,6 +256,7 @@ async function refreshCharts() {
     show('charts', true);
     renderCharts(data);
     for (const [kind, { key }] of Object.entries(commodityReports)) renderCommodityReport(kind, data[key]);
+    commodityPanel.shortages(data.supplyShortages, current?.commodities?.stocks);
     say('charts-message', '');
   } catch {
     if (started === generation) {

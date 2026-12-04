@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ $# == 0 ]] || exit 2
+stack=/opt/stacks/dalecrest
+state=/opt/git-deploy/dalecrest
+cd "$stack"
+exec 9>"$state/deploy.lock"
+flock -s -w 3 9
+export DALECREST_RELEASE
+DALECREST_RELEASE=$(cat "$state/deployed-sha")
+[[ "$DALECREST_RELEASE" =~ ^[a-f0-9]{40}$ ]] || exit 1
+exec docker compose --project-directory "$stack" -f "$stack/compose.yaml" exec -T app node admin-catalog.mjs

@@ -17,6 +17,7 @@ import { eventMootKey, recordIndexes } from './record-pages.mjs';
 import { clockPace } from './engine/clock.mjs';
 import { residentPartsSchema, readResidents, readResident, writeResident, writeResidentParts, hotState, residentJson } from './resident-store.mjs';
 import { telemetrySchema, tickTimer, writeTimings } from './tick-telemetry.mjs';
+import { catalogSchema } from './admin-catalog.mjs';
 
 if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL in .env to a PostgreSQL database before starting Dalecrest.');
 const minimumResidents = Number(process.env.VILLAGE_MIN_RESIDENTS ?? 8);
@@ -113,6 +114,7 @@ export async function initialize() {
       ${residentPartsSchema}
       ${historySchema}
       ${telemetrySchema}
+      ${catalogSchema}
       CREATE TABLE IF NOT EXISTS dalecrest.planner_limits (
         provider text PRIMARY KEY, next_request_at timestamptz NOT NULL
       );

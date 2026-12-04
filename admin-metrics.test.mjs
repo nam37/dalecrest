@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
 import { readAleReport, readBasketReport, readBreadReport, readLeatherReport, readSuppliesReport, readWildFoodReport } from './admin-commodities.mjs';
+import { runCatalogCommand } from './admin-catalog.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -133,7 +134,8 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
         { from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
       ], wildFoodReportCoverage: [{ from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
       basketReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
-      suppliesReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }] })]);
+      suppliesReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
+      commodityBalances: [{ day: 2, from: 2 * day, opening: { fish: 3 }, closing: { fish: 3 } }] })]);
     const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
     const work = (minute, job, stockDelta, status = 'completed') => event(minute, 'work', { job, stockDelta, status });
@@ -204,13 +206,14 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(4 * day + 5, 'civic', { alehouse: 'missed' });
 
     const { tokens, residentTokens, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
-    const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0 };
+    const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0,
+      opening: null, closing: null, reconciledFromOpening: false };
     const supply = (day, id) => suppliesReport[day].items.find(item => item.id === id);
     assert.equal(suppliesReport[0].items.length, 9);
     assert.equal(suppliesReport[0].partial, false);
     assert.equal(suppliesReport[1].gap, true);
     assert.equal(suppliesReport[2].partial, true);
-    assert.deepEqual(supply(0, 'fish'), { id: 'fish', ...emptySupply, stocked: 2, workUsed: 2 });
+    assert.deepEqual(supply(0, 'fish'), { id: 'fish', ...emptySupply, stocked: 2, workUsed: 2, opening: 3, closing: 3, reconciledFromOpening: true });
     assert.deepEqual(supply(0, 'cooked'), { id: 'cooked', ...emptySupply, stocked: 3, spoiled: 2 });
     assert.deepEqual(supply(0, 'cloth'), { id: 'cloth', ...emptySupply, workUsed: 1, otherUsed: 2 });
     assert.deepEqual(supply(0, 'repair'), { id: 'repair', ...emptySupply, stocked: 2, otherUsed: 1 });
@@ -219,6 +222,9 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     assert.deepEqual(supply(2, 'peas'), { id: 'peas', ...emptySupply, meals: 1 });
     assert.deepEqual(supply(2, 'apples'), { id: 'apples', ...emptySupply, stocked: 3, larderSpoiled: 1, undelivered: 2 });
     assert.deepEqual(supply(2, 'mutton'), { id: 'mutton', ...emptySupply, undelivered: 4 });
+    const movements = await runCatalogCommand(pool, 'activity', { item: 'fish', day: 2 });
+    assert.equal(movements.records.length, 3);
+    assert.ok(movements.records.every(event => event.at && event.description === 'Fixture'));
     assert.deepEqual(aleReport.map(({ date, ...row }) => row), [
       { partial: false, brewed: 1, held: 0, missed: 0, served: 0 },
       { gap: true },

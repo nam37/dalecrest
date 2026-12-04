@@ -144,7 +144,7 @@ export function arrivingFamily(state, random) {
   const wanted = Math.max(0, Math.min(Math.floor(allowance), LARDER_HOLDS) - larder);
   // The village must hold ready food of any kind for everyone's allowance and the family's first larder,
   // counted in loaves. The new larder gets bread as far as the shelves allow.
-  if (readyLoaves(world.supplies) < reserve + wanted) return;
+  if (readyLoaves(world.supplies, world.customCommodities) < reserve + wanted) return;
   const bread = Math.min(wanted, Math.floor(world.supplies.bread));
 
   const family = { home: home.id, town: profile.town };
