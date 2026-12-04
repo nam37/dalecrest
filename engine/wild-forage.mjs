@@ -12,7 +12,6 @@ const OUTING_GAP = 3 * DAY;
 const REFILL_DAYS = 3;
 export const wildForageJob = 'gatherWild';
 export const wildForage = wildFoodJobs[wildForageJob];
-export const wildStock = Object.fromEntries(Object.entries(crops).map(([id, crop]) => [id, crop.capacity]));
 const nearJuniper = 'wood-lane-juniper';
 const eastJuniper = 'east-bank-juniper';
 const PATCH_VERSION = 2;

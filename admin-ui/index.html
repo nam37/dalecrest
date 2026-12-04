@@ -62,17 +62,19 @@
           <div class="table-scroll">
             <table>
               <caption>Commodity stocks</caption>
-              <thead><tr><th scope="col">Commodity</th><th scope="col">Storage</th><th scope="col">Stock / capacity</th></tr></thead>
+              <thead><tr><th scope="col">Commodity</th><th scope="col">Storage</th><th scope="col">Stock / capacity</th><th scope="col">In larders</th></tr></thead>
               <tbody id="commodity-stocks"></tbody>
             </table>
           </div>
-          <div class="table-scroll">
-            <table>
-              <caption>Standard recipes</caption>
-              <thead><tr><th scope="col">Job</th><th scope="col">Worksite</th><th scope="col">Uses</th><th scope="col">Produces</th><th scope="col">Village minutes</th></tr></thead>
-              <tbody id="commodity-recipes"></tbody>
-            </table>
-          </div>
+          <details class="commodity-activity">
+            <summary>Standard recipes</summary>
+            <div class="table-scroll">
+              <table aria-label="Standard recipes">
+                <thead><tr><th scope="col">Job</th><th scope="col">Worksite</th><th scope="col">Uses</th><th scope="col">Produces</th><th scope="col">Village minutes</th></tr></thead>
+                <tbody id="commodity-recipes"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
         <h3>Bread activity</h3>
         <p class="chart-note">Up to seven village dates. Ingredients count when used, loaves when stocked, and meals when eaten.</p>
@@ -111,6 +113,32 @@
             <table aria-label="Daily basketmaking activity">
               <thead><tr><th scope="col">Village date</th><th scope="col">Rods stocked</th><th scope="col">Rods undelivered</th><th scope="col">Rods used</th><th scope="col">Baskets finished</th><th scope="col">Basket uses</th><th scope="col">Extra handfuls picked</th></tr></thead>
               <tbody id="basket-report"></tbody>
+            </table>
+          </div>
+        </details>
+        <details class="commodity-activity">
+          <summary>Common supplies activity</summary>
+          <p class="chart-note">Counts use the selected commodity’s unit. Other use includes meals from common stock, winter feed, rent and upkeep. Meals also count portions eaten from larders.</p>
+          <p id="supplies-report-message" role="status"></p>
+          <div id="supplies-report-controls" hidden>
+            <label for="supplies-report-item">Commodity</label>
+            <select id="supplies-report-item"></select>
+          </div>
+          <div id="supplies-report-table" class="table-scroll" hidden>
+            <table aria-label="Daily common supplies activity">
+              <thead><tr><th scope="col">Village date</th><th scope="col">Stocked</th><th scope="col">Used in work</th><th scope="col">To larders</th><th scope="col">Other use</th><th scope="col">Meals</th><th scope="col">Spoiled in common stock</th><th scope="col">Spoiled in larders</th><th scope="col">Undelivered</th></tr></thead>
+              <tbody id="supplies-report"></tbody>
+            </table>
+          </div>
+        </details>
+        <details class="commodity-activity">
+          <summary>Alehouse activity</summary>
+          <p id="commodity-ale"></p>
+          <p id="ale-report-message" role="status"></p>
+          <div id="ale-report-table" class="table-scroll" hidden>
+            <table aria-label="Daily alehouse activity">
+              <thead><tr><th scope="col">Village date</th><th scope="col">Batches brewed</th><th scope="col">Evenings held</th><th scope="col">Evenings missed</th><th scope="col">Cups served</th></tr></thead>
+              <tbody id="ale-report"></tbody>
             </table>
           </div>
         </details>

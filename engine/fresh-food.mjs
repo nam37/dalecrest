@@ -1,14 +1,12 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
-import { wildFoodCommodities } from './commodities.mjs';
+import { commodities, wildFoodCommodities } from './commodities.mjs';
 
-export const FRESH_LIFE = 30 * 60;
-const edibleForage = Object.entries(wildFoodCommodities).filter(([, item]) => item.hungerRelief != null);
-export const produceFoods = { peas: 'a bowl of peas', apples: 'an apple',
-  ...Object.fromEntries(edibleForage.map(([id, item]) => [id, item.portion])) };
+export { FRESH_LIFE } from './commodities.mjs';
+const produce = ['peas', 'apples', ...Object.keys(wildFoodCommodities).filter(id => commodities[id].hungerRelief != null)];
+export const produceFoods = Object.fromEntries(produce.map(id => [id, commodities[id].portion]));
 export const forageNames = Object.fromEntries(Object.keys(wildFoodCommodities).sort().map(id => [id, wildFoodCommodities[id].name]));
-export const hallFoodNames = { cooked: 'Prepared portions', fish: 'Fresh fish', peas: 'Peas', apples: 'Apples', ...forageNames };
-const LIFE = { fish: FRESH_LIFE, game: FRESH_LIFE, meat: FRESH_LIFE, mutton: FRESH_LIFE,
-  peas: 3 * 1440, apples: 45 * 1440, ...Object.fromEntries(edibleForage.map(([id, item]) => [id, item.freshMinutes])) };
+export const hallFoodNames = { ...Object.fromEntries(['cooked', 'fish', 'peas', 'apples'].map(id => [id, commodities[id].name])), ...forageNames };
+const LIFE = Object.fromEntries(['fish', 'game', 'meat', 'mutton', ...produce].map(id => [id, commodities[id].freshMinutes]));
 const TRACKED = [...Object.keys(LIFE), 'cooked', 'preserved'];
 export const larderFoods = [...Object.keys(produceFoods), 'preserved'];
 const UNKNOWN = { unknown: 1 };
@@ -132,7 +130,7 @@ export function spoilCottageProduce(world) {
     if (!cottage.produce) continue;
     for (const [item, batches] of Object.entries(cottage.produce)) {
       const loss = expireBatches(batches, world.minute);
-      if (loss && Object.hasOwn(wildFoodCommodities, item)) spoiled[item] = (spoiled[item] || 0) + loss;
+      if (loss) spoiled[item] = (spoiled[item] || 0) + loss;
       if (!batches.length) delete cottage.produce[item];
     }
     if (!Object.keys(cottage.produce).length) delete cottage.produce;

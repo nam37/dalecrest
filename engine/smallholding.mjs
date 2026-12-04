@@ -2,14 +2,16 @@ import { dateOf } from './calendar.mjs';
 import { dist } from './geom.mjs';
 import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
+import { farmCommodities, farmJobs } from './commodities.mjs';
+
+export { farmJobs };
 
 const DAY = 1440;
 export const PEAS_RIPE = 56 * DAY, PEAS_LAST = 25 * DAY;
 export const FRUIT_RIPE = 150 * DAY;
 const SPRING_MONTHS = [30, 31, 30, 31, 31, 30, 31];
-const MAX_SHEEP = 8, HAY_BATCH = 24;
+const MAX_SHEEP = 8;
 export const WINTER = new Set([12, 1, 2]);
-export const farmStock = { peas: 16, apples: 22, mutton: 12, hay: 184 };
 export const farmSites = {
   garden: { id: 'kitchen-garden', name: 'Kitchen garden' },
   orchard: { id: 'apple-orchard', name: 'Apple orchard' },
@@ -18,26 +20,6 @@ export const farmSites = {
 export const isFarmSite = kind => Object.hasOwn(farmSites, kind);
 export const sheepCount = flock => flock.ewes + flock.rams + flock.spare + flock.lambs;
 
-export const farmJobs = {
-  sowPeas: { site: 'garden', label: 'Sowing peas', task: 'sowing peas', duration: 36, takes: { water: 1 }, makes: {},
-    score: 57, reason: 'This is the season to sow peas for the summer.' },
-  tendPeas: { site: 'garden', label: 'Tending the pea plot', task: 'tending peas', duration: 25, takes: { water: 1 }, makes: {},
-    score: 50, reason: 'Weeding and watering the pea rows will improve the harvest.' },
-  harvestPeas: { site: 'garden', label: 'Picking peas for the hall', task: 'picking peas', duration: 29, makes: { peas: 1 },
-    delivery: 'hall', foodSource: 'produce', score: 69, reason: 'There are ripe peas to pick and take to the hall.' },
-  plantApple: { site: 'orchard', label: 'Planting an apple sapling', task: 'planting an apple tree', duration: 48, takes: { water: 1 }, makes: {},
-    score: 48, reason: 'One more apple tree can go in while the sap is low.' },
-  pruneApples: { site: 'orchard', label: 'Pruning the apple trees', task: 'pruning apples', duration: 38, makes: {},
-    score: 51, reason: 'Pruning the trees before blossom will give us more fruit.' },
-  harvestApples: { site: 'orchard', label: 'Picking apples for the hall', task: 'picking apples', duration: 36, makes: { apples: 1 },
-    delivery: 'hall', foodSource: 'produce', score: 66, reason: 'The apples are ripe and can keep in the hall for weeks.' },
-  tendSheep: { site: 'pasture', label: 'Tending the sheep', task: 'tending the flock', duration: 31, makes: {},
-    score: 53, reason: 'The flock is due for a check and the pasture needs tending.' },
-  cutHay: { site: 'pasture', label: 'Cutting hay for winter', task: 'cutting hay', duration: 52, makes: { hay: 1 },
-    score: 60, reason: 'The flock will need hay when the pasture stops growing.' },
-  takeMutton: { site: 'pasture', label: 'Preparing mutton for the hall', task: 'preparing mutton', duration: 55, makes: { mutton: 1 },
-    delivery: 'hall', foodSource: 'livestock', score: 55, reason: 'The flock has a grown sheep to spare for meat.' },
-};
 
 export function normalizeSmallholding({ world, map }) {
   const green = place(map, 'green');
@@ -66,7 +48,7 @@ function beginFruit(world) {
   orchard.fruit = { year, readyAt: bloom + FRUIT_RIPE, remaining: orchard.trees * (orchard.prunedYear === year ? 4 : 3) };
 }
 
-const hayTarget = flock => Math.min(farmStock.hay, Math.ceil(sheepCount(flock) * 91 / 4));
+const hayTarget = flock => Math.min(farmCommodities.hay.capacity, Math.ceil(sheepCount(flock) * 91 * farmCommodities.hay.sheepDaily));
 const room = (world, item) => Math.max(0, world.capacity[item] - world.supplies[item]);
 const daysSinceSown = (garden, minute) => garden.sownAt == null ? Infinity : minute - garden.sownAt;
 
@@ -75,16 +57,16 @@ function ready(world, job, { month, year }) {
   const { minute, smallholding: { garden, orchard, flock }, supplies } = world;
   const age = daysSinceSown(garden, minute);
   switch (job) {
-    case 'sowPeas': return month >= 3 && month <= 6 && (age >= PEAS_RIPE + PEAS_LAST || garden.picked >= (garden.tended ? 8 : 4));
+    case 'sowPeas': return month >= 3 && month <= 6 && (age >= PEAS_RIPE + PEAS_LAST || garden.picked >= (garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4));
     case 'tendPeas': return age >= 10 * DAY && age < PEAS_RIPE && !garden.tended;
-    case 'harvestPeas': return age >= PEAS_RIPE && age < PEAS_RIPE + PEAS_LAST && garden.picked < (garden.tended ? 8 : 4) && room(world, 'peas') > 0;
+    case 'harvestPeas': return age >= PEAS_RIPE && age < PEAS_RIPE + PEAS_LAST && garden.picked < (garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4) && room(world, 'peas') > 0;
     case 'plantApple': return month === 3 && orchard.trees + orchard.saplings.length < 4;
     case 'pruneApples': return (month === 2 || month === 3) && orchard.trees > 0 && orchard.prunedYear !== year;
     case 'harvestApples': return month <= 10 && orchard.fruit?.year === year && minute >= orchard.fruit.readyAt
       && orchard.fruit.remaining > 0 && room(world, 'apples') > 0;
     case 'tendSheep': return sheepCount(flock) > 0 && minute - flock.lastTended >= 6 * DAY;
     case 'cutHay': return month >= 6 && month <= 9 && supplies.hay < hayTarget(flock);
-    case 'takeMutton': return flock.spare > 0 && room(world, 'mutton') >= 4 && supplies.mutton === 0;
+    case 'takeMutton': return flock.spare > 0 && room(world, 'mutton') >= farmJobs.takeMutton.actualOutput.mutton && supplies.mutton === 0;
     default: return false;
   }
 }
@@ -107,10 +89,10 @@ export function farmObstacle(world, job) {
 
 export function farmOutput(world, key, job) {
   const { garden, orchard, flock } = world.smallholding;
-  if (key === 'harvestPeas') return { peas: Math.min((garden.tended ? 8 : 4) - garden.picked, room(world, 'peas')) };
-  if (key === 'harvestApples') return { apples: Math.min(6, orchard.fruit?.remaining ?? 0, room(world, 'apples')) };
-  if (key === 'cutHay') return { hay: Math.min(HAY_BATCH, Math.max(0, hayTarget(flock) - world.supplies.hay), room(world, 'hay')) };
-  if (key === 'takeMutton') return { mutton: 4 };
+  if (key === 'harvestPeas') return { peas: Math.min((garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4) - garden.picked, room(world, 'peas')) };
+  if (key === 'harvestApples') return { apples: Math.min(job.maximumOutput.apples, orchard.fruit?.remaining ?? 0, room(world, 'apples')) };
+  if (key === 'cutHay') return { hay: Math.min(job.maximumOutput.hay, Math.max(0, hayTarget(flock) - world.supplies.hay), room(world, 'hay')) };
+  if (key === 'takeMutton') return job.actualOutput;
   return job.makes;
 }
 
@@ -146,7 +128,7 @@ export function dawnSmallholding({ world, map }, emit) {
     delete flock.maturesAt;
   }
   if (WINTER.has(month)) {
-    flock.hayOwed += sheepCount(flock) / 4;
+    flock.hayOwed += sheepCount(flock) * farmCommodities.hay.sheepDaily;
     const due = Math.floor(flock.hayOwed);
     if (due === 0) return;
     flock.hayOwed -= due;

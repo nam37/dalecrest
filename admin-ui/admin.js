@@ -20,6 +20,7 @@ const bytes = value => {
 let current = null, user = null, restoring, active = null, sending = false, refreshing = false, generation = 0;
 let historySignature = '';
 let chartsChecked = 0, chartsLoading = false;
+let latestSuppliesReport = null;
 
 async function api(path, body) {
   const response = await fetch(new URL('./api/' + path, import.meta.url), body === undefined ? {} : {
@@ -110,12 +111,13 @@ function tableRow(values) {
 }
 
 function commoditySite(site) {
-  if (site === 'barn') return 'Barn and granaries';
   if (site === 'cobbler') return 'Cobbler’s bench';
   if (site === 'wood') return 'Coppice';
   if (site === 'wildPatch') return 'Wild food patch';
   if (site === 'east-bank-willows') return 'East-bank willows';
   if (site === 'basketmaker') return 'Basketmaker’s cottage';
+  if (site === 'village') return 'Common reserve';
+  if (site === 'fishing') return 'Fishing banks';
   return site ? site[0].toUpperCase() + site.slice(1) : '—';
 }
 
@@ -124,6 +126,9 @@ function renderCommodities(catalog) {
   say('commodity-message', catalog ? '' : 'Current commodity data is unavailable.');
   say('commodity-allowance', catalog ? number(catalog.adultBreadAllowance) + ' loaves per adult per village day' : '');
   const reserve = catalog?.reserve;
+  const ale = catalog?.ale;
+  say('commodity-ale', ale ? 'Alehouse · ' + ale.state + (ale.remaining ? ' · ' + number(ale.remaining) + ' ' + ale.unit + ' in the batch' : '')
+    + (ale.state === 'brewing' && ale.readyAt ? ' · Ready ' + ale.readyAt : '') : '');
   say('commodity-reserve', Number.isFinite(reserve?.readyDays) && Number.isFinite(reserve?.unpreparedDays)
     ? 'At the last dawn · ' + reserve.readyDays.toFixed(2) + ' days of ready food · ' + reserve.unpreparedDays.toFixed(2) + ' days of food still to prepare' : '');
   const items = new Map(catalog?.stocks.map(item => [item.id, item]));
@@ -131,14 +136,22 @@ function renderCommodities(catalog) {
   const quantities = (amounts, variable = false) => Object.entries(amounts)
     .map(([id, value]) => variable ? itemName(id) + ' (varies)' : number(value) + ' ' + itemName(id)).join(', ') || '—';
   $('commodity-stocks').replaceChildren(...[...items.values()].map(item => tableRow([
-    item.name, commoditySite(item.storage),
-    number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit
+    item.name, item.id === 'grain' ? 'Barn and granaries' : commoditySite(item.storage),
+    number(item.amount) + ' / ' + number(item.capacity) + ' ' + item.unit + (item.low ? ' · Low' : ''),
+    number(item.larders)
   ])));
   $('commodity-recipes').replaceChildren(...(catalog?.recipes ?? []).map(recipe => tableRow([
     recipe.label, commoditySite(recipe.site), quantities(recipe.takes, recipe.variableInputs),
-    recipe.householdOutput ?? (recipe.possibleOutputs ? recipe.possibleOutputs.map(itemName).join(' / ') : quantities(recipe.makes)),
+    recipeOutput(recipe, itemName, quantities),
     number(recipe.minutes)
   ])));
+}
+
+function recipeOutput(recipe, itemName, quantities) {
+  if (recipe.householdOutput) return recipe.householdOutput;
+  if (recipe.possibleOutputs) return recipe.possibleOutputs.map(itemName).join(' / ');
+  if (recipe.localOutput) return number(recipe.localOutput.ale) + ' cups of ale';
+  return (recipe.maximumOutput || recipe.variableOutput ? 'Up to ' : '') + quantities(recipe.makes);
 }
 
 const commodityReports = {
@@ -149,6 +162,9 @@ const commodityReports = {
     'seasoned', 'hallSpoiled', 'larderSpoiled'] },
   basket: { key: 'basketReport', label: 'Basketmaking', columns: ['rodsStocked', 'rodsUndelivered', 'rodsUsed', 'basketsFinished',
     'basketUses', 'extraHandfuls'] },
+  supplies: { key: 'suppliesReport', label: 'Common supplies', columns: ['stocked', 'workUsed', 'toLarders', 'otherUsed', 'meals',
+    'spoiled', 'larderSpoiled', 'undelivered'] },
+  ale: { key: 'aleReport', label: 'Alehouse', columns: ['brewed', 'held', 'missed', 'served'] },
 };
 
 function renderCommodityReport(kind, report) {
@@ -157,14 +173,26 @@ function renderCommodityReport(kind, report) {
   show(kind + '-report-table', Boolean(report?.length));
   say(kind + '-report-message', !report ? activity + ' is temporarily unavailable.' : report.length ? ''
     : activity + ' appears once the village records its first minute of coverage.');
-  const names = byItem ? new Map(current?.commodities?.stocks.map(item => [item.id, item.name])) : null;
+  const stocks = current?.commodities?.stocks ?? [];
+  const names = byItem ? new Map(stocks.map(item => [item.id, item.name])) : null;
+  if (kind === 'supplies') {
+    latestSuppliesReport = report;
+    const select = $('supplies-report-item'), selected = select.value;
+    const ids = report?.find(day => day.items?.length)?.items.map(item => item.id) ?? [];
+    show('supplies-report-controls', ids.length > 0);
+    select.replaceChildren(...ids.map(id => new Option(stocks.find(item => item.id === id)?.name ?? id, id)));
+    if (ids.includes(selected)) select.value = selected;
+  }
   $(kind + '-report').replaceChildren(...(report ?? []).flatMap(day => {
     const date = day.date + (day.gap ? ' · No coverage' : day.partial ? ' · Partial' : '');
-    const entries = byItem && !day.gap ? day.items : [day];
+    const entries = kind === 'supplies' && !day.gap ? day.items.filter(item => item.id === $('supplies-report-item').value)
+      : byItem && !day.gap ? day.items : [day];
     return entries.map(entry => tableRow([date, ...(byItem ? [names.get(entry.id) ?? entry.id ?? '—'] : []),
       ...columns.map(key => number(entry[key]))]));
   }));
 }
+
+$('supplies-report-item').addEventListener('change', () => renderCommodityReport('supplies', latestSuppliesReport));
 
 function renderHistory(changes) {
   const signature = JSON.stringify([changes, user?.role, current?.clock.mode, Boolean(active)]);

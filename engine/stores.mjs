@@ -3,7 +3,7 @@
 // how long the stores would feed everyone, not what fraction of a bin is full.
 import { dateOf } from './calendar.mjs';
 import { hash2 } from './geom.mjs';
-import { breadCapacity, breadCommodities, breadEquivalents } from './commodities.mjs';
+import { breadCapacity, breadCommodities, breadEquivalents, provisionCommodities } from './commodities.mjs';
 
 const DAY = 1440;
 
@@ -34,7 +34,8 @@ export const growing = minute => ripening(minute) > 0;
 
 // One measure of barley grinds to a measure and a half of flour, and two measures of flour bake five
 // loaves. A resident eats a little over a loaf a day.
-export const LOAVES = { ...breadEquivalents, cooked: 1.1, preserved: 0.9 };
+export const LOAVES = { ...breadEquivalents, cooked: provisionCommodities.cooked.loafEquivalent,
+  preserved: provisionCommodities.preserved.loafEquivalent };
 export const EATS = 1.14;
 
 export function loavesIn(supplies) {

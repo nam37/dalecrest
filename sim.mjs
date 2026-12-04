@@ -20,8 +20,9 @@ import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repair
 import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
-import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, coverCommodityReport,
-  juniperSeasoning, leatherCommodities, numberWords, wildFoodCommodities } from './engine/commodities.mjs';
+import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, commodityJobs, coverCommodityReport,
+  juniperSeasoning, leatherCommodities, materialCommodities, materialJobs, numberWords, provisionCommodities,
+  remainingCommonCommodities, wildFoodCommodities } from './engine/commodities.mjs';
 import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
@@ -59,13 +60,14 @@ const households = [
 const jobs = {
   ...villageJobs,
   ...breadJobs,
-  cut: { at: 'wood', label: 'Stacking firewood', duration: 78, makes: { wood: 3 }, result: 'stacked three bundles of dry wood' },
-  weave: { at: 'home', label: 'Weaving linen', duration: 99, makes: { cloth: 1 }, result: 'finished a length of linen for the village' },
-  mend: { at: 'hall', label: 'Mending the hall', duration: 84, makes: { repair: 2 }, result: 'repaired another section of the hall' },
-  draw: { at: 'well', label: 'Drawing water', duration: 39, makes: { water: 4 }, result: 'filled four buckets at the well' },
+  cut: materialJobs.cut,
+  weave: materialJobs.weave,
+  mend: materialJobs.mend,
+  draw: materialJobs.draw,
   keep: { at: 'storehouse', label: 'Counting the storehouse shelves', duration: 40, makes: {}, result: 'counted the shelves at the storehouse' },
 };
-const CAPACITY = { ...breadCapacity, cloth: 12, repair: 14, water: leatherCommodities.water.capacity };
+const { cloth, repair } = materialCommodities;
+const CAPACITY = { ...breadCapacity, cloth: cloth.capacity, repair: repair.capacity, water: leatherCommodities.water.capacity };
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 function random(world) {
   world.seed = (Math.imul(world.seed, 1664525) + 1013904223) >>> 0;
@@ -160,7 +162,7 @@ function normalize({ world, actors, map }) {
 export function createVillage(seed = DEFAULT_SEED, { songwriting = false } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
-    supplies: { ...breadStartingStock, cloth: 4, repair: 5, water: leatherCommodities.water.initial } };
+    supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
   if (songwriting) world.songwritingPilot = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
@@ -617,8 +619,8 @@ const tracksShift = action => action.kind === 'work' && (action.job === 'bake' |
 
 function recordWork(actor, minute, emit, text, status, stockDelta, reason, delivery, basketUse) {
   const { action } = actor;
-  const completedBreadWork = status === 'completed' && Object.hasOwn(breadJobs, action.job);
-  const outcome = tracksShift(action) || action.commitmentId || completedBreadWork || delivery ? {
+  const completedCommodityWork = status === 'completed' && Object.hasOwn(commodityJobs, action.job);
+  const outcome = tracksShift(action) || action.commitmentId || completedCommodityWork || delivery ? {
     job: action.job, site: action.workedAt ?? action.target, workerId: actor.id, helperIds: action.helpers || [],
     status, stockDelta, ...(reason && { reason }),
     ...(action.basis && { basis: action.basis.kind }),
@@ -647,7 +649,7 @@ function shortTalk({ world, actors }) {
   const m = mouths({ world, actors });
   if (foodDays(world, m) < 4) return 'grain';
   if (world.supplies.water < actors.length * 1.5) return 'water';
-  return ['cloth', 'repair'].find(k => world.supplies[k] < world.capacity[k] / 4);
+  return Object.keys(materialCommodities).find(k => world.supplies[k] < world.capacity[k] * materialCommodities[k].lowFraction);
 }
 
 const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -888,6 +890,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     civic.dawn(state);
     forgetTold(world);
     for (const actor of actors) fade(actor, minute);
+    const before = { cloth: world.supplies.cloth, repair: world.supplies.repair, hay: world.supplies.hay };
     for (const [key, used] of Object.entries({ cloth: 1, water: actors.length })) world.supplies[key] = Math.max(0, world.supplies[key] - used);
     wear(state, emit);
     dawnVisitors(state, emit, () => random(world), sky);
@@ -896,8 +899,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     feedOxen(world);
     const burned = fuelHearths(state);
     issueAllowance(state);
+    const commonUsed = Object.fromEntries(Object.entries(before).filter(([id, amount]) => amount > world.supplies[id])
+      .map(([id, amount]) => [id, amount - world.supplies[id]]));
     emit('village', 'Dawn breaks ' + sky.phrase + '. The households collect water and take what they need from the village stores'
-      + (world.hearthRate ? ', and light their hearths.' : '.'));
+      + (world.hearthRate ? ', and light their hearths.' : '.'), [], Object.keys(commonUsed).length ? { commonUsed } : undefined);
     if (burned.cold.length) {
       const without = actors.filter(a => burned.cold.includes(a.home));
       const houses = burned.cold.map(home => { const p = place(map, home); return p ? placeName(p, actors).replace(/^The /, 'the ') : 'the hall'; });
@@ -909,7 +914,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
           [actor.id], 'observation', own ? { shortage: 'woodpile' } : { shortage: 'wood' });
       }
     }
-    const spoiled = Math.ceil(world.supplies.cooked / 2);
+    const spoiled = Math.ceil(world.supplies.cooked * provisionCommodities.cooked.dawnSpoilage);
     takeStock(world, 'cooked', spoiled);
     if (spoiled) emit('village', 'Some cooked food spoiled in the hall’s stores overnight.', [], { spoiled: { cooked: spoiled } }, 'hall');
     missedBreakfasts = dawnLives(state, emit, () => random(world), (child, home) => {
@@ -924,7 +929,12 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   }
   const spoiled = spoilFreshFood(world);
   if (Object.keys(spoiled).length) emit('village', 'Some fresh supplies spoiled in the hall’s stores.', [], { spoiled }, 'hall');
-  if (Object.keys(larderSpoiled).length) emit('village', 'Some wild food spoiled in household larders.', [], { larderSpoiled });
+  if (Object.keys(larderSpoiled).length) {
+    const wild = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) => Object.hasOwn(wildFoodCommodities, id)));
+    const garden = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) => Object.hasOwn(remainingCommonCommodities, id)));
+    if (Object.keys(wild).length) emit('village', 'Some wild food spoiled in household larders.', [], { larderSpoiled: wild });
+    if (Object.keys(garden).length) emit('village', 'Some garden produce spoiled in household larders.', [], { larderSpoiled: garden });
+  }
   if (dawn) {
     const reserve = world.foodReserve = foodReserve(state, chill(dayTemp(minute, map.seed)));
     emit('village', 'The dawn food count reckoned what was ready to eat and what still needed preparing.', [],
@@ -1064,7 +1074,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
           : 'ate ' + (item === 'cooked' ? 'a cooked meal' : 'a preserved portion of fish or meat') + ' at the hall';
       const outcome = mealRecord(actor.home, item, relief, amounts);
       if (Object.hasOwn(wildFoodCommodities, item)) outcome.wildStorage = atHome ? 'larder' : 'hall';
-      emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: outcome });
+      const commonUsed = !atHome && Object.hasOwn(remainingCommonCommodities, item) ? { [item]: outcome.portions } : null;
+      emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: outcome, ...(commonUsed && { commonUsed }) });
     } else if (action.kind === 'leisure') {
       n.fatigue = clamp(n.fatigue - 7);
       if (place(map, action.target)?.kind === 'alehouse') actor.lastAlehouseVisit = { minute, site: action.target };
@@ -1075,7 +1086,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
           const taken = takeStock(world, shared, 1);
           const relief = relieveHunger(actor, 40);
           emit('meal', actor.name + ' ate ' + (shared === 'bread' ? 'bread' : 'preserved food') + ' at the feast on the green.',
-            [actor.id], { meal: mealRecord(actor.home, shared, relief, taken) }, 'green');
+            [actor.id], { meal: mealRecord(actor.home, shared, relief, taken),
+              ...(shared === 'preserved' && { commonUsed: { preserved: 1 } }) }, 'green');
         }
         n.loneliness = clamp(n.loneliness - 35);
         memory(actor, minute, actor.name + ' kept ' + action.feast + ' at the feast on the green.', [actor.id], 'social', { importance: 4 });
@@ -1160,6 +1172,7 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
   coverCommodityReport(state.world, firstMinute, 'leatherReportCoverage');
   coverCommodityReport(state.world, firstMinute, 'wildFoodReportCoverage');
   coverCommodityReport(state.world, firstMinute, 'basketReportCoverage');
+  coverCommodityReport(state.world, firstMinute, 'suppliesReportCoverage');
   syncCobblerBench(state);
   state.world.mapRevision = state.map.revision;
   return events;

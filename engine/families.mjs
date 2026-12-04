@@ -11,6 +11,7 @@ import { newcomer, POPULATION_LIMIT, travelSeason } from './people.mjs';
 import { LARDER_HOLDS, adultAllowance, eatingChildren, stockLarder, storehouseOf } from './storehouse.mjs';
 import { prepareCottage } from './village-work.mjs';
 import { readyLoaves } from './nutrition.mjs';
+import { farmCommodities } from './commodities.mjs';
 
 const FED_DAWNS = 3;
 const FAMILIES = [
@@ -76,7 +77,7 @@ export function moveFamilyIn(state, family, site) {
 // A family's oxen graze the verges and the stubble for most of the year. Through the winter months each
 // eats a little of the stored hay, a tenth of a bundle a day, so a pair takes about eighteen bundles
 // over a winter. When the hay runs out they make do on straw and browse.
-export const OX_HAY = 0.1;
+export const OX_HAY = farmCommodities.hay.oxDaily;
 export function feedOxen(world) {
   if (!WINTER.has(dateOf(world.minute).month)) return 0;
   const oxen = (world.familyArrivals || []).reduce((n, family) => n + (family.cart?.oxen || 0), 0);

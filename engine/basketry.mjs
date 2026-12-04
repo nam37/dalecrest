@@ -2,13 +2,12 @@ import { place, route, walkingSpeed } from './roads.mjs';
 import { daylight } from './seasons.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { tradeOpen } from './workday.mjs';
-import { basketBenefit, basketryCommodities, basketryJobs } from './commodities.mjs';
+import { basketBenefit, basketryJobs } from './commodities.mjs';
 
 const DAY = 1440;
 export const basketJob = 'weaveBasket';
 export const cutWillow = 'cutWillow';
 export const WILLOW_STAND = basketryJobs[cutWillow].site;
-export const willowStock = { willow: basketryCommodities.willow.capacity };
 export const basketJobs = basketryJobs;
 
 // Oswin keeps his woodward's trade. Basketmaking fits around it.

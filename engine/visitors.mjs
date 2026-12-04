@@ -8,6 +8,7 @@ import { place, placesOf } from './roads.mjs';
 import { buildingName } from './workday.mjs';
 import { remember } from './memory.mjs';
 import { dogOf } from './pets.mjs';
+import { peddlerTrade } from './commodities.mjs';
 
 const DAY = 1440;
 const PEDDLERS = ['Hamon of Ashby', 'Wymark the chapman', 'Old Ysolt of Pendle', 'Geoffrey Pack', 'Lettice of Stowe Ferry'];
@@ -18,7 +19,7 @@ export const PEDDLER_GOING = 150;
 
 export const visitorJobs = {
   driveHerd: { label: 'Driving the stray cattle out', task: 'driving out the cattle', duration: 30, makes: {} },
-  trade: { label: 'Trading linen with the peddler', task: 'trading with the peddler', duration: 20, takes: { cloth: 1 }, makes: { preserved: 3 }, foodSource: 'tradedFish' },
+  trade: peddlerTrade,
 };
 
 // Decided at dawn. random() is the village's seeded random state.

@@ -3,15 +3,15 @@
 import { dateOf } from './calendar.mjs';
 import { place, route, walkingSegment } from './roads.mjs';
 import { foodDays, mouths } from './stores.mjs';
+import { aleCommodity, brewAle } from './commodities.mjs';
 
 const DAY = 1440, WEEK = 7 * DAY;
 const EARLIEST = 18 * 60, OPEN_FOR = 120;
-const CUP_COUNT = 8;
 export const ALEHOUSE_MOTION = 'alehouseEvenings';
 export const ALEHOUSE_EVENINGS = 3;
 export const MIN_ALEHOUSE_FOOD_DAYS = 2;
 export const alehouseJobs = {
-  brewAle: { label: 'Brewing a small batch of ale', duration: 60, takes: { grain: 1, water: 1, wood: 1 }, makes: {}, indoors: true },
+  brewAle,
   hostAlehouse: { label: 'Hosting an evening at the alehouse', duration: 60, makes: {}, indoors: true },
 };
 
@@ -80,7 +80,7 @@ export function brewObstacle(actor, state) {
 }
 
 export function finishBrew(world) {
-  world.alehouseTrial.batch = { readyAt: world.minute + DAY };
+  world.alehouseTrial.batch = { readyAt: world.minute + aleCommodity.readyAfter };
   return 'brewed one small batch of ale for the trial';
 }
 
@@ -118,7 +118,7 @@ export function tickAlehouse({ world, actors, map }, emit) {
       if (guest.id === trial.keeper || action.kind !== 'leisure' || action.phase !== 'working' ||
           action.target !== trial.site || evening.attendees.includes(guest.id)) continue;
       evening.attendees.push(guest.id);
-      if (evening.cups < CUP_COUNT) evening.cups++;
+      if (evening.cups < aleCommodity.batchCups) evening.cups++;
     }
     if (keeper?.action.hostedAt === evening.openedAt && keeper.action.remaining > 0 &&
         minute < evening.openedAt + alehouseJobs.hostAlehouse.duration) return;

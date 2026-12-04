@@ -59,10 +59,13 @@ test('a sown and tended pea plot and the mature orchard feed households and the 
   agnes.needs.hunger = 80;
   const lunch = work(village, agnes.id, agnes.home, 'food:peas:' + agnes.home).find(event => event.type === 'meal');
   assert.equal(lunch.outcome.meal.sources[0].source, 'produce');
+  assert.equal(lunch.outcome.commonUsed, undefined, 'a larder meal does not spend common stock again');
   assert.match(lunch.text, /bowl of peas.*at home/);
   world.minute = deadline - 1;
-  const spoiled = step(village).find(event => event.outcome?.spoiled?.peas);
+  const expiry = step(village);
+  const spoiled = expiry.find(event => event.outcome?.spoiled?.peas);
   assert.equal(spoiled.outcome.spoiled.peas, 6);
+  assert.equal(expiry.find(event => event.outcome?.larderSpoiled?.peas).outcome.larderSpoiled.peas, 1);
   assert.equal(batchTotal(cottageBatches(cottage, 'peas')), 0);
 
   // The orchard began its fruit cycle at the spring dawn.
@@ -74,6 +77,7 @@ test('a sown and tended pea plot and the mature orchard feed households and the 
   agnes.needs.hunger = 80;
   const eaten = work(village, agnes.id, 'hall', 'food:apples:hall').find(event => event.type === 'meal');
   assert.equal(eaten.outcome.meal.sources[0].source, 'produce');
+  assert.deepEqual(eaten.outcome.commonUsed, { apples: 1 });
   assert.match(eaten.text, /ate an apple at the hall/);
 });
 
@@ -107,7 +111,9 @@ test('hay carries the flock through winter, spring lambing replenishes it, and a
     }
     world.minute = day + 359;
     const previous = world.supplies.hay;
-    assert.ok(!step(village).some(event => event.outcome?.flock === 'winterLoss'));
+    const events = step(village);
+    assert.ok(!events.some(event => event.outcome?.flock === 'winterLoss'));
+    assert.equal(events.find(event => event.outcome?.commonUsed?.hay).outcome.commonUsed.hay, previous - world.supplies.hay);
     used += previous - world.supplies.hay;
   }
   assert.equal(used, (end - start) / DAY);

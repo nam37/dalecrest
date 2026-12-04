@@ -6,7 +6,7 @@ import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOR
 import { batchTotal, cottageBatches, larderFoods, larderFoodStock } from './fresh-food.mjs';
 import { place } from './roads.mjs';
 import { ageOf } from './calendar.mjs';
-import { wildFoodJobs } from './commodities.mjs';
+import { householdSupplyJobs, wildFoodJobs } from './commodities.mjs';
 
 export { LARDER_HOLDS };
 export const WOODPILE_HOLDS = 9;
@@ -17,15 +17,12 @@ export function sweepCottage(cottage, minute) {
 
 // How many loaves a bread draw takes is settled when the shift ends, by what is due to the household.
 export const householdJobs = {
-  fetchWood: { label: 'Carrying firewood home', task: 'carrying firewood', duration: 26, takes: { wood: 3 }, makes: {} },
-  fetchBread: { label: 'Drawing the household’s bread', task: 'drawing bread', duration: 12, takes: {}, makes: {} },
-  fetchPreserved: { label: 'Bringing preserved food home', task: 'bringing food home', duration: 12, takes: { preserved: 1 }, makes: {} },
-  fetchPeas: { label: 'Fetching peas for the larder', task: 'fetching peas', duration: 12, takes: { peas: 1 }, makes: {} },
-  fetchApples: { label: 'Fetching apples for the larder', task: 'fetching apples', duration: 12, takes: { apples: 1 }, makes: {} },
+  ...householdSupplyJobs,
   fetchBilberries: wildFoodJobs.fetchBilberries,
   fetchHazelnuts: wildFoodJobs.fetchHazelnuts,
 };
 export const foodDrawJobs = { fetchPreserved: 'preserved', fetchPeas: 'peas', fetchApples: 'apples', fetchBilberries: 'bilberries', fetchHazelnuts: 'hazelnuts' };
+const woodDraw = householdJobs.fetchWood.takes.wood;
 // The loaves a bread draw would take now.
 export const breadDraw = (actor, world) => ({ bread: Math.max(1, drawable(actor, world)) });
 
@@ -74,7 +71,7 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
   if (!cottage) return;
   const days = pileDays(cottage, rate);
   // Whether the village woodpile or the oven has enough is the caller's to judge, by what this resident knows.
-  if (!cottage.lodging && cottage.woodpile <= WOODPILE_HOLDS - 3) {
+  if (!cottage.lodging && cottage.woodpile <= WOODPILE_HOLDS - woodDraw) {
     const want = rate > 0 ? (days < 1 ? 62 : days < 3 ? 46 : 24) : 12;
     offer('fetchWood', 'wood', want - weary,
       rate > 0 ? 'The woodpile at home holds ' + count(cottage.woodpile) + ', about ' + Math.floor(days) + ' days at this cold.'
@@ -105,7 +102,7 @@ const count = n => n === 1 ? 'one bundle' : (Math.floor(n * 10) / 10) + ' bundle
 export function householdObstacle(actor, world) {
   const { job } = actor.action, cottage = world.cottages?.[actor.home];
   if (!cottage) return 'there was no house of their own to carry it to';
-  if (job === 'fetchWood' && cottage.woodpile > WOODPILE_HOLDS - 3) return 'the woodpile at home was already full';
+  if (job === 'fetchWood' && cottage.woodpile > WOODPILE_HOLDS - woodDraw) return 'the woodpile at home was already full';
   if (job === 'fetchBread') {
     if (cottage.larder >= LARDER_HOLDS) return 'the larder at home was already full';
     if (drawable(actor, world) < 1) return world.supplies.bread < 1 ? 'the shelves at the storehouse were bare' : 'nothing more was due to the household today';
@@ -120,7 +117,7 @@ export function householdObstacle(actor, world) {
 export function finishHousehold(actor, world, taken) {
   const { job } = actor.action, cottage = world.cottages[actor.home];
   if (job === 'fetchWood') {
-    cottage.woodpile += 3;
+    cottage.woodpile += taken.wood;
     return 'carried three bundles of firewood home from the village woodpile';
   }
   if (job === 'fetchBread') {

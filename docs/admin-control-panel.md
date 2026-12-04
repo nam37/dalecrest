@@ -20,7 +20,13 @@ The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs` 
 
 ### Commodities
 
-The Commodities section shows common reserves, actual capacities, standard recipes and the current adult bread allowance. Bread activity counts flour and oven fuel at baking time, loaves when stocked, and meals when eaten. Leather activity counts inputs at tanning, leather stocked or used, and repairs and pickups. Wild food activity shows handfuls by food and date, including Hall deliveries, larder draws, meals, juniper used in cooking, and spoilage at the Hall or in larders. Basketmaking activity counts willow bundles stocked or used, baskets made or mended, and uses that yielded extra handfuls at the patch. Undelivered loads appear separately. Each report covers up to seven village dates and marks partial dates and gaps in its own coverage.
+The Commodities section shows all common supplies, actual capacities, food in household larders, standard recipes and the current adult bread allowance. Linen and the repair reserve show a low-stock marker at the threshold residents use for shortages.
+
+Bread activity counts flour and oven fuel at baking time, loaves when stocked, and meals when eaten. Leather activity counts inputs at tanning, leather stocked or used, and repairs and pickups. Wild food activity shows Hall deliveries, larder draws, meals, juniper used in cooking, and spoilage. Basketmaking activity counts willow stocked or used, baskets made or mended, and uses that yielded extra handfuls at the patch.
+
+Common supplies activity lets you select fish, prepared portions, preserved food, peas, apples, mutton, hay, linen or the repair reserve. Stock is credited when it reaches storage. Work inputs and larder transfers are separate outflows. Other use includes meals from common stock, the sheep and oxen’s winter feed, rent, and daily linen and repair use. The meals column also counts portions eaten from larders and should be read separately from common stock outflows. Spoilage in common stock and larders and undelivered loads have their own columns.
+
+Alehouse activity shows the current batch, any time still owed before it is ready, batches brewed, trial evenings held or missed, and cups served. Ale stays in the alehouse’s trial batch. Each activity report covers up to seven village dates and marks partial dates and gaps in its own coverage.
 
 Commodity settings currently come from the release catalog in `engine/commodities.mjs`. Operator editing and revision history are planned in [Stage 3g](roadmap.md#stage-3g-commodity-catalog-and-bread-chain-l).
 

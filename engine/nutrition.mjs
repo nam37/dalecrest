@@ -2,11 +2,10 @@ import { batchTotal, cottageBatches, larderFoods, produceFoods } from './fresh-f
 import { forageJobs } from './foraging.mjs';
 import { eatingChildren } from './storehouse.mjs';
 import { LOAVES } from './stores.mjs';
-import { breadCommodities, wildFoodCommodities } from './commodities.mjs';
+import { commodities } from './commodities.mjs';
 
-export const HUNGER = { bread: breadCommodities.bread.hungerRelief, cooked: 58, preserved: 48, peas: 48, apples: 32,
-  ...Object.fromEntries(Object.entries(wildFoodCommodities).filter(([, item]) => item.hungerRelief != null)
-    .map(([id, item]) => [id, item.hungerRelief])) };
+export const HUNGER = Object.fromEntries(['bread', 'cooked', 'preserved', ...Object.keys(produceFoods)]
+  .map(id => [id, commodities[id].hungerRelief]));
 export const CHILD_NEED = HUNGER.preserved;
 export const HUNGRY_AT_DAWN = 85;
 export const hungerPerMinute = cold => 0.042 + 0.012 * cold;

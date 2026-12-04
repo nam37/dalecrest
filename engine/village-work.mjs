@@ -1,6 +1,6 @@
 import { place } from './roads.mjs';
 import { nextOutdoorStart, SPELL, weatherAt } from './seasons.mjs';
-import { addFishingBank, forageJobs, LINE_WEAR_LIMIT, offerForaging, provisions } from './foraging.mjs';
+import { addFishingBank, forageJobs, LINE_WEAR_LIMIT, offerForaging } from './foraging.mjs';
 import { FIELD_HOLDS, growing, ripeningOn } from './stores.mjs';
 import { finishVisitor, visitorChoices, visitorJobs, visitorObstacle } from './visitors.mjs';
 import { finishHousehold, householdChoices, householdContext, householdJobs, householdObstacle, prepareHousehold, sweepCottage } from './households.mjs';
@@ -8,11 +8,11 @@ import { normalizeFreshFood } from './fresh-food.mjs';
 import { cobblerJob, cobblerJobs, cobblerOf, shoeCustomer, shoeJob, shoePickupJob, shoeRepair, wornShoes } from './footwear.mjs';
 import { tradeOpen } from './workday.mjs';
 import { seeShelves, storehouseOf } from './storehouse.mjs';
-import { farmChoices, farmJobs, farmObstacle, farmStock, finishFarmWork } from './smallholding.mjs';
+import { farmChoices, farmJobs, farmObstacle, finishFarmWork } from './smallholding.mjs';
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
-import { offerWildForage, wildForage, wildForageJob, wildStock } from './wild-forage.mjs';
-import { basketChoices, basketJob, basketJobs, basketWorkObstacle, finishBasket, willowStock } from './basketry.mjs';
-import { breadJobs, commodities } from './commodities.mjs';
+import { offerWildForage, wildForage, wildForageJob } from './wild-forage.mjs';
+import { basketChoices, basketJob, basketJobs, basketWorkObstacle, finishBasket } from './basketry.mjs';
+import { basketryCommodities, breadJobs, commodities, farmCommodities, materialJobs, wildFoodCommodities } from './commodities.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -27,10 +27,10 @@ export const villageJobs = {
   [wildForageJob]: wildForage,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
-  waterBarley: { label: 'Watering the barley strip', task: 'watering', duration: 29, takes: { water: 2 }, makes: {} },
-  repairBed: { label: 'Repairing the bed', task: 'bed repair', duration: 68, takes: { wood: 2 }, makes: {}, indoors: true },
+  waterBarley: materialJobs.waterBarley,
+  repairBed: materialJobs.repairBed,
   sweep: { label: 'Sweeping the cottage', task: 'sweeping', duration: 19, makes: {}, indoors: true },
-  repairFloor: { label: 'Replacing a rotten floorboard', task: 'floor repair', duration: 47, takes: { wood: 1 }, makes: {}, indoors: true }
+  repairFloor: materialJobs.repairFloor,
 };
 
 const DAY = 1440;
@@ -44,10 +44,14 @@ export function prepareCottage(world, owner, site) {
   cottage.floorDue ??= world.minute + (owner.id === 'agnes' ? 2 : 9) * DAY;
 }
 
+// Keep the common stock order in saved villages and reports residents can remember.
+const addedStocks = ['game', 'meat', 'hide', 'fish', 'cooked', 'preserved', 'leather',
+  ...Object.keys(farmCommodities), ...Object.keys(wildFoodCommodities), ...Object.keys(basketryCommodities)];
+
 export function normalizeVillageWork({ world, actors, map }) {
-  for (const [item, capacity] of Object.entries({ ...provisions, ...farmStock, ...wildStock, ...willowStock })) {
-    world.capacity[item] ??= capacity;
-    world.supplies[item] ??= commodities[item]?.initial ?? 0;
+  for (const item of addedStocks) {
+    world.capacity[item] ??= commodities[item].capacity;
+    world.supplies[item] ??= commodities[item].initial;
   }
   normalizeFreshFood(world);
   addFishingBank(map);

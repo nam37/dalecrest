@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
-import { readBasketReport, readBreadReport, readLeatherReport, readWildFoodReport } from './admin-commodities.mjs';
+import { readAleReport, readBasketReport, readBreadReport, readLeatherReport, readSuppliesReport, readWildFoodReport } from './admin-commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -118,11 +118,13 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
     await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage',
-      'wildFoodReportCoverage','basketReportCoverage']) || '{"breadReportingSince":421}' WHERE id=1`);
+      'wildFoodReportCoverage','basketReportCoverage','suppliesReportCoverage']) || '{"breadReportingSince":421}' WHERE id=1`);
     assert.deepEqual(await readBreadReport(pool), [], 'history before measured coverage has no inferred totals');
     assert.deepEqual(await readLeatherReport(pool), [], 'bread reporting does not imply leather coverage');
     assert.deepEqual(await readWildFoodReport(pool), []);
     assert.deepEqual(await readBasketReport(pool), []);
+    assert.deepEqual(await readSuppliesReport(pool), []);
+    assert.deepEqual(await readAleReport(pool), []);
     const day = 1440;
     await pool.query(`UPDATE dalecrest.world SET state = state || $1::jsonb WHERE id=1`,
       [JSON.stringify({ minute: 4 * day + 5, breadReportCoverage: [
@@ -130,7 +132,8 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       ], leatherReportCoverage: [
         { from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 1 }, { from: 4 * day + 5, through: 4 * day + 5 }
       ], wildFoodReportCoverage: [{ from: day + 11, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
-      basketReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }] })]);
+      basketReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
+      suppliesReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }] })]);
     const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
     const work = (minute, job, stockDelta, status = 'completed') => event(minute, 'work', { job, stockDelta, status });
@@ -177,7 +180,50 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(4 * day + 1, 'village', { spoiled: { hazelnuts: 1 } });
     await event(4 * day + 2, 'work', { job: 'cutWillow', status: 'blocked', stockDelta: {}, delivery: { undelivered: { willow: 1 } } });
 
-    const { tokens, residentTokens, breadReport, leatherReport, wildFoodReport, basketReport } = await readAdminMetrics(pool);
+    await work(2 * day - 1, 'fish', { fish: 2 }); // Earlier stock is outside the report.
+    await work(2 * day, 'fish', { fish: 2 });
+    await work(2 * day + 1, 'cookFish', { fish: -2, cooked: 3 });
+    await work(2 * day + 2, 'fish', { fish: 2 }, 'blocked');
+    await work(3 * day - 1, 'trade', { cloth: -1 }, 'produced');
+    await work(3 * day - 1, 'mend', { repair: 2 });
+    await event(3 * day - 1, 'visit', { rent: { cloth: 1, grain: 2 } });
+    await event(3 * day - 1, 'village', { commonUsed: { repair: 1, cloth: 1, hay: 3 }, spoiled: { cooked: 2 } });
+    await work(3 * day, 'harvestApples', { apples: 4 }); // Coverage gap.
+    await work(4 * day, 'trade', { preserved: 2 });
+    await work(4 * day, 'fetchPreserved', { preserved: -1 });
+    await event(4 * day, 'meal', { meal: { food: 'preserved', portions: 1 } });
+    await event(4 * day + 1, 'meal', { meal: { food: 'preserved', portions: 1 }, commonUsed: { preserved: 1 } });
+    await event(4 * day + 1, 'work', { job: 'harvestApples', status: 'completed', stockDelta: { apples: 3 }, delivery: { undelivered: { apples: 2 } } });
+    await event(4 * day + 2, 'village', { larderSpoiled: { apples: 1 } });
+    await event(4 * day + 4, 'work', { job: 'takeMutton', status: 'blocked', delivery: { undelivered: { mutton: 4 } } });
+    await work(3 * day - 1, 'brewAle', { grain: -1, water: -1, wood: -1 });
+    await work(3 * day, 'brewAle', { grain: -1 }, 'completed'); // Coverage gap.
+    await work(4 * day, 'brewAle', { grain: -1 }, 'blocked');
+    await event(4 * day + 1, 'civic', { alehouse: 'opened' });
+    await event(4 * day + 3, 'civic', { alehouse: 'held', cups: 4 });
+    await event(4 * day + 5, 'civic', { alehouse: 'missed' });
+
+    const { tokens, residentTokens, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
+    const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0 };
+    const supply = (day, id) => suppliesReport[day].items.find(item => item.id === id);
+    assert.equal(suppliesReport[0].items.length, 9);
+    assert.equal(suppliesReport[0].partial, false);
+    assert.equal(suppliesReport[1].gap, true);
+    assert.equal(suppliesReport[2].partial, true);
+    assert.deepEqual(supply(0, 'fish'), { id: 'fish', ...emptySupply, stocked: 2, workUsed: 2 });
+    assert.deepEqual(supply(0, 'cooked'), { id: 'cooked', ...emptySupply, stocked: 3, spoiled: 2 });
+    assert.deepEqual(supply(0, 'cloth'), { id: 'cloth', ...emptySupply, workUsed: 1, otherUsed: 2 });
+    assert.deepEqual(supply(0, 'repair'), { id: 'repair', ...emptySupply, stocked: 2, otherUsed: 1 });
+    assert.deepEqual(supply(0, 'hay'), { id: 'hay', ...emptySupply, otherUsed: 3 });
+    assert.deepEqual(supply(2, 'preserved'), { id: 'preserved', ...emptySupply, stocked: 2, toLarders: 1, otherUsed: 1, meals: 2 });
+    assert.deepEqual(supply(2, 'peas'), { id: 'peas', ...emptySupply, meals: 1 });
+    assert.deepEqual(supply(2, 'apples'), { id: 'apples', ...emptySupply, stocked: 3, larderSpoiled: 1, undelivered: 2 });
+    assert.deepEqual(supply(2, 'mutton'), { id: 'mutton', ...emptySupply, undelivered: 4 });
+    assert.deepEqual(aleReport.map(({ date, ...row }) => row), [
+      { partial: false, brewed: 1, held: 0, missed: 0, served: 0 },
+      { gap: true },
+      { partial: true, brewed: 0, held: 1, missed: 1, served: 4 },
+    ]);
     const emptyFood = { stocked: 0, undelivered: 0, toLarders: 0, seasoned: 0, hallEaten: 0, larderEaten: 0, hallSpoiled: 0, larderSpoiled: 0 };
     assert.deepEqual(wildFoodReport.map(({ date, ...row }) => row), [
       { partial: true, items: [{ id: 'juniper', ...emptyFood, stocked: 1, seasoned: 1 },

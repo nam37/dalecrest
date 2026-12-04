@@ -76,7 +76,7 @@ test('wild food deliveries survive a save and distinguish larder transfers, meal
   assert.deepEqual(advance(1).find(e => e.outcome?.spoiled?.hazelnuts).outcome.spoiled, { hazelnuts: 1 });
   assert.equal(world.supplies.hazelnuts, 0);
   assert.deepEqual(commodityStatus(world).stocks.find(stock => stock.id === 'bilberries'),
-    { id: 'bilberries', name: 'Bilberries', unit: 'handfuls', storage: 'hall', amount: 0, capacity: 7 });
+    { id: 'bilberries', name: 'Bilberries', unit: 'handfuls', storage: 'hall', amount: 0, capacity: 7, larders: 0 });
 });
 
 test('patches use the bridge and a clear woodland approach without altering the road or trees', () => {

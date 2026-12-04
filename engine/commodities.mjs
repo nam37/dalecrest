@@ -1,4 +1,7 @@
 // These keys are also the keys in saved stock, work records and resident observations.
+export const VILLAGE_DAY_MINUTES = 1440;
+export const FRESH_LIFE = 30 * 60;
+
 export const breadCommodities = {
   grain: { name: 'Barley', unit: 'measures', storage: 'barn', initial: 12, capacity: 160, granaryCapacity: 120, low: 6 },
   flour: { name: 'Flour', unit: 'measures', storage: 'oven', initial: 7, capacity: 34, granaryCapacity: 20, low: 3 },
@@ -13,8 +16,8 @@ export const breadJobs = {
 };
 
 export const leatherCommodities = {
-  game: { name: 'Undressed game', unit: 'animals', storage: 'hall', initial: 0, capacity: 4 },
-  meat: { name: 'Game meat', unit: 'portions', storage: 'hall', initial: 0, capacity: 12 },
+  game: { name: 'Undressed game', unit: 'animals', storage: 'hall', initial: 0, capacity: 4, freshMinutes: FRESH_LIFE },
+  meat: { name: 'Game meat', unit: 'portions', storage: 'hall', initial: 0, capacity: 12, freshMinutes: FRESH_LIFE },
   hide: { name: 'Raw hides', unit: 'hides', storage: 'hall', initial: 0, capacity: 6 },
   leather: { name: 'Leather', unit: 'pieces', storage: 'storehouse', initial: 0, capacity: 12 },
   water: { name: 'Water', unit: 'buckets', storage: 'well', initial: 12, capacity: 28 },
@@ -37,9 +40,9 @@ export const wildFoodCommodities = {
   juniper: { name: 'Juniper berries', forageName: 'juniper', unit: 'handfuls', storage: 'hall', initial: 0,
     capacity: 6, patchCapacity: 2, portion: 'a handful of juniper berries' },
   bilberries: { name: 'Bilberries', forageName: 'bilberries', unit: 'handfuls', storage: 'hall', initial: 0,
-    capacity: 8, patchCapacity: 3, months: [7, 8, 9], portion: 'a handful of bilberries', freshMinutes: 2 * 1440, hungerRelief: 22 },
+    capacity: 8, patchCapacity: 3, months: [7, 8, 9], portion: 'a handful of bilberries', freshMinutes: 2 * VILLAGE_DAY_MINUTES, hungerRelief: 22 },
   hazelnuts: { name: 'Hazelnuts', forageName: 'hazelnuts', unit: 'handfuls', storage: 'hall', initial: 0,
-    capacity: 10, patchCapacity: 3, months: [9, 10], portion: 'a handful of hazelnuts', freshMinutes: 120 * 1440, hungerRelief: 35 },
+    capacity: 10, patchCapacity: 3, months: [9, 10], portion: 'a handful of hazelnuts', freshMinutes: 120 * VILLAGE_DAY_MINUTES, hungerRelief: 35 },
 };
 
 export const wildFoodJobs = {
@@ -64,8 +67,104 @@ export const basketryJobs = {
     takes: { willow: 1 }, makes: {}, indoors: true, householdOutput: 'Foraging basket' },
 };
 
-export const commodities = { ...breadCommodities, ...leatherCommodities, ...wildFoodCommodities, ...basketryCommodities };
-export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs };
+export const provisionCommodities = {
+  fish: { name: 'Fresh fish', unit: 'fish', storage: 'hall', initial: 0, capacity: 12, freshMinutes: FRESH_LIFE },
+  cooked: { name: 'Prepared portions', unit: 'portions', storage: 'hall', initial: 0, capacity: 16,
+    hungerRelief: 58, loafEquivalent: 1.1, dawnSpoilage: 0.5 },
+  preserved: { name: 'Preserved food', unit: 'portions', storage: 'storehouse', initial: 0, capacity: 20, hungerRelief: 48, loafEquivalent: 0.9 },
+};
+
+export const farmCommodities = {
+  peas: { name: 'Peas', unit: 'portions', storage: 'hall', initial: 0, capacity: 16,
+    portion: 'a bowl of peas', freshMinutes: 3 * VILLAGE_DAY_MINUTES, hungerRelief: 48 },
+  apples: { name: 'Apples', unit: 'apples', storage: 'hall', initial: 0, capacity: 22,
+    portion: 'an apple', freshMinutes: 45 * VILLAGE_DAY_MINUTES, hungerRelief: 32 },
+  mutton: { name: 'Raw mutton', unit: 'portions', storage: 'hall', initial: 0, capacity: 12, freshMinutes: FRESH_LIFE },
+  hay: { name: 'Hay', unit: 'bundles', storage: 'barn', initial: 0, capacity: 184, sheepDaily: 0.25, oxDaily: 0.1 },
+};
+
+export const materialCommodities = {
+  cloth: { name: 'Linen', unit: 'lengths', storage: 'storehouse', initial: 4, capacity: 12, lowFraction: 0.25 },
+  repair: { name: 'Repair reserve', unit: 'units', storage: 'village', initial: 5, capacity: 14, lowFraction: 0.25 },
+};
+
+// A trial's batch belongs to the alehouse. It uses the existing batch and cup records.
+export const aleCommodity = { id: 'ale', name: 'Ale', unit: 'cups', storage: 'alehouse', batchCups: 8, readyAfter: VILLAGE_DAY_MINUTES };
+export const brewAle = { site: 'alehouse', label: 'Brewing a small batch of ale', duration: 60,
+  takes: { grain: 1, water: 1, wood: 1 }, makes: {},
+  localOutput: { [aleCommodity.id]: aleCommodity.batchCups }, indoors: true };
+
+export const materialJobs = {
+  cut: { at: 'wood', label: 'Stacking firewood', duration: 78, makes: { wood: 3 }, result: 'stacked three bundles of dry wood' },
+  weave: { at: 'home', label: 'Weaving linen', duration: 99, makes: { cloth: 1 }, result: 'finished a length of linen for the village' },
+  mend: { at: 'hall', label: 'Mending the hall', duration: 84, makes: { repair: 2 }, result: 'repaired another section of the hall' },
+  draw: { at: 'well', label: 'Drawing water', duration: 39, makes: { water: 4 }, result: 'filled four buckets at the well' },
+  waterBarley: { site: 'field', label: 'Watering the barley strip', task: 'watering', duration: 29, takes: { water: 2 }, makes: {} },
+  repairBed: { site: 'cottage', label: 'Repairing the bed', task: 'bed repair', duration: 68,
+    takes: { wood: 2 }, makes: {}, indoors: true, variableInputs: true },
+  repairFloor: { site: 'cottage', label: 'Replacing a rotten floorboard', task: 'floor repair', duration: 47,
+    takes: { wood: 1 }, makes: {}, indoors: true },
+};
+
+export const householdSupplyJobs = {
+  fetchWood: { site: 'wood', label: 'Carrying firewood home', task: 'carrying firewood', duration: 26, takes: { wood: 3 }, makes: {} },
+  fetchBread: { site: 'storehouse', label: 'Drawing the household’s bread', task: 'drawing bread', duration: 12,
+    takes: {}, makes: {}, reportInputs: { bread: 1 }, variableInputs: true },
+  fetchPreserved: { site: 'storehouse', label: 'Bringing preserved food home', task: 'bringing food home', duration: 12,
+    takes: { preserved: 1 }, makes: {}, variableInputs: true },
+  fetchPeas: { site: 'hall', label: 'Fetching peas for the larder', task: 'fetching peas', duration: 12,
+    takes: { peas: 1 }, makes: {}, variableInputs: true },
+  fetchApples: { site: 'hall', label: 'Fetching apples for the larder', task: 'fetching apples', duration: 12,
+    takes: { apples: 1 }, makes: {}, variableInputs: true },
+};
+
+export const peddlerTrade = { site: 'green', label: 'Trading linen with the peddler', task: 'trading with the peddler',
+  duration: 20, takes: { cloth: 1 }, makes: { preserved: 3 }, foodSource: 'tradedFish' };
+
+export const farmJobs = {
+  sowPeas: { site: 'garden', label: 'Sowing peas', task: 'sowing peas', duration: 36, takes: { water: 1 }, makes: {},
+    score: 57, reason: 'This is the season to sow peas for the summer.' },
+  tendPeas: { site: 'garden', label: 'Tending the pea plot', task: 'tending peas', duration: 25, takes: { water: 1 }, makes: {},
+    score: 50, reason: 'Weeding and watering the pea rows will improve the harvest.' },
+  harvestPeas: { site: 'garden', label: 'Picking peas for the hall', task: 'picking peas', duration: 29, makes: { peas: 1 },
+    delivery: farmCommodities.peas.storage, maximumOutput: { peas: 8 }, foodSource: 'produce', score: 69, reason: 'There are ripe peas to pick and take to the hall.' },
+  plantApple: { site: 'orchard', label: 'Planting an apple sapling', task: 'planting an apple tree', duration: 48, takes: { water: 1 }, makes: {},
+    score: 48, reason: 'One more apple tree can go in while the sap is low.' },
+  pruneApples: { site: 'orchard', label: 'Pruning the apple trees', task: 'pruning apples', duration: 38, makes: {},
+    score: 51, reason: 'Pruning the trees before blossom will give us more fruit.' },
+  harvestApples: { site: 'orchard', label: 'Picking apples for the hall', task: 'picking apples', duration: 36, makes: { apples: 1 },
+    delivery: farmCommodities.apples.storage, maximumOutput: { apples: 6 }, foodSource: 'produce', score: 66, reason: 'The apples are ripe and can keep in the hall for weeks.' },
+  tendSheep: { site: 'pasture', label: 'Tending the sheep', task: 'tending the flock', duration: 31, makes: {},
+    score: 53, reason: 'The flock is due for a check and the pasture needs tending.' },
+  cutHay: { site: 'pasture', label: 'Cutting hay for winter', task: 'cutting hay', duration: 52, makes: { hay: 1 }, maximumOutput: { hay: 24 },
+    score: 60, reason: 'The flock will need hay when the pasture stops growing.' },
+  takeMutton: { site: 'pasture', label: 'Preparing mutton for the hall', task: 'preparing mutton', duration: 55, makes: { mutton: 1 },
+    delivery: farmCommodities.mutton.storage, actualOutput: { mutton: 4 }, foodSource: 'livestock', score: 55, reason: 'The flock has a grown sheep to spare for meat.' },
+};
+
+export const provisionJobs = {
+  cookMeat: { site: 'hall', label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+    result: 'cooked three portions of game for the hall' },
+  smokeMeat: { site: 'hall', label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
+    result: 'smoked three portions of game to keep' },
+  cookMutton: { site: 'hall', label: 'Cooking mutton for supper', task: 'cooking', duration: 36, takes: { mutton: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+    result: 'cooked three portions of mutton for the hall' },
+  smokeMutton: { site: 'hall', label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
+    result: 'smoked three portions of mutton to keep' },
+  fish: { site: 'fishing', label: 'Fishing for supper', task: 'fishing', duration: 55, makes: { fish: 2 }, variableOutput: true, foodSource: 'fish' },
+  mendPole: { site: 'cottage', label: 'Mending the fishing pole', task: 'pole repair', duration: 31, takes: { repair: 1 }, makes: {}, indoors: true,
+    result: 'mended the fishing pole and can cast again' },
+  cookFish: { site: 'hall', label: 'Cooking the river catch', task: 'cooking', duration: 27, takes: { fish: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+    result: 'cooked three portions of fish for the hall' },
+  cureFish: { site: 'hall', label: 'Curing fish for later', task: 'curing', duration: 62, takes: { fish: 2, wood: 1 }, makes: { preserved: 2 }, indoors: true,
+    result: 'cured two portions of fish to keep' }
+};
+
+export const remainingCommonCommodities = { ...provisionCommodities, ...farmCommodities, ...materialCommodities };
+export const commodities = { ...breadCommodities, ...leatherCommodities, ...wildFoodCommodities, ...basketryCommodities,
+  ...remainingCommonCommodities };
+export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs,
+  ...provisionJobs, ...farmJobs, ...materialJobs, ...householdSupplyJobs, trade: peddlerTrade, brewAle };
 
 const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);
@@ -83,7 +182,6 @@ export function breadWorkResult(key, { takes, makes }) {
 }
 
 export const COMMODITY_REPORT_DAYS = 7;
-export const VILLAGE_DAY_MINUTES = 1440;
 
 // Older releases can advance the saved clock without recording these movements.
 export function coverCommodityReport(world, first, field) {

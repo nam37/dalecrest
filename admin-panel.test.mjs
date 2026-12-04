@@ -131,12 +131,22 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     await new Promise(resolve => reservation.close(resolve));
     const host = '127.0.0.1:' + port;
     const origin = 'https://' + host;
-    const commodities = commodityStatus({ supplies: { bread: 9, leather: 3, willow: 1, bilberries: 3 },
-      capacity: { bread: 32, leather: 12, willow: 2, bilberries: 8 } });
+    const commodities = commodityStatus({ minute: 1200,
+      supplies: { bread: 9, leather: 3, willow: 1, bilberries: 3, apples: 2, cloth: 1 },
+      capacity: { bread: 32, leather: 12, willow: 2, bilberries: 8, apples: 22, cloth: 12 },
+      cottages: { home: { larder: 2, produce: { apples: [{ quantity: 3 }] } } },
+      alehouseTrial: { site: 'alehouse-test', nextAt: 1120, batch: { readyAt: 1000 }, current: { cups: 3 } } });
+    assert.deepEqual(commodities.stocks.find(item => item.id === 'apples'),
+      { id: 'apples', name: 'Apples', unit: 'apples', storage: 'hall', amount: 2, capacity: 22, larders: 3 });
+    assert.equal(commodities.stocks.find(item => item.id === 'cloth').low, true);
+    assert.equal(commodities.ale.state, 'serving');
+    assert.equal(commodities.ale.remaining, 5);
     const reports = { tokens: [{ openai: 20 }], breadReport: [{ date: '1 August 1312', partial: true, bread: 4 }],
       leatherReport: [{ date: '1 August 1312', partial: true, leatherStocked: 1 }],
       wildFoodReport: [{ date: '1 August 1312', partial: true, items: [{ id: 'bilberries', stocked: 3 }] }],
-      basketReport: [{ date: '1 August 1312', partial: true, basketsFinished: 1 }] };
+      basketReport: [{ date: '1 August 1312', partial: true, basketsFinished: 1 }],
+      suppliesReport: [{ date: '1 August 1312', partial: true, items: [{ id: 'apples', stocked: 3 }] }],
+      aleReport: [{ date: '1 August 1312', partial: true, brewed: 1, held: 0, missed: 0, served: 0 }] };
     server = await createAdminServer({
       publicOrigin: origin, basePath: '/admin', auditFile: path.join(directory, 'audit.ndjson'),
       credentials: {
@@ -158,6 +168,8 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.match(markup, /id="commodities-heading">Commodities/);
     assert.match(markup, /aria-label="Daily wild food activity"/);
     assert.match(markup, /aria-label="Daily basketmaking activity"/);
+    assert.match(markup, /aria-label="Daily common supplies activity"/);
+    assert.match(markup, /aria-label="Daily alehouse activity"/);
     assert.equal((await request('/admin/admin.js')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');
