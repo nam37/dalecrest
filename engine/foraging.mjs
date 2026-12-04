@@ -60,9 +60,12 @@ const outingPreferences = new Map([
 ]);
 
 export function preferredOuting(actor, menu) {
+  const options = [...menu];
+  const seasonal = options.find(([, action]) => action.seasonalForage);
+  if (seasonal) return { choice: seasonal[0], reason: seasonal[1].seasonalForage };
   const preference = outingPreferences.get(actor.id);
   if (!preference) return;
-  const option = [...menu].find(([, action]) => action.kind === 'work' && action.job === preference.job);
+  const option = options.find(([, action]) => action.kind === 'work' && action.job === preference.job);
   if (option) return { choice: option[0], reason: option[1].scoutingFishing
     ? 'I enjoy fishing and would like to look for a place to cast across the river.' : preference.reason };
 }

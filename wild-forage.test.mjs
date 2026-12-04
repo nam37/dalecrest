@@ -4,7 +4,9 @@ import { dist, segDist } from './engine/geom.mjs';
 import { nearestOnRoads, place, route } from './engine/roads.mjs';
 import { riverEast } from './engine/terrain.mjs';
 import { addWildPatches, finishWildForage, knownWildPatch, noticeWoodLanePatch, offerWildForage, wildAvailable, wildForageJob } from './engine/wild-forage.mjs';
-import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
+import { availableActions, createVillage, locationsOf, startChosen, stepVillage } from './sim.mjs';
+import { actionBody } from './decisions.mjs';
+import { shapeActionMenu } from './engine/action-menu.mjs';
 import { wildPatchPlants } from './public/parish.js';
 import { batchTotal } from './engine/fresh-food.mjs';
 import { commodityStatus } from './admin-commodities.mjs';
@@ -190,6 +192,39 @@ test('a first local find leads to the far bank, and goods must walk back to the 
   const offered = [];
   offerWildForage(oswin, state, (...args) => offered.push(args), { rain: 0, snow: 0 }, 0);
   assert.equal(offered.length, 0, 'a resident takes time between outings');
+});
+
+test('a curious resident sees a seasonal lead ahead of juniper and can discover and harvest it', () => {
+  const state = createVillage(), { map, world, actors } = state;
+  const scout = actors.find(actor => actor.id === 'robin');
+  world.minute = 31 * DAY + 720;
+  const [x, y] = place(map, near).at;
+  scout.position = { x, y };
+  noticeWoodLanePatch(scout, state, () => {});
+  const green = place(map, 'green');
+  scout.position = { x: green.x, y: green.y };
+  scout.action = { kind: 'waiting', phase: 'waiting', target: 'green', since: world.minute, remaining: 0 };
+  scout.needs = { hunger: 0, fatigue: 0, loneliness: 0, cold: 0 };
+
+  assert.ok(knownWildPatch(scout, near));
+  const { menu, audit } = shapeActionMenu(scout, state, availableActions(scout, state));
+  const outings = [...menu].filter(([, action]) => action.job === wildForageJob);
+  assert.equal(outings.length, 1);
+  const [[id, outing]] = outings;
+  const patch = place(map, outing.target);
+  assert.ok(['bilberries', 'hazelnuts'].includes(patch.crop));
+  assert.equal(audit.protected[id], 'foraging_outing');
+  assert.equal(knownWildPatch(scout, patch.id), undefined);
+  const request = JSON.parse(actionBody(scout, world, menu, locationsOf(map, actors)));
+  assert.deepEqual(request.input[0].content[0].data.preferredActivity, {
+    choice: id, reason: 'It is the season for ' + patch.crop + '. I would like to see whether I can find a ripe patch.',
+  });
+  assert.match(request.questions[0].instructions, /Favor the preferred activity/);
+  assert.ok(startChosen(scout, state, id, { id: 'seasonal-outing' }));
+  const events = stepVillage(state, { minutes: 150, externalActions: true });
+  assert.ok(events.some(event => event.outcome?.discoveredForage === patch.id));
+  assert.ok(events.some(event => event.outcome?.stockDelta?.[patch.crop] === 1));
+  assert.equal(knownWildPatch(scout, patch.id).observerId, scout.id);
 });
 
 test('a neighbor hears a sourced discovery in person through the existing conversation path', () => {

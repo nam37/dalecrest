@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { basketJob, WILLOW_STAND } from './engine/basketry.mjs';
+import { basketJob, basketRequest, WILLOW_STAND } from './engine/basketry.mjs';
 import { dist } from './engine/geom.mjs';
 import { place, route } from './engine/roads.mjs';
 import { riverEast } from './engine/terrain.mjs';
@@ -52,8 +52,6 @@ test('a forager requests a basket, Oswin brings back rods and fulfills it, and t
   }
   assert.ok(![...availableActions(forager, state).values()].some(action => action.item === 'basket'));
   forager.wildHarvests = [world.minute - DAY * 3];
-  assert.ok(![...availableActions(forager, state).values()].some(action => action.item === 'basket'));
-  forager.wildHarvests.push(world.minute - DAY * 6);
   start(forager, state, action => action.verb === 'ask' && action.item === 'basket');
   advance(state, 2);
   const order = Object.values(world.helpRequests).find(request => request.job === basketJob);
@@ -94,6 +92,17 @@ test('a forager requests a basket, Oswin brings back rods and fulfills it, and t
     extraHandfuls: 1, usesLeft: uses - 1 });
   assert.equal(basket.uses, uses - 1);
   assert.equal(forager.wildHarvests[0], forager.lastWildOuting);
+});
+
+test('one recent wild harvest qualifies the forager’s household for a basket', () => {
+  const state = createVillage(), { world, actors: [forager, housemate, neighbor] } = state;
+  world.minute = 20 * DAY;
+  housemate.home = forager.home;
+  forager.wildHarvests = [world.minute - 14 * DAY - 1];
+  assert.equal(basketRequest(housemate, state), undefined);
+  forager.wildHarvests = [world.minute - DAY];
+  assert.equal(basketRequest(housemate, state)?.maker.id, 'oswin');
+  assert.equal(basketRequest(neighbor, state), undefined);
 });
 
 test('a limited patch or hall does not wear the basket, and a split basket prompts a repair', () => {

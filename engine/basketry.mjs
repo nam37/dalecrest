@@ -19,12 +19,13 @@ export function basketmakerOf({ actors, map }) {
 }
 
 export function basketRequest(actor, state) {
-  const { world, map } = state;
+  const { world, map, actors } = state;
   const maker = basketmakerOf(state), cottage = world.cottages?.[actor.home];
-  const regularForager = world.minute - (actor.wildHarvests?.[1] ?? -Infinity) <= 14 * DAY;
-  if (!maker || maker === actor || !cottage || place(map, actor.home)?.stage !== 2 || (!cottage.basket && !regularForager) ||
+  if (!maker || maker === actor || !cottage || place(map, actor.home)?.stage !== 2 ||
       (cottage.basket?.uses ?? 0) > 0 || world.minute - (cottage.lastBasketRequestAt ?? -Infinity) < 3 * DAY ||
       Object.values(world.helpRequests || {}).some(order => order.job === basketJob && order.due >= world.minute && requestIsOpen(order))) return;
+  if (!cottage.basket && !actors.some(resident => resident.home === actor.home &&
+      world.minute - (resident.wildHarvests?.[0] ?? -Infinity) <= 14 * DAY)) return;
   return { maker, terms: cottage.basket ? 'mend the split foraging basket' : 'weave a foraging basket' };
 }
 

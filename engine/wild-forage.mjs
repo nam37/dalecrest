@@ -184,15 +184,20 @@ export function offerWildForage(actor, { world, map }, offer, sky, weary) {
     const fresh = knowledge?.ripe && minute - knowledge.minute < REFILL_DAYS * DAY ? 6 : 0;
     const visitedAt = actor.observations?.wildPatches?.[site.id]?.minute;
     const variety = visitedAt == null ? 7 : Math.min(6, (minute - visitedAt) / DAY);
-    candidates.push({ site, knowledge, rank: scout + fresh + variety + (fillBasket ? 12 : 0) - walk * 0.12 });
+    const seasonal = Boolean(crop.months && (!knowledge || knowledge.ripe));
+    candidates.push({ site, knowledge, seasonal, rank: scout + fresh + variety + (fillBasket ? 12 : 0) - walk * 0.12 });
   }
-  candidates.sort((a, b) => b.rank - a.rank);
+  // Give the shorter harvest seasons first claim on the outing. Scouts still have to discover the crop.
+  candidates.sort((a, b) => Number(b.seasonal) - Number(a.seasonal) || b.rank - a.rank);
   const chosen = candidates[0];
   if (!chosen) return;
-  const { site, knowledge } = chosen, name = crops[site.crop].forageName;
-  const intent = knowledge ? 'I know where to look for ' + name + '.' : 'I wonder if there is ' + name + ' growing there.';
-  offer(wildForageJob, site.id, (restless ? 50 : 43) + chosen.rank - weary, intent,
-    { label: (knowledge ? 'Looking for ' : 'Scouting for ') + name + ' near ' + site.name, wildForage: true });
+  const { site, knowledge, seasonal, rank } = chosen, name = crops[site.crop].forageName;
+  const intent = seasonal ? 'It is the season for ' + name + '. ' + (knowledge
+    ? 'I know a place to check before the crop is gone.' : 'I would like to see whether I can find a ripe patch.')
+    : knowledge ? 'I know where to look for ' + name + '.' : 'I wonder if there is ' + name + ' growing there.';
+  offer(wildForageJob, site.id, (restless ? 50 : 43) + rank + (seasonal ? 10 : 0) - weary, intent,
+    { label: (knowledge ? 'Looking for ' : 'Scouting for ') + name + ' near ' + site.name, wildForage: true,
+      ...(seasonal && { seasonalForage: intent }) });
 }
 
 export function finishWildForage(actor, { world, map, actors }, emit) {
