@@ -25,6 +25,10 @@ The Commodities section shows all common supplies, actual capacities, food in ho
 
 Bread activity counts flour and oven fuel at baking time, loaves when stocked, and meals when eaten. Leather activity counts inputs at tanning, leather stocked or used, and repairs and pickups. Wild food activity shows Hall deliveries, larder draws, meals, juniper used in cooking, and spoilage. Basketmaking activity counts willow stocked or used, baskets made or mended, and uses that yielded extra handfuls at the patch.
 
+The worn-shoe list shows who is waiting, who has a repair underway, and whose pair is ready to collect. Waits run in village time from worn soles to a completed self-repair or bench repair. A saved pair that was already worn when tracking began shows a minimum wait. Daily medians use waits with an observed start and show their sample size.
+
+The wild food table shows each patch’s season, discovery and regrowth status alongside its ripe handfuls. Basketmaking shows how many households qualify for a new basket or repair, how many orders are open, and how many distinct households asked on each covered day. Eligibility reflects the household’s need even while Oswin is working through an order.
+
 Common supplies activity lets you select fish, prepared portions, preserved food, peas, apples, mutton, hay, linen or the repair reserve. Stock is credited when it reaches storage. Work inputs and larder transfers are separate outflows. Other use includes meals from common stock, the sheep and oxen’s winter feed, rent, and daily linen and repair use. The meals column also counts portions eaten from larders and should be read separately from common stock outflows. Spoilage in common stock and larders and undelivered loads have their own columns.
 
 Alehouse activity shows the current batch, any time still owed before it is ready, batches brewed, trial evenings held or missed, and cups served. Ale stays in the alehouse’s trial batch. Each activity report covers up to seven village dates and marks partial dates and gaps in its own coverage.

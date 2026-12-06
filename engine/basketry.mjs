@@ -18,14 +18,21 @@ export function basketmakerOf({ actors, map }) {
   return home?.kind === 'cottage' && home.stage === 2 ? maker : null;
 }
 
+export const openBasketOrders = world => Object.values(world.helpRequests || {}).filter(order =>
+  order.job === basketJob && order.due >= world.minute && requestIsOpen(order));
+
+export function householdNeedsBasket(actor, { world, map, actors }) {
+  const cottage = world.cottages?.[actor.home];
+  if (!cottage || place(map, actor.home)?.stage !== 2 || (cottage.basket?.uses ?? 0) > 0) return false;
+  return Boolean(cottage.basket) || actors.some(resident => resident.home === actor.home &&
+    world.minute - (resident.wildHarvests?.[0] ?? -Infinity) <= 14 * DAY);
+}
+
 export function basketRequest(actor, state) {
-  const { world, map, actors } = state;
+  const { world } = state;
   const maker = basketmakerOf(state), cottage = world.cottages?.[actor.home];
-  if (!maker || maker === actor || !cottage || place(map, actor.home)?.stage !== 2 ||
-      (cottage.basket?.uses ?? 0) > 0 || world.minute - (cottage.lastBasketRequestAt ?? -Infinity) < 3 * DAY ||
-      Object.values(world.helpRequests || {}).some(order => order.job === basketJob && order.due >= world.minute && requestIsOpen(order))) return;
-  if (!cottage.basket && !actors.some(resident => resident.home === actor.home &&
-      world.minute - (resident.wildHarvests?.[0] ?? -Infinity) <= 14 * DAY)) return;
+  if (!maker || maker === actor || !householdNeedsBasket(actor, state) ||
+      world.minute - (cottage.lastBasketRequestAt ?? -Infinity) < 3 * DAY || openBasketOrders(world).length) return;
   return { maker, terms: cottage.basket ? 'mend the split foraging basket' : 'weave a foraging basket' };
 }
 

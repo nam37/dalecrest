@@ -471,6 +471,7 @@ export function settleHelp(actor, { world, actors }, delta, emit) {
 }
 
 export function settleShoeWork(actor, { world, actors }, emit) {
+  delete actor.shoeWorn;
   if (actor.action.job === shoePickupJob) {
     const { cobblerId } = actor.shoeRepairReady;
     rely(actor, cobblerId, 9, world.minute, 'Collected the shoes that the cobbler promised to mend.');

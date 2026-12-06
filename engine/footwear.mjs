@@ -19,6 +19,16 @@ const SHOE_ORDER_INTERVAL = 2 * 1440;
 
 export const wornShoes = actor => (actor.shoeWear ?? 0) >= SHOE_WEAR;
 
+export function observeWornShoes(actor, minute) {
+  // Existing worn shoes predate the timer. Track the minimum wait from the first observation.
+  if (wornShoes(actor)) actor.shoeWorn ??= { since: minute, lowerBound: true };
+}
+
+export function shoeRepairWait(actor, minute) {
+  const worn = actor?.shoeWorn;
+  return worn && { minutes: Math.max(0, minute - worn.since), lowerBound: Boolean(worn.lowerBound) };
+}
+
 // Thomas keeps his carpentry trade. The bench follows his household when it moves.
 export function cobblerOf({ actors, map }) {
   const actor = actors.find(person => person.id === COBBLER_ID);
@@ -38,14 +48,14 @@ const shoeOrders = world => Object.values(world.helpRequests || {}).filter(r =>
   r.job === cobblerJob && r.due >= world.minute && requestIsOpen(r));
 export const shoeOrder = (actor, world) => shoeOrders(world).find(r => r.askerId === actor.id);
 
-const repairing = ({ action }) => action.kind === 'work' && action.remaining > 0 &&
+export const repairingShoes = ({ action }) => action.kind === 'work' && action.remaining > 0 &&
   (action.job === shoeJob || action.job === cobblerJob);
 const leatherFor = job => leatherJobs[job].takes.leather;
 
 // The saved activity holds the claim during travel and work. A completed shift charges the
 // ledger once, and an interrupted shift leaves the piece on the shelf for somebody else.
 export function canStartShoeRepair(actor, { world, actors }, job, order = shoeOrder(actor, world)) {
-  const others = actors.filter(other => other !== actor && repairing(other));
+  const others = actors.filter(other => other !== actor && repairingShoes(other));
   if (order && others.some(other => other.action.commitmentId === order.id ||
       (other.id === order.askerId && other.action.job === shoeJob))) return false;
   const reserved = others.reduce((sum, other) => sum + leatherFor(other.action.job), 0);
@@ -54,7 +64,7 @@ export function canStartShoeRepair(actor, { world, actors }, job, order = shoeOr
 
 function repairCapacity({ world, actors }) {
   // Accepted orders already occupy a slot, including any that the cobbler has started.
-  const selfRepairs = actors.filter(actor => repairing(actor) && actor.action.job === shoeJob).length;
+  const selfRepairs = actors.filter(actor => repairingShoes(actor) && actor.action.job === shoeJob).length;
   return Math.floor((world.supplies.leather - selfRepairs * leatherFor(shoeJob)) / leatherFor(cobblerJob));
 }
 
@@ -78,9 +88,10 @@ export function shoeCustomer(state, cobbler, order) {
   return customer && wornShoes(customer) && !customer.shoeRepairReady ? customer : null;
 }
 
-export function walkingFatigue(actor, distance) {
+export function walkingFatigue(actor, distance, minute) {
   const wear = actor.shoeWear ?? 0;
   actor.shoeWear = Math.min(SHOE_WEAR, wear + distance);
+  if (wear < SHOE_WEAR && wornShoes(actor)) actor.shoeWorn = { since: minute };
   // Only the part of the walk made on worn soles adds this extra fatigue.
   return 0.05 * Math.max(0, wear + distance - SHOE_WEAR);
 }

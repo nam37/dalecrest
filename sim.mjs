@@ -39,7 +39,7 @@ import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute, mealRecord, relie
 import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from './engine/smallholding.mjs';
 import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.mjs';
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
-import { cobblerJob, shoeJob, shoePickupJob, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
+import { cobblerJob, observeWornShoes, shoeJob, shoePickupJob, shoeRepairWait, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
 import { basketJob } from './engine/basketry.mjs';
 import { DROP_IN_MINUTES, finishWorkplaceVisit, isWorkplaceVisit, mayVisitAgain, personAtVisitSite } from './engine/visits.mjs';
 
@@ -135,6 +135,7 @@ function normalize({ world, actors, map }) {
   normalizePets(world);
   for (const actor of actors) {
     appointReporter(actor);
+    observeWornShoes(actor, world.minute);
     actor.needs.cold ??= 0;
     normalizeMemories(actor);
     normalizeLife(actor, world.minute);
@@ -517,7 +518,7 @@ function travel(actor, state, emit) {
   if (points.length) {
     const [x, y] = points.at(-1);
     actor.position = { x, y };
-    actor.needs.fatigue = clamp(actor.needs.fatigue + walkingFatigue(actor, walked));
+    actor.needs.fatigue = clamp(actor.needs.fatigue + walkingFatigue(actor, walked, state.world.minute));
     noticeWoodLanePatch(actor, state, emit);
   }
   noticeEastFishingBank(actor, state, emit);
@@ -644,7 +645,7 @@ function shiftSpec(actor, world, action) {
   return item ? catalogRecipe(item, action.catalogTask) : action.job === bedJob ? repairBedSpec(actor) : jobs[action.job];
 }
 
-function recordWork(actor, minute, emit, text, status, stockDelta, reason, delivery, basketUse) {
+function recordWork(actor, minute, emit, text, status, stockDelta, { reason, delivery, basketUse, repairWait } = {}) {
   const { action } = actor;
   const completedCommodityWork = status === 'completed' && Object.hasOwn(commodityJobs, action.job);
   const outcome = tracksShift(action) || action.commitmentId || completedCommodityWork || delivery ? {
@@ -653,7 +654,8 @@ function recordWork(actor, minute, emit, text, status, stockDelta, reason, deliv
     ...(action.basis && { basis: action.basis.kind }),
     traceId: action.basis?.trace ?? action.decisionTraceId ?? null,
     ...(action.commitmentId != null && { commitmentId: action.commitmentId }),
-    ...(action.shoeOrderId && { requestId: action.shoeOrderId }), ...(delivery && { delivery }), ...(basketUse && { basketUse })
+    ...(action.shoeOrderId && { requestId: action.shoeOrderId }), ...(delivery && { delivery }), ...(basketUse && { basketUse }),
+    ...(repairWait && { repairWait })
   } : undefined;
   // A storekeeper's count is already remembered, with its shortage, as what was seen.
   const last = actor.memories.at(-1);
@@ -668,7 +670,7 @@ function endShiftEarly(actor, state, emit, status, reason) {
   if (!tracksShift(actor.action) && !actor.action.commitmentId) return;
   const spec = shiftSpec(actor, state.world, actor.action);
   const task = { bake: 'baking', cut: 'woodcutting' }[actor.action.job] || spec?.task || spec?.label.toLowerCase() || 'work';
-  recordWork(actor, minute, emit, actor.name + ' could not finish the ' + task + ' shift because ' + reason + '.', status, {}, reason);
+  recordWork(actor, minute, emit, actor.name + ' could not finish the ' + task + ' shift because ' + reason + '.', status, {}, { reason });
 }
 
 // What neighbours worry over when they meet. Food and water are judged by how many days they would last,
@@ -802,7 +804,10 @@ function finishShift(actor, state, emit, sky) {
 // The record of a finished shift, its credit and what the worker now knows.
 function settleShift(actor, state, emit, text, stockDelta, key, delivery, basketUse) {
   const { world } = state;
-  recordWork(actor, world.minute, emit, text, 'completed', stockDelta, null, delivery, basketUse);
+  const repairCustomer = key === shoeJob ? actor : key === cobblerJob
+    ? state.actors.find(resident => resident.id === world.helpRequests[actor.action.commitmentId].askerId) : null;
+  const repairWait = shoeRepairWait(repairCustomer, world.minute);
+  recordWork(actor, world.minute, emit, text, 'completed', stockDelta, { delivery, basketUse, repairWait });
   observeGrain(actor, state, key);
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
@@ -824,7 +829,7 @@ function failDelivery(actor, state, emit, reason) {
   const { action } = actor;
   const delivery = { site: action.target, undelivered: action.carrying };
   const text = actor.name + ' could not deliver ' + goodsWords(action.carrying) + ' because ' + reason + '.';
-  recordWork(actor, state.world.minute, emit, text, 'blocked', {}, reason, delivery);
+  recordWork(actor, state.world.minute, emit, text, 'blocked', {}, { reason, delivery });
   delete action.carrying;
   delete action.foodOrigins;
   action.remaining = 0;

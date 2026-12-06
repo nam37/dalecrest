@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summarizeDecisions } from './admin-metrics.mjs';
-import { readAleReport, readBasketReport, readBreadReport, readLeatherReport, readSuppliesReport, readWildFoodReport } from './admin-commodities.mjs';
+import { readAleReport, readBasketReport, readBreadReport, readCommodityMonitoring, readLeatherReport, readSuppliesReport,
+  readWildFoodReport } from './admin-commodities.mjs';
 import { runCatalogCommand } from './admin-catalog.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
@@ -136,6 +137,16 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       basketReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
       suppliesReportCoverage: [{ from: 2 * day, through: 3 * day - 1 }, { from: 4 * day, through: 4 * day + 5 }],
       commodityBalances: [{ day: 2, from: 2 * day, opening: { fish: 3 }, closing: { fish: 3 } }] })]);
+    await pool.query(`UPDATE dalecrest.actors SET state=state || $1::jsonb WHERE id='robin'`,
+      [JSON.stringify({ shoeWear: 160, shoeWorn: { since: 4 * day - 55 }, wildHarvests: [3 * day] })]);
+    await pool.query(`INSERT INTO dalecrest.resident_parts(actor_id,part,value) VALUES ('robin','observations',$1)
+      ON CONFLICT (actor_id,part) DO UPDATE SET value=excluded.value`, [{ wildPatches: { 'wood-lane-juniper': { ripe: true } } }]);
+    const monitoring = await readCommodityMonitoring(pool);
+    assert.deepEqual(monitoring.footwear, [{ name: 'Robin Marsh', status: 'waiting', wait: { minutes: 60, lowerBound: false } }]);
+    assert.equal(monitoring.wildPatches.find(patch => patch.site === 'Wood Lane clearing').status, 'available');
+    assert.ok(monitoring.wildPatches.some(patch => patch.status === 'undiscovered'));
+    assert.ok(monitoring.wildPatches.some(patch => patch.status === 'out of season'));
+    assert.deepEqual(monitoring.baskets, { eligible: 1, openOrders: 0 });
     const event = (minute, kind, outcome) => pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}','Fixture',$3)`, [minute, kind, outcome]);
     const work = (minute, job, stockDelta, status = 'completed') => event(minute, 'work', { job, stockDelta, status });
@@ -153,12 +164,15 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
 
     await work(day + 10, 'dressGame', { hide: 2 }); // Still before the leather report began.
     await work(day + 11, 'dressGame', { game: -1, meat: 3, hide: 1 });
-    await work(day + 12, 'repairShoes', { leather: -1 });
-    await work(day + 13, 'repairShoes', { leather: -1 }, 'blocked');
+    await event(day + 12, 'work', { job: 'repairShoes', status: 'completed', stockDelta: { leather: -1 },
+      repairWait: { minutes: 60, lowerBound: false } });
+    await event(day + 13, 'work', { job: 'repairShoes', status: 'blocked', stockDelta: { leather: -1 },
+      repairWait: { minutes: 600, lowerBound: false } });
     await work(3 * day - 1, 'tanHide', { hide: -1, water: -2 }, 'produced');
     await work(4 * day, 'tanHide', { leather: 1 }); // Tanned on an earlier date.
     await event(4 * day + 1, 'work', { job: 'tanHide', status: 'blocked', stockDelta: {}, delivery: { undelivered: { leather: 1 } } });
-    await work(4 * day + 1, 'cobbleShoes', { leather: -1 });
+    await event(4 * day + 1, 'work', { job: 'cobbleShoes', status: 'completed', stockDelta: { leather: -1 },
+      repairWait: { minutes: 123, lowerBound: true } });
     await work(4 * day + 5, 'collectShoes', {});
 
     await work(day + 10, 'gatherWild', { juniper: 9 }); // Before coverage.
@@ -174,6 +188,12 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await work(2 * day, 'cutWillow', { willow: 1 });
     await work(2 * day + 1, 'weaveBasket', { willow: -1 });
     await work(2 * day + 2, 'weaveBasket', { willow: -1 }, 'blocked');
+    const askBasket = terms => ({ verb: 'ask', terms: { job: 'weaveBasket', site: 'cottage-1', ...terms } });
+    await event(2 * day + 1, 'social', askBasket());
+    await event(2 * day + 2, 'social', askBasket());
+    await event(2 * day + 3, 'social', askBasket({ site: 'cottage-2' }));
+    await event(2 * day + 4, 'social', askBasket({ job: 'cobbleShoes', site: 'cottage-3' }));
+    await event(3 * day, 'social', askBasket({ site: 'cottage-4' }));
     await event(3 * day - 1, 'work', { job: 'gatherWild', status: 'produced', stockDelta: {},
       basketUse: { household: 'cottage-1', crop: 'hazelnuts', extraHandfuls: 1, usesLeft: 2 } });
     await event(4 * day, 'work', { job: 'gatherWild', status: 'completed', stockDelta: { hazelnuts: 1 },
@@ -240,15 +260,18 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
         { id: 'hazelnuts', ...emptyFood, stocked: 1, undelivered: 1, hallEaten: 1, hallSpoiled: 1 }] },
     ]);
     assert.deepEqual(basketReport.map(({ date, ...row }) => row), [
-      { partial: false, rodsStocked: 1, rodsUndelivered: 0, rodsUsed: 1, basketsFinished: 1, basketUses: 1, extraHandfuls: 1 },
+      { partial: false, rodsStocked: 1, rodsUndelivered: 0, rodsUsed: 1, basketsFinished: 1, basketUses: 1, extraHandfuls: 1, householdsAsked: 2 },
       { gap: true },
-      { partial: true, rodsStocked: 0, rodsUndelivered: 1, rodsUsed: 0, basketsFinished: 0, basketUses: 0, extraHandfuls: 0 },
+      { partial: true, rodsStocked: 0, rodsUndelivered: 1, rodsUsed: 0, basketsFinished: 0, basketUses: 0, extraHandfuls: 0, householdsAsked: 0 },
     ]);
     assert.deepEqual(leatherReport.map(({ date, ...row }) => row), [
-      { partial: true, hidesDressed: 1, hidesTanned: 0, waterUsed: 0, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 1, selfRepairs: 1, benchRepairs: 0, shoesCollected: 0 },
-      { partial: false, hidesDressed: 0, hidesTanned: 1, waterUsed: 2, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 0, selfRepairs: 0, benchRepairs: 0, shoesCollected: 0 },
+      { partial: true, hidesDressed: 1, hidesTanned: 0, waterUsed: 0, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 1,
+        selfRepairs: 1, benchRepairs: 0, shoesCollected: 0, timedRepairs: 1, medianRepairWait: 60 },
+      { partial: false, hidesDressed: 0, hidesTanned: 1, waterUsed: 2, leatherStocked: 0, leatherUndelivered: 0, leatherUsed: 0,
+        selfRepairs: 0, benchRepairs: 0, shoesCollected: 0, timedRepairs: 0, medianRepairWait: null },
       { gap: true },
-      { partial: true, hidesDressed: 0, hidesTanned: 0, waterUsed: 0, leatherStocked: 1, leatherUndelivered: 1, leatherUsed: 1, selfRepairs: 0, benchRepairs: 1, shoesCollected: 1 },
+      { partial: true, hidesDressed: 0, hidesTanned: 0, waterUsed: 0, leatherStocked: 1, leatherUndelivered: 1, leatherUsed: 1,
+        selfRepairs: 0, benchRepairs: 1, shoesCollected: 1, timedRepairs: 0, medianRepairWait: null },
     ]);
 
     assert.deepEqual(breadReport.map(({ date, ...row }) => row), [

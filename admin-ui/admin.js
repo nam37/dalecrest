@@ -124,7 +124,38 @@ function commoditySite(site) {
   return site ? site[0].toUpperCase() + site.slice(1) : '—';
 }
 
+function villageDuration(minutes) {
+  if (!Number.isFinite(minutes)) return '—';
+  const rounded = Math.round(minutes);
+  const days = Math.floor(rounded / 1440), hours = Math.floor(rounded / 60) % 24, remainder = rounded % 60;
+  return [days && days + 'd', hours && hours + 'h', remainder && remainder + 'm'].filter(Boolean).join(' ') || '0m';
+}
+
+function renderCommodityMonitoring(monitoring) {
+  const { footwear, wildPatches, baskets } = monitoring ?? {};
+  show('worn-shoes', Boolean(footwear));
+  say('worn-shoes-summary', footwear ? 'Worn shoes · ' + number(footwear.length) + ' residents' : '');
+  const shoeStatuses = { waiting: 'Waiting for repair', repairing: 'Repair in progress', ready: 'Ready to collect' };
+  $('worn-shoes-list').replaceChildren(...(footwear ?? []).map(shoes => tableRow([
+    shoes.name, shoeStatuses[shoes.status],
+    (shoes.wait?.lowerBound ? 'At least ' : '') + villageDuration(shoes.wait?.minutes)
+  ])));
+  if (footwear?.length === 0) {
+    const row = tableRow(['All residents have sound shoes.']);
+    row.cells[0].colSpan = 3;
+    $('worn-shoes-list').append(row);
+  }
+  show('wild-patches-table', Boolean(wildPatches?.length));
+  $('wild-patches').replaceChildren(...(wildPatches ?? []).map(patch => tableRow([
+    patch.site, patch.crop, patch.status, number(patch.ready)
+  ])));
+  show('basket-demand', Boolean(baskets));
+  say('basket-demand', baskets ? 'Eligible households · ' + number(baskets.eligible)
+    + ' · Open orders · ' + number(baskets.openOrders) : '');
+}
+
 function renderCommodities(catalog) {
+  renderCommodityMonitoring(catalog?.monitoring);
   show('commodity-catalog', Boolean(catalog));
   say('commodity-message', catalog ? '' : 'Current commodity data is unavailable.');
   say('commodity-allowance', catalog ? number(catalog.adultBreadAllowance) + ' loaves per adult per village day' : '');
@@ -163,7 +194,7 @@ const commodityReports = {
     'leatherUsed', 'selfRepairs', 'benchRepairs', 'shoesCollected'] },
   'wild-food': { key: 'wildFoodReport', label: 'Wild food', byItem: true, columns: ['stocked', 'undelivered', 'toLarders', 'hallEaten', 'larderEaten',
     'seasoned', 'hallSpoiled', 'larderSpoiled'] },
-  basket: { key: 'basketReport', label: 'Basketmaking', columns: ['rodsStocked', 'rodsUndelivered', 'rodsUsed', 'basketsFinished',
+  basket: { key: 'basketReport', label: 'Basketmaking', columns: ['householdsAsked', 'rodsStocked', 'rodsUndelivered', 'rodsUsed', 'basketsFinished',
     'basketUses', 'extraHandfuls'] },
   supplies: { key: 'suppliesReport', label: 'Common supplies', columns: ['stocked', 'workUsed', 'toLarders', 'otherUsed', 'meals',
     'spoiled', 'larderSpoiled', 'undelivered'] },
@@ -194,6 +225,10 @@ function renderCommodityReport(kind, report) {
     return entries.map(entry => {
       const row = tableRow([date, ...(byItem ? [names.get(entry.id) ?? entry.id ?? '—'] : []),
         ...(selected ? [number(entry.opening)] : []), ...columns.map(key => number(entry[key]))]);
+      if (kind === 'leather') {
+        row.insertCell().textContent = Number.isFinite(entry.medianRepairWait)
+          ? villageDuration(entry.medianRepairWait) + ' · ' + number(entry.timedRepairs) + ' timed' : '—';
+      }
       if (selected) {
         const delta = entry.reconciledFromOpening && Number.isFinite(entry.opening) && Number.isFinite(entry.closing)
           ? entry.closing - (entry.opening + entry.stocked - entry.workUsed - entry.toLarders - entry.otherUsed - entry.spoiled) : null;

@@ -119,13 +119,13 @@ export function addWildPatches(map, actors = []) {
 }
 
 const dayOf = minute => Math.floor(minute / DAY);
-const inSeason = (crop, month) => !crop.months || crop.months.includes(month);
+export const wildCropInSeason = (crop, month) => !crop.months || crop.months.includes(month);
 
 export function wildAvailable(world, site) {
   const crop = crops[site?.crop];
   if (!crop) return 0;
   const { year, month } = dateOf(world.minute);
-  if (!inSeason(crop, month)) return 0;
+  if (!wildCropInSeason(crop, month)) return 0;
   const picked = world.wildPatches?.[site.id];
   if (!picked || (crop.months && year !== dateOf(picked.minute).year)) return crop.patchCapacity;
   const newGrowth = Math.max(0, Math.floor((dayOf(world.minute) - dayOf(picked.minute)) / REFILL_DAYS));
@@ -171,7 +171,7 @@ export function offerWildForage(actor, { world, map }, offer, sky, weary) {
   const candidates = [];
   for (const site of placesOf(map, 'wildPatch')) {
     const crop = crops[site.crop];
-    if (!inSeason(crop, month)) continue;
+    if (!wildCropInSeason(crop, month)) continue;
     const knowledge = knownWildPatch(actor, site.id);
     const fillBasket = hasBasket && Boolean(crop.months);
     if (!knowledge && !restless && !fillBasket && !(site.id === eastJuniper && woodLane)) continue;

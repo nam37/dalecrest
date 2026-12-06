@@ -45,6 +45,7 @@ function acceptOrder(fixture, customer, reply = 'accept') {
 test('Thomas can re-sole a promised pair at home, and the owner benefits when they collect it', () => {
   const fixture = setup(), { state, cobbler, home } = fixture;
   const customer = actorOf(state, 'agnes');
+  const observedAt = state.world.minute;
   assert.ok(![...availableActions(customer, state).values()].some(action => action.item === 'shoes'));
   customer.shoeWear = SHOE_WEAR;
   state.world.supplies.leather = 0;
@@ -63,6 +64,7 @@ test('Thomas can re-sole a promised pair at home, and the owner benefits when th
   const completed = work.find(event => event.outcome?.job === cobblerJob && event.outcome.status === 'completed');
   assert.equal(completed.outcome.site, home.id);
   assert.equal(completed.outcome.stockDelta.leather, -1);
+  assert.deepEqual(completed.outcome.repairWait, { minutes: completed.minute - observedAt, lowerBound: true });
   assert.ok(work.some(event => event.outcome?.requestId === order && event.outcome?.verb === 'kept'));
   assert.equal(state.world.supplies.leather, 2);
   assert.equal(customer.shoeWear, SHOE_WEAR);
@@ -72,8 +74,10 @@ test('Thomas can re-sole a promised pair at home, and the owner benefits when th
   choose(collector, reloaded, action => action.job === shoePickupJob);
   const pickedUp = advance(reloaded, 2).find(event => event.outcome?.job === shoePickupJob);
   assert.equal(pickedUp.outcome.requestId, order);
+  assert.equal(pickedUp.outcome.repairWait, undefined);
   assert.equal(collector.shoeWear, 0);
   assert.equal(collector.shoeRepairReady, undefined);
+  assert.equal(collector.shoeWorn, undefined);
   assert.equal(reloaded.world.supplies.leather, 2);
 });
 

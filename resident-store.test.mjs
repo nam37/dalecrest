@@ -15,11 +15,12 @@ test('visitors are sent the latest memories and settled goals, and nothing priva
   actor.goalHistory = [{ status: 'met', text: 'a' }, { status: 'active', text: 'b' }, { status: 'missed', text: 'c' }, { status: 'overtaken', text: 'd' }];
   actor.instructions = { sleep: { label: 'Sleeping' } };
   actor.observations = { hearth: { lit: true } };
+  actor.shoeWorn = { since: 400 };
   const shown = publicResident(actor);
   assert.deepEqual(shown.memories.map(m => m.text), ['memory 5', 'memory 6', 'memory 7', 'memory 8']);
   assert.equal(shown.memories.length, SHOWN_MEMORIES);
   assert.deepEqual(shown.goalHistory.map(g => g.text), ['c', 'd']);
-  for (const key of ['instructions', 'observations', 'reports', 'requestMemories']) assert.equal(Object.hasOwn(shown, key), false, key);
+  for (const key of ['instructions', 'observations', 'reports', 'requestMemories', 'shoeWorn']) assert.equal(Object.hasOwn(shown, key), false, key);
   assert.equal(actor.memories.length, 9, 'the resident itself is untouched');
   assert.deepEqual(shown.action, actor.action);
   village.world.mootHistory = [{ id: 'moot-1' }];

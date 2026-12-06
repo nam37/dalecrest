@@ -91,16 +91,32 @@
           </table>
         </div>
         <h3>Leather activity</h3>
-        <p class="chart-note">Hides and water count at tanning. Leather counts on the shelves after delivery. Bench repairs and pickups are counted separately.</p>
+        <p class="chart-note">Hides and water count at tanning. Leather counts after delivery. Repair waits use village time from worn soles to a finished repair. The median uses waits with a known start.</p>
+        <details class="commodity-activity" id="worn-shoes" hidden>
+          <summary id="worn-shoes-summary">Worn shoes</summary>
+          <p class="chart-note">“At least” marks pairs that were already worn when tracking began.</p>
+          <div class="table-scroll">
+            <table aria-label="Current worn shoes">
+              <thead><tr><th scope="col">Resident</th><th scope="col">Status</th><th scope="col">Wait for repair</th></tr></thead>
+              <tbody id="worn-shoes-list"></tbody>
+            </table>
+          </div>
+        </details>
         <p id="leather-report-message" role="status"></p>
         <div id="leather-report-table" class="table-scroll" hidden>
           <table aria-label="Daily leather activity">
-            <thead><tr><th scope="col">Village date</th><th scope="col">Hides dressed</th><th scope="col">Hides tanned</th><th scope="col">Water used</th><th scope="col">Leather stocked</th><th scope="col">Leather undelivered</th><th scope="col">Leather used</th><th scope="col">Self repairs</th><th scope="col">Bench repairs ready</th><th scope="col">Pairs collected</th></tr></thead>
+            <thead><tr><th scope="col">Village date</th><th scope="col">Hides dressed</th><th scope="col">Hides tanned</th><th scope="col">Water used</th><th scope="col">Leather stocked</th><th scope="col">Leather undelivered</th><th scope="col">Leather used</th><th scope="col">Self repairs</th><th scope="col">Bench repairs ready</th><th scope="col">Pairs collected</th><th scope="col">Median repair wait</th></tr></thead>
             <tbody id="leather-report"></tbody>
           </table>
         </div>
         <details class="commodity-activity">
           <summary>Wild food activity</summary>
+          <div id="wild-patches-table" class="table-scroll" hidden>
+            <table aria-label="Current wild food patches">
+              <thead><tr><th scope="col">Patch</th><th scope="col">Crop</th><th scope="col">Status</th><th scope="col">Ripe handfuls</th></tr></thead>
+              <tbody id="wild-patches"></tbody>
+            </table>
+          </div>
           <p class="chart-note">Handfuls by village date. Stock counts after delivery. Moving food into a larder counts separately from eating it.</p>
           <p id="wild-food-report-message" role="status"></p>
           <div id="wild-food-report-table" class="table-scroll" hidden>
@@ -112,11 +128,12 @@
         </details>
         <details class="commodity-activity">
           <summary>Basketmaking activity</summary>
+          <p id="basket-demand" class="chart-note" hidden></p>
           <p class="chart-note">Rods are counted in bundles. Finished baskets include new and mended baskets. Uses count when a basket carries extra food.</p>
           <p id="basket-report-message" role="status"></p>
           <div id="basket-report-table" class="table-scroll" hidden>
             <table aria-label="Daily basketmaking activity">
-              <thead><tr><th scope="col">Village date</th><th scope="col">Rods stocked</th><th scope="col">Rods undelivered</th><th scope="col">Rods used</th><th scope="col">Baskets finished</th><th scope="col">Basket uses</th><th scope="col">Extra handfuls picked</th></tr></thead>
+              <thead><tr><th scope="col">Village date</th><th scope="col">Households that asked</th><th scope="col">Rods stocked</th><th scope="col">Rods undelivered</th><th scope="col">Rods used</th><th scope="col">Baskets finished</th><th scope="col">Basket uses</th><th scope="col">Extra handfuls picked</th></tr></thead>
               <tbody id="basket-report"></tbody>
             </table>
           </div>

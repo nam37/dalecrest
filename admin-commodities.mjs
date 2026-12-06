@@ -1,14 +1,15 @@
-import { formatDate } from './engine/calendar.mjs';
+import { dateOf, formatDate } from './engine/calendar.mjs';
 import { villageTime } from './engine/exchanges.mjs';
 import { aleCommodity, commodities, commodityJobs, COMMODITY_REPORT_DAYS, juniperSeasoning, remainingCommonCommodities,
   VILLAGE_DAY_MINUTES, wildFoodCommodities } from './engine/commodities.mjs';
-import { cobblerJob, shoeJob, shoePickupJob } from './engine/footwear.mjs';
+import { cobblerJob, repairingShoes, shoeJob, shoePickupJob, shoeRepairWait, wornShoes } from './engine/footwear.mjs';
 import { adultAllowance } from './engine/storehouse.mjs';
-import { basketJob, cutWillow } from './engine/basketry.mjs';
-import { wildForageJob } from './engine/wild-forage.mjs';
+import { basketJob, basketmakerOf, cutWillow, householdNeedsBasket, openBasketOrders } from './engine/basketry.mjs';
+import { knownWildPatch, wildAvailable, wildCropInSeason, wildForageJob } from './engine/wild-forage.mjs';
 import { batchTotal, cottageBatches, larderFoods } from './engine/fresh-food.mjs';
 import { foodDrawJobs } from './engine/households.mjs';
 import { catalogInSeason, catalogRecipes, customFoods } from './engine/custom-commodities.mjs';
+import { residentJson } from './resident-store.mjs';
 
 const larderItems = ['bread', ...larderFoods];
 const reportedSupplies = Object.keys(remainingCommonCommodities);
@@ -43,6 +44,36 @@ export function commodityStatus(world) {
     readyAt: trial?.batch ? villageTime(trial.batch.readyAt) : null,
   };
   return { stocks, recipes, ale, adultBreadAllowance: adultAllowance(world), reserve: world.foodReserve ?? null };
+}
+
+export function commodityMonitoring(state) {
+  const { world, map, actors } = state, { month } = dateOf(world.minute);
+  const repairs = new Set(actors.filter(repairingShoes).map(actor => actor.action.job === shoeJob ? actor.id
+    : world.helpRequests?.[actor.action.commitmentId]?.askerId));
+  const footwear = actors.filter(wornShoes).map(actor => ({
+    name: actor.name,
+    status: actor.shoeRepairReady ? 'ready' : repairs.has(actor.id) ? 'repairing' : 'waiting',
+    wait: actor.shoeRepairReady ? null : shoeRepairWait(actor, world.minute) ?? null,
+  }));
+  const wildPatches = map.places.filter(site =>
+    site.kind === 'wildPatch' && site.stage === 2 && Object.hasOwn(wildFoodCommodities, site.crop)).map(site => {
+    const crop = wildFoodCommodities[site.crop], ready = wildAvailable(world, site);
+    const status = !wildCropInSeason(crop, month) ? 'out of season'
+      : !actors.some(actor => knownWildPatch(actor, site.id)) ? 'undiscovered'
+        : ready ? 'available' : 'growing back';
+    return { site: site.name, crop: crop.name, status, ready };
+  });
+  const maker = basketmakerOf(state);
+  const eligible = new Set(actors.filter(actor => actor !== maker && householdNeedsBasket(actor, state)).map(actor => actor.home));
+  return { footwear, wildPatches, baskets: { eligible: eligible.size, openOrders: openBasketOrders(world).length } };
+}
+
+export async function readCommodityMonitoring(db) {
+  // Use a single database snapshot. Patch discoveries and reports are kept out of the public feed.
+  const { rows: [state] } = await db.query(`SELECT w.state AS world, jsonb_build_object('places',m.state->'places') AS map,
+    (SELECT coalesce(jsonb_agg(${residentJson('a', '$1')} ORDER BY a.ordinal), '[]'::jsonb) FROM dalecrest.actors a) AS actors
+    FROM dalecrest.world w JOIN dalecrest.map m USING (id) WHERE w.id=1`, [['observations', 'reports']]);
+  return state ? commodityMonitoring(state) : null;
 }
 
 const reportDates = `WITH bounds AS (
@@ -104,7 +135,9 @@ export function readLeatherReport(db) {
       (e.outcome #>> '{stockDelta,hide}')::numeric AS hides,
       (e.outcome #>> '{stockDelta,water}')::numeric AS water,
       (e.outcome #>> '{stockDelta,leather}')::numeric AS leather,
-      (e.outcome #>> '{delivery,undelivered,leather}')::numeric AS undelivered
+      (e.outcome #>> '{delivery,undelivered,leather}')::numeric AS undelivered,
+      CASE WHEN e.outcome #>> '{repairWait,lowerBound}'='false'
+        THEN (e.outcome #>> '{repairWait,minutes}')::numeric END AS "waitMinutes"
     FROM dalecrest.events e CROSS JOIN bounds b
     WHERE ${inCoverage} AND e.kind='work' AND e.outcome->>'job' IN ('dressGame','tanHide',$4,$5,$6)
   ), totals AS (
@@ -117,7 +150,10 @@ export function readLeatherReport(db) {
       sum(-leather) FILTER (WHERE job IN ($4,$5) AND status='completed') AS "leatherUsed",
       count(*) FILTER (WHERE job=$4 AND status='completed') AS "selfRepairs",
       count(*) FILTER (WHERE job=$5 AND status='completed') AS "benchRepairs",
-      count(*) FILTER (WHERE job=$6 AND status='completed') AS "shoesCollected"
+      count(*) FILTER (WHERE job=$6 AND status='completed') AS "shoesCollected",
+      count("waitMinutes") FILTER (WHERE job IN ($4,$5) AND status='completed') AS "timedRepairs",
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY "waitMinutes") FILTER (
+        WHERE job IN ($4,$5) AND status='completed') AS "medianRepairWait"
     FROM movements GROUP BY day
   )
   SELECT ${coveredDayColumns},
@@ -125,7 +161,8 @@ export function readLeatherReport(db) {
     coalesce(t."waterUsed",0)::float8 AS "waterUsed", coalesce(t."leatherStocked",0)::float8 AS "leatherStocked",
     coalesce(t."leatherUndelivered",0)::float8 AS "leatherUndelivered", coalesce(t."leatherUsed",0)::float8 AS "leatherUsed",
     coalesce(t."selfRepairs",0)::int AS "selfRepairs", coalesce(t."benchRepairs",0)::int AS "benchRepairs",
-    coalesce(t."shoesCollected",0)::int AS "shoesCollected"
+    coalesce(t."shoesCollected",0)::int AS "shoesCollected",
+    coalesce(t."timedRepairs",0)::int AS "timedRepairs", t."medianRepairWait"
   FROM dates d LEFT JOIN totals t ON t.day=d.day ORDER BY d.day`, shoeJob, cobblerJob, shoePickupJob);
 }
 
@@ -172,15 +209,18 @@ export function readBasketReport(db) {
         WHERE e.outcome->>'job'=$5 AND e.outcome->>'status'='completed') AS "rodsUsed",
       count(*) FILTER (WHERE e.outcome->>'job'=$5 AND e.outcome->>'status'='completed') AS "basketsFinished",
       count(*) FILTER (WHERE e.outcome->>'job'=$6 AND e.outcome ? 'basketUse') AS "basketUses",
-      sum((e.outcome #>> '{basketUse,extraHandfuls}')::numeric) FILTER (WHERE e.outcome->>'job'=$6) AS "extraHandfuls"
+      sum((e.outcome #>> '{basketUse,extraHandfuls}')::numeric) FILTER (WHERE e.outcome->>'job'=$6) AS "extraHandfuls",
+      count(DISTINCT e.outcome #>> '{terms,site}') FILTER (WHERE e.kind='social' AND e.outcome->>'verb'='ask') AS "householdsAsked"
     FROM dalecrest.events e CROSS JOIN bounds b
-    WHERE ${inCoverage} AND e.kind='work' AND e.outcome->>'job' IN ($4,$5,$6)
+    WHERE ${inCoverage} AND ((e.kind='work' AND e.outcome->>'job' IN ($4,$5,$6))
+      OR (e.kind='social' AND e.outcome->>'verb'='ask' AND e.outcome #>> '{terms,job}'=$5))
     GROUP BY 1
   )
   SELECT ${coveredDayColumns}, coalesce(t."rodsStocked",0)::float8 AS "rodsStocked",
     coalesce(t."rodsUndelivered",0)::float8 AS "rodsUndelivered", coalesce(t."rodsUsed",0)::float8 AS "rodsUsed",
     coalesce(t."basketsFinished",0)::int AS "basketsFinished", coalesce(t."basketUses",0)::int AS "basketUses",
-    coalesce(t."extraHandfuls",0)::float8 AS "extraHandfuls"
+    coalesce(t."extraHandfuls",0)::float8 AS "extraHandfuls",
+    coalesce(t."householdsAsked",0)::int AS "householdsAsked"
   FROM dates d LEFT JOIN totals t ON t.day=d.day ORDER BY d.day`, cutWillow, basketJob, wildForageJob);
 }
 
