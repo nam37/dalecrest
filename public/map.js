@@ -2,7 +2,7 @@
 // field or cottage appears as soon as the residents have made it.
 import { heightAt, TREE_LINE } from '/engine/terrain.mjs';
 import { bridgeDecks, place } from '/engine/roads.mjs';
-import { clamp, rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
+import { clamp, inPoly, rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
 import { light, hearths, indoors, yearLook, skyOver, sunOver, blend, frostOver, PLAIN_LIGHT } from '/ambient.js';
 import { sunDay, windAt } from '/engine/seasons.mjs';
@@ -10,7 +10,7 @@ import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './cl
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 
 import { drawMapFigure } from './map-figure.js';
-import { cobblerSign, drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
+import { drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
@@ -1603,9 +1603,9 @@ export function createMap(canvas, onSelect, cards) {
       clampView(); canvas.style.cursor = 'grabbing'; redraw(); return;
     }
     const p = placeAt(sx, sy), building = cards?.canOpenBuilding?.(p);
-    const sign = p?.kind === 'cobblerBench';
-    const hit = sign ? null : nearest(sx, sy, building ? 8 : 15);
-    const note = hit || !card || sign ? null : noteAt(sx, sy);
+    const onBench = p?.kind === 'cobblerBench';
+    const hit = onBench ? null : nearest(sx, sy, building ? 8 : 15);
+    const note = hit || !card || onBench ? null : noteAt(sx, sy);
     const who = card ? hit?.id ?? (!building ? lodger(p, false) : null) : null;
     let text = who ? null : hit?.name;
     if (!text && !who && !note && p && pinnedMark?.building?.id !== p.id) {
@@ -1623,11 +1623,7 @@ export function createMap(canvas, onSelect, cards) {
     if (!map) return null;
     const [wx, wy] = toWorld(sx, sy);
     const bench = look.parish.bench;
-    if (bench && cards?.canOpenBuilding?.(bench)) {
-      const [x, y] = toScreen(bench.x, bench.y);
-      const sign = cobblerSign(x, y, view.scale);
-      if (Math.abs(sx - sign.x) <= sign.size / 2 + 2 && Math.abs(sy - sign.y) <= sign.size / 2 + 2) return bench;
-    }
+    if (bench && cards?.canOpenBuilding?.(bench) && inPoly([wx, wy], rectPoly(bench))) return bench;
     return map.places.find(q => q.w ? Math.abs((wx - q.x) * Math.cos(q.a) + (wy - q.y) * Math.sin(q.a)) < q.w / 2 && Math.abs(-(wx - q.x) * Math.sin(q.a) + (wy - q.y) * Math.cos(q.a)) < q.d / 2 : q.kind === 'well' && Math.hypot(wx - q.x, wy - q.y) < 0.8) || null;
   }
   const buildingMark = site => ({ key: 'building:' + site.id, x: site.x, y: site.y, building: site });
@@ -1644,9 +1640,9 @@ export function createMap(canvas, onSelect, cards) {
     pointers.delete(e.pointerId);
     if (tapped) {
       const [sx, sy] = local(e), site = placeAt(sx, sy), publicBuilding = cards?.canOpenBuilding?.(site);
-      const sign = site?.kind === 'cobblerBench';
-      const hit = sign ? null : nearest(sx, sy, publicBuilding ? 8 : e.pointerType === 'touch' ? 22 : 15);
-      const note = hit || !card || sign ? null : noteAt(sx, sy);
+      const onBench = site?.kind === 'cobblerBench';
+      const hit = onBench ? null : nearest(sx, sy, publicBuilding ? 8 : e.pointerType === 'touch' ? 22 : 15);
+      const note = hit || !card || onBench ? null : noteAt(sx, sy);
       const building = !hit && !note && publicBuilding ? buildingMark(site) : null;
       const id = hit?.id ?? (card && !note && !building ? lodger(site, true) : null);
       if (id) onSelect?.(id);

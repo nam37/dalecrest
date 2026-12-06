@@ -51,19 +51,7 @@ function buildCobblerBench(bench, map) {
   g.add(box(bench.w, 0.06, bench.d, '#bd945e', 0, 0.29),
     box(0.98, 0.055, 0.09, '#775034', 0, 0.13),
     box(0.27, 0.018, 0.2, '#75432b', -0.29, 0.33),
-    box(0.17, 0.032, 0.1, '#523627', 0.05, 0.34, 0.09),
-    box(0.045, 0.81, 0.045, '#705137', 0.55, 0.4, -0.19),
-    box(0.27, 0.24, 0.032, '#e9d7a7', 0.40, 0.69, -0.19));
-  const boot = new THREE.Shape();
-  boot.moveTo(-0.067, 0.072); boot.lineTo(0.005, 0.072); boot.lineTo(0.005, -0.021);
-  boot.quadraticCurveTo(0.086, -0.023, 0.087, -0.068);
-  boot.lineTo(-0.073, -0.068); boot.closePath();
-  const shape = new THREE.ShapeGeometry(boot);
-  for (const z of [-0.207, -0.173]) {
-    const sign = new THREE.Mesh(shape, mat('#67432c', { side: THREE.DoubleSide }));
-    sign.position.set(0.40, 0.69, z);
-    g.add(sign);
-  }
+    box(0.17, 0.032, 0.1, '#523627', 0.05, 0.34, 0.09));
   return g;
 }
 
