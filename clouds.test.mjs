@@ -27,6 +27,15 @@ test('more cover brings more cloud, and an overcast sky throws no separate shado
   assert.equal(cloudShade(1), 0);
 });
 
+test('small cloud shadows gain size and still grow as the sky fills', () => {
+  const field = [{ x: 50, y: 50, rank: 0.17, lobes: [[0, 0, 10]] }];
+  const at = cover => cloudsOver(field, cover, [0, 0], 0, 0, 100, 100);
+  assert.deepEqual(at(0), []);
+  const [small, larger, full] = [0.08, 0.13, 0.3].map(cover => at(cover)[0].lobes[0][2]);
+  assert.ok(small >= 2.4 && small < larger && larger < full);
+  assert.ok(Math.abs(full - 9.35) < 1e-9);
+});
+
 test('cloud that drifts off one side of the country comes on again at the other', () => {
   const field = cloudField(7), sorted = drift => cloudsOver(field, 0.5, drift, 0, 0, 160, 120)
     .flatMap(cloud => cloud.lobes).map(([x, y, r]) => [x, y, r].map(v => v.toFixed(3)).join(',')).sort();

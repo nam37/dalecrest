@@ -30,12 +30,14 @@ export function cloudField(seed) {
 export function cloudsOver(field, cover, drift, x0, y0, x1, y1) {
   const out = [], show = 0.12 + cover, swell = 0.8 + 0.45 * cover, wrap = v => ((v % TILE) + TILE) % TILE;
   for (const [id, cloud] of field.entries()) {
-    const grown = clamp((show - cloud.rank) / 0.22) * swell;
-    if (grown < 0.08) continue;
-    const reach = 36 * grown, bx = wrap(cloud.x + drift[0]), by = wrap(cloud.y + drift[1]);
+    const growth = clamp((show - cloud.rank) / 0.22) * swell;
+    if (growth < 0.08) continue;
+    // Give small clouds a readable footprint. The extra size tapers away as they grow.
+    const scale = Math.max(growth, 0.2 + growth * 0.5);
+    const reach = 36 * scale, bx = wrap(cloud.x + drift[0]), by = wrap(cloud.y + drift[1]);
     for (let x = bx + Math.floor((x0 - reach - bx) / TILE) * TILE + TILE; x < x1 + reach; x += TILE) {
       for (let y = by + Math.floor((y0 - reach - by) / TILE) * TILE + TILE; y < y1 + reach; y += TILE) {
-        out.push({ id, lobes: cloud.lobes.map(([dx, dy, r]) => [x + dx * grown, y + dy * grown, r * grown]) });
+        out.push({ id, lobes: cloud.lobes.map(([dx, dy, r]) => [x + dx * scale, y + dy * scale, r * scale]) });
       }
     }
   }
