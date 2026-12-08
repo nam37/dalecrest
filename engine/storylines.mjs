@@ -145,7 +145,7 @@ defineMatter('fire', {
       feel(owner, 'low', world.minute, 36, 'fighting the fire in my thatch alone');
       told(state, emit, { text: owner.name + ' beat out the fire in the thatch alone with a wet sack and lost half the roof on that side. Nobody came.', ids: [owner.id], kind: 'fire', tone: 'sour', notable: 7, thread: m.id, importance: 9, site: m.data.home });
     }
-    talk(world, 'the thatch round ' + owner.name + '’s chimney caught fire', [owner.id], 3);
+    talk(world, 'the thatch round ' + owner.name + '’s chimney caught fire', [owner.id], 3, { heard: [owner.id, ...came.map(a => a.id)], thread: m.id });
   },
 });
 
@@ -167,14 +167,15 @@ defineMatter('rumour', {
     if (m.stage !== 'open') return;
     const item = book(world).talk.find(t => t.id === m.data.talk);
     if (!item?.heard.includes(subject.id)) return;
-    const heard = item.heard.length - 1;
+    const heard = item.heard.length - 1, teller = byId(state, item.toldSubjectBy);
     m.stage = 'heard';
     m.due = world.minute + 2 * DAY;
     nudge(state, [subject.id]);
     feel(subject, 'sore', world.minute, 30, 'the tale ' + first(source) + ' started about me', source);
     bond(state, subject, source, -8, { back: 0, text: source.name + ' started a false tale that ' + subject.name + ' ' + m.data.tale + '.' });
-    told(state, emit, { text: subject.name + ' has heard what is being said, that ' + they(subject) + ' ' + m.data.tale + ', and that it began with ' + source.name + '.' + (heard > 1 ? ' ' + count(heard) + ' of the village have had it told them.' : ''),
-      ids: [subject.id, source.id], kind: 'rumour', tone: 'sour', notable: 5, thread: m.id, importance: 8 });
+    told(state, emit, { text: subject.name + ' has heard' + (teller ? ' from ' + teller.name : '') + ' what is being said, that ' + they(subject) + ' ' + m.data.tale + ', and that it began with ' + source.name + '.' + (heard > 1 ? ' ' + count(heard) + ' of the village have had it told them.' : ''),
+      ids: teller ? [subject.id, teller.id] : [subject.id], kind: 'rumour', tone: 'sour', notable: 5, thread: m.id, importance: 8,
+      details: { storyId: item.id, learnedBy: subject.id, ...(item.toldSubjectBy && { toldBy: item.toldSubjectBy }) } });
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, source = byId(state, action.peerId);
@@ -301,7 +302,7 @@ registerIncident('rumour', { every: 4, weight: (state) => state.actors.some(a =>
   const tale = TALES[subject.trade];
   talk(world, '', [subject.id], 3, { heard: [source.id], that: subject.name + ' ' + tale });
   const item = book(world).talk.at(-1);
-  openMatter(state, 'rumour', { owner: subject, other: source, hours: 96, data: { tale, talk: item.id }, nudge: false });
+  item.thread = openMatter(state, 'rumour', { owner: subject, other: source, hours: 96, data: { tale, talk: item.id }, nudge: false }).id;
 } });
 registerIncident('knocking', { weight: (state, x) => x.h <= 10 && placesOf(state.map, 'granary')[0] ? 4 : 0, begin(state, emit) {
   const { world, map } = state, site = pick(world, placesOf(map, 'granary')), hearer = pick(world, state.actors);

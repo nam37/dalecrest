@@ -1,6 +1,8 @@
 // What the public chronicle tells. Every event carries a salience from 0 to 10, set when it happens.
 // Routine stays in each resident's own memory and in the full record, and the chronicle a visitor
 // reads shows entries at PUBLIC or above.
+import { book } from './happenings.mjs';
+
 export const PUBLIC = 3;
 
 // A conversation that changes a request is news. Deciding privately about one is not.
@@ -18,21 +20,30 @@ export function judge(world, events) {
   world.told ??= {};
   for (const event of events) {
     event.salience ??= salienceOf(event);
-    // Suppress repeated reports about the same fact. Firsthand discoveries, promises and
-    // civic positions keep their normal salience. Opposite positions have different keys below.
-    if (world.happenings && event.outcome?.verb === 'share' && !event.outcome.requestId) {
+    if (event.salience < PUBLIC) continue;
+    // A patch's discovery and each forager's first find are news throughout the pilot.
+    if (world.happenings && event.outcome?.discoveredForage) {
+      const firsts = book(world).forageFirsts ??= {};
+      const keys = ['patch:' + event.outcome.discoveredForage, ...(event.actorIds ?? []).map(id => 'forager:' + id)];
+      if (keys.every(key => firsts[key])) event.salience = PUBLIC - 1;
+      for (const key of keys) firsts[key] = true;
+      continue;
+    }
+    // A missed visit does not count as telling the village. Distinct facts may use identical words.
+    if (world.happenings && event.outcome?.verb === 'share' && event.outcome.delivered !== false && !event.outcome.requestId) {
       const report = event.outcome.fact?.id ?? event.outcome.factId;
       if (report) {
         const key = 'reported:' + report;
         if (world.told[key] > event.minute - SEEN_FOR) event.salience = PUBLIC - 1;
         else world.told[key] = event.minute;
+        continue;
       }
     }
     // The first report or stance on a motion is news. Later echoes stay in the full record.
     const civic = event.outcome?.civic;
     const debate = event.type === 'civic' && (civic === 'news' || civic === 'position');
-    if (world.happenings && event.outcome?.verb === 'broken') continue;
-    if (event.salience < PUBLIC || (ALWAYS.has(event.type) && !debate)) continue;
+    if (world.happenings && (event.outcome?.verb === 'broken' || event.outcome?.verb === 'kept')) continue;
+    if (ALWAYS.has(event.type) && !debate) continue;
     // Talk of the same shortage anywhere in the village is one piece of news.
     const talk = / discussed the dwindling (.+?) (reserve|stores)/.exec(event.text);
     const key = debate ? [civic, event.outcome.proposalKey, event.outcome.position].join(':')

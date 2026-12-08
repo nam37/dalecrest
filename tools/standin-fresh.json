@@ -43,8 +43,8 @@
  "matter:sight:look": 0.024,
  "matter:admirer:watch": 0.087,
  "calibrated": {
-  "calls": 418,
-  "minute": 111382
+  "calls": 432,
+  "minute": 112822
  },
  "matter:missing:accuse": 0.063,
  "matter:amends:amends": 0.235,
@@ -58,5 +58,36 @@
  "matter:nuisance:quiet": 0.038,
  "matter:nuisance:speak": 0.057,
  "matter:dream:tell": 0.323,
- "matter:gift:to": 0.297
+ "matter:gift:to": 0.297,
+ "matter:secret:go": 0.108,
+ "chosen": {
+  "matter:secret:go": [
+   1,
+   14
+  ],
+  "pastime:low": [
+   0,
+   11
+  ],
+  "matter:tryst:keep": [
+   1,
+   1
+  ],
+  "matter:sight:look": [
+   0,
+   3
+  ],
+  "matter:thanks:return": [
+   0,
+   1
+  ],
+  "matter:joke:laugh": [
+   2,
+   2
+  ],
+  "matter:joke:repay": [
+   0,
+   2
+  ]
+ }
 }

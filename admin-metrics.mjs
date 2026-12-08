@@ -15,13 +15,15 @@ const timeRange = `>= (SELECT first_day::timestamp AT TIME ZONE $1 FROM calendar
   AND requested_at <= current_timestamp`;
 
 export async function readAdminMetrics(db) {
-  const { rows: [{ tokens, residentTokens }] } = await db.query(`WITH calendar AS (${calendar}), resident_charges AS (
+  const { rows: [{ tokens, residentTokens, remarks }] } = await db.query(`WITH calendar AS (${calendar}), remark_requests AS (
+    SELECT job->>'actorId' AS actor_id, requested_at, status, token_charge FROM dalecrest.remarks
+    WHERE requested_at ${timeRange}
+  ), resident_charges AS (
     SELECT actor_id, requested_at, 'openai' AS source, token_charge FROM dalecrest.decision_traces
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
     UNION ALL SELECT actor_id, requested_at, 'anthropic', token_charge FROM dalecrest.goal_reviews
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
-    UNION ALL SELECT job->>'actorId', requested_at, 'anthropic', token_charge FROM dalecrest.remarks
-      WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
+    UNION ALL SELECT actor_id, requested_at, 'anthropic', token_charge FROM remark_requests WHERE token_charge IS NOT NULL
     UNION ALL SELECT session->>'actorId', requested_at, 'anthropic', token_charge FROM dalecrest.song_drafts
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
   ), charges AS (
@@ -51,7 +53,9 @@ export async function readAdminMetrics(db) {
     ORDER BY total DESC, id LIMIT $3
   )
   SELECT (SELECT jsonb_agg(daily ORDER BY date) FROM daily) AS tokens,
-    coalesce((SELECT jsonb_agg(ranked ORDER BY total DESC, id) FROM ranked),'[]'::jsonb) AS "residentTokens"`,
+    coalesce((SELECT jsonb_agg(ranked ORDER BY total DESC, id) FROM ranked),'[]'::jsonb) AS "residentTokens",
+    (SELECT jsonb_build_object('requested', count(*), 'published', count(*) FILTER (WHERE status='applied'),
+      'tokens', coalesce(sum(token_charge),0)) FROM remark_requests) AS remarks`,
     [timeZone, days, residentTokenLimit]);
 
   const { rows: waits } = await db.query(`WITH calendar AS (${calendar}), ordered AS (
@@ -105,7 +109,7 @@ export async function readAdminMetrics(db) {
     if (!actors.has(id)) actors.set(id, { id, name, starts: [] });
     actors.get(id).starts.push({ fresh, standing });
   }
-  return { timeZone, tokens, residentTokens, waits, activities: { days: [...activityDays.values()], actors: [...actors.values()] },
+  return { timeZone, tokens, residentTokens, remarks, waits, activities: { days: [...activityDays.values()], actors: [...actors.values()] },
     decisions: await readDecisionReports(db), breadReport: await readBreadReport(db).catch(() => null),
     leatherReport: await readLeatherReport(db).catch(() => null), wildFoodReport: await readWildFoodReport(db).catch(() => null),
     basketReport: await readBasketReport(db).catch(() => null), suppliesReport: await readSuppliesReport(db).catch(() => null),

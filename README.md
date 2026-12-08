@@ -58,9 +58,9 @@ Each of these is an option on a resident's menu, and the action model chooses wh
 
 For a seven-village-day trial, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
 
-Generated resident remarks are disabled by default and stay off for the live trial (`REMARK_TOKENS_PER_HOUR=0`). For a separate voice experiment a positive hourly allowance enables the worker. The admin token charts include its charges.
+Generated resident remarks are disabled by default and stay off for the live trial (`REMARK_TOKENS_PER_HOUR=0`). For a separate voice experiment a positive hourly allowance enables the worker. Each speaker is asked to leave unexplained events unexplained. The worker and replay preview screen unfamiliar capitalized words within sentences against the event and its earlier turns. The admin token charts include the worker’s charges.
 
-The chronicle keeps firsthand discoveries, promises and the first position on each side of a motion. Repeated relays of the same observation stay in the full record.
+During the pilot, the public chronicle carries each wild patch’s first discovery and each forager’s first find. It also carries promises kept or broken and the first position on each side of a motion. Repeat discoveries and relays stay in the full record.
 
 Review the trial by following a resident across days. Match an earlier event to a memory in a later applied decision's `menu_audit.happeningMemories`, inspect the alternatives in its stored request and link the selected action to a recorded outcome. A recalled memory alone proves exposure. A later choice specific to that matter gives stronger evidence of follow-through. The read-only query in `tools/happenings-pilot-review.sql` finds candidate chains at least a village day apart. Compare hunger, work, decision waits and token charges with the preceding seven village days.
 

@@ -24,3 +24,32 @@ test('the same sentence with different numbers is told once in three days', () =
   judge(world, [other]);
   assert.ok(other.salience >= PUBLIC);
 });
+
+test('a new patch or a forager’s first discovery is public throughout the pilot', () => {
+  const world = { happenings: true };
+  const find = (actor, patch, minute) => ({ type: 'observation', minute, actorIds: [actor],
+    text: actor + ' discovered ' + patch, outcome: { discoveredForage: patch } });
+  const discoveries = [find('agnes', 'hazels', 0), find('hugh', 'hazels', 1), find('agnes', 'sloes', 2),
+    find('hugh', 'sloes', 4 * 1440)];
+  const ordinary = structuredClone(discoveries);
+  judge(world, discoveries.slice(0, 3));
+  judge(structuredClone(world), discoveries.slice(3));
+  assert.deepEqual(discoveries.map(e => e.salience >= PUBLIC), [true, true, true, false]);
+  judge({}, ordinary);
+  assert.ok(ordinary.every(e => e.salience >= PUBLIC));
+});
+
+test('only delivered reports count toward the first telling of each fact', () => {
+  const report = factId => ({ type: 'social', minute: 605, text: 'Agnes Reed told Hugh Dale the oven count.',
+    outcome: { verb: 'share', delivered: true, factId } });
+  const events = [missed({ factId: 'oven-1' }), report('oven-1'), report('oven-2'), report('oven-1')];
+  judge({ happenings: true }, events);
+  assert.deepEqual(events.map(e => e.salience >= PUBLIC), [false, true, true, false]);
+});
+
+test('each promise kept or broken is public even when the same residents repeat the work', () => {
+  const events = ['kept', 'kept', 'broken', 'broken'].map((verb, i) => ({ type: 'social', minute: 600 + i,
+    text: 'The promise was ' + verb + '.', outcome: { verb, requestId: 'help-' + i } }));
+  judge({ happenings: true }, events);
+  assert.ok(events.every(e => e.salience >= PUBLIC));
+});

@@ -117,8 +117,9 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       VALUES ('robin',10,'needs direction','claude-haiku','{}',900)`);
     await pool.query(`INSERT INTO dalecrest.song_drafts(session_id,session,requested_at,token_charge)
       VALUES ('test-song','{"actorId":"robin"}',now(),200)`);
-    await pool.query(`INSERT INTO dalecrest.remarks(id,job,requested_at,token_charge)
-      VALUES ('remark','{"actorId":"robin"}',now(),100)`);
+    await pool.query(`INSERT INTO dalecrest.remarks(id,job,status,requested_at,token_charge) VALUES
+      ('voiced','{"actorId":"robin"}','applied',now(),70), ('invalid','{"actorId":"robin"}','invalid',now(),30),
+      ('waiting','{"actorId":"robin"}','queued',NULL,NULL), ('old','{"actorId":"robin"}','applied',now() - interval '20 days',80)`);
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
     await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage',
@@ -227,7 +228,7 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(4 * day + 3, 'civic', { alehouse: 'held', cups: 4 });
     await event(4 * day + 5, 'civic', { alehouse: 'missed' });
 
-    const { tokens, residentTokens, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
+    const { tokens, residentTokens, remarks, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
     const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0,
       opening: null, closing: null, reconciledFromOpening: false };
     const supply = (day, id) => suppliesReport[day].items.find(item => item.id === id);
@@ -285,6 +286,7 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     assert.equal(tokens.length, 14);
     assert.equal(tokens.reduce((sum, day) => sum + day.openai, 0), 2200);
     assert.equal(tokens.reduce((sum, day) => sum + day.anthropic, 0), 1660);
+    assert.deepEqual(remarks, { requested: 2, published: 1, tokens: 100 });
     assert.deepEqual(residentTokens.slice(0, 3), [
       { id: 'robin', name: 'Robin Marsh', openai: 300, anthropic: 1200, total: 1500 },
       { id: 'ben', name: 'ben', openai: 900, anthropic: 0, total: 900 },

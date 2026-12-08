@@ -182,30 +182,52 @@ registerIncident('dispute', { every: 5, weight: (state, x) => x.h >= 6 && x.h <=
 // One resident is seen going off alone at dusk and will not say why. A neighbour may follow, or the
 // one with the secret may tell a friend. {w} is whose secret it is and {x} who learns it.
 const SECRETS = [
-  ['wood', 'feeding an injured vixen in the coppice'],
-  ['barn', 'practising dance steps in the barn'],
-  ['fishing', 'learning letters by the river'],
-  ['orchard', 'looking for a buried pot behind the orchard wall'],
-  ['pasture', 'building a stone seat by the pasture'],
+  { where: 'wood', mean: 'There is a vixen with a broken leg laid up in a hollow oak in the coppice. I mean to take her scraps at dusk and tell nobody', go: 'Taking scraps up to the vixen in the coppice',
+    why: 'Go up to the coppice with a covered basket and feed the lame vixen in the hollow oak, which nobody knows about', truth: 'feeding a vixen with a broken leg, laid up in a hollow oak',
+    after: '{w} made {x} swear to say nothing to anyone who keeps hens.' },
+  { where: 'barn', mean: 'I mean to learn the harvest dance before anyone sees me try it, alone in the barn after supper', go: 'Practising the dance alone in the barn',
+    why: 'Go to the barn at dusk and practise the harvest dance alone, which nobody knows about', truth: 'dancing alone between the hay bays, counting the steps aloud',
+    after: '{w} says it is for the harvest supper, and that {x} is to forget what was seen.' },
+  { where: 'fishing', mean: 'I have an old psalter and mean to teach myself my letters from it, a line a night, down on the fishing bank where nobody will hear', go: 'Taking the psalter down to the fishing bank',
+    why: 'Go down to the fishing bank at dusk with the old psalter and learn another line of letters, which nobody knows about', truth: 'learning letters out of an old psalter and saying them over to the river',
+    after: '{w} read {x} a line of the first psalm to prove it.' },
+  { where: 'orchard', mean: 'My grandfather swore he buried a pot of pennies behind the orchard wall in the year of the great frost. I mean to dig for it by lantern and tell nobody', go: 'Digging behind the orchard wall by lantern',
+    why: 'Go to the orchard at dusk and dig behind the wall for the pot of pennies your grandfather said he buried, which nobody knows about', truth: 'digging behind the wall for a pot of pennies a grandfather swore he buried there in the year of the great frost',
+    after: 'Nothing has come up yet but a horseshoe and a great many roots.' },
+  { where: 'pasture', mean: 'I mean to build a dry-stone seat on the far side of the pasture, facing the fell, a few stones each evening, and say nothing until it is done', go: 'Carrying stones out to the seat in the pasture',
+    why: 'Carry stones out to the far side of the pasture at dusk and build a little more of the dry-stone seat, which nobody knows about', truth: 'building a dry-stone seat facing the fell',
+    after: '{w} will not say whom it is for.' },
 ];
+function revealSecret(state, m, actor, other, telling, emit, traceId) {
+  const owner = telling ? actor : other, spec = SECRETS[m.data.which];
+  const text = telling ? actor.name + ' told ' + other.name + ' about the evening spent ' + spec.truth + '.'
+    : actor.name + ' found ' + owner.name + ' ' + spec.truth + ' at dusk.';
+  const after = spec.after.replaceAll('{w}', first(owner)).replaceAll('{x}', first(telling ? other : actor));
+  bond(state, actor, other, telling ? 5 : 2, { earned: true, text });
+  const details = telling ? { toldBy: actor.id, learnedBy: other.id } : {};
+  if (traceId != null) details.actionTraceId = traceId;
+  told(state, emit, { text: text + ' ' + after, ids: [actor.id, other.id], kind: 'secret', notable: 6,
+    thread: m.id, site: actor.action.target, details });
+  closeMatter(state.world, m);
+}
 defineMatter('secret', {
   says(actor, m) {
-    const activity = SECRETS[m.data.which][1];
-    if (actor.id === m.owner) return 'I would like to spend an evening ' + activity + '.';
+    const spec = SECRETS[m.data.which];
+    if (actor.id === m.owner) return m.data.visits ? 'I have spent time ' + spec.truth + '.' : spec.mean + '.';
     if (open(m, actor)) return 'I know ' + m.ownerName + ' spent an evening at ' + m.data.placeName + '. I wonder why.';
   },
   choices(actor, m, state) {
     const { world } = state, evening = hour(world.minute) >= 17.5 && hour(world.minute) <= 21;
-    const activity = SECRETS[m.data.which][1], site = place(state.map, m.data.place);
+    const spec = SECRETS[m.data.which], site = place(state.map, m.data.place);
     if (!site) return [];
     if (actor.id === m.owner) {
       const options = [];
       if (evening && m.data.lastDay !== Math.floor(world.minute / DAY)) options.push({
-        key: 'practice', label: 'Spending an evening ' + activity, target: site.id, minutes: 55,
-        describe: 'Spend a quiet evening ' + activity, score: 40, reason: 'I want a little time for this.' });
+        key: 'practice', label: spec.go, target: site.id, minutes: 55,
+        describe: m.data.visits ? 'Spend another quiet evening ' + spec.truth : spec.why, score: 40, reason: 'I want a little time for this.' });
       const friend = m.data.visits && warmest(state, actor, 1, 35)[0], where = friend && whereabouts(state, friend);
       if (where) options.push({ key: 'tell', label: 'Confiding in ' + friend.name, target: where.id, minutes: 12, peerId: friend.id,
-        describe: 'Tell ' + friend.name + ' about the time you spent ' + activity,
+        describe: 'Tell ' + friend.name + ' about the time you spent ' + spec.truth,
         score: 34, reason: 'I would like to tell a friend.' });
       return options;
     }
@@ -214,22 +236,28 @@ defineMatter('secret', {
       describe: 'Watch for ' + m.ownerName + ' at ' + site.name + ' and see what brings them there',
       score: 36, reason: 'I am curious about what I heard or saw.' }];
   },
-  tick(m, state) { if (hour(state.world.minute) === 17.5) nudge(state, [m.owner, ...m.data.open]); },
+  tick(m, state, emit) {
+    if (hour(state.world.minute) === 17.5) nudge(state, [m.owner, ...m.data.open]);
+    const owner = byId(state, m.owner);
+    if (!owner || !at(owner, m) || owner.action.response !== 'practice') return;
+    const watcher = state.actors.find(p => at(p, m) && p.action.response === 'follow' && together(p, owner));
+    if (watcher) revealSecret(state, m, watcher, owner, false, emit, watcher.action.decisionTraceId);
+  },
   finish(actor, m, action, state, emit) {
-    const { world } = state, owner = byId(state, m.owner), activity = SECRETS[m.data.which][1];
+    const { world } = state, owner = byId(state, m.owner), spec = SECRETS[m.data.which];
     if (!owner) return closeMatter(world, m);
     if (action.response === 'practice') {
       m.data.lastDay = Math.floor(world.minute / DAY);
       m.data.visits = (m.data.visits || 0) + 1;
       const witness = state.actors.find(p => p !== owner && together(owner, p) && !m.data.open.includes(p.id));
-      told(state, emit, { text: owner.name + ' spent the evening ' + activity + '.', ids: [owner.id],
+      told(state, emit, { text: owner.name + ' spent the evening ' + spec.truth + '.', ids: [owner.id],
         kind: 'secret', notable: 2, thread: m.id, site: action.target });
       if (witness) {
         m.data.open.push(witness.id);
         const how = owner.name + ' spent part of the evening at ' + m.data.placeName;
         told(state, emit, { text: witness.name + ' saw ' + owner.name + ' at ' + m.data.placeName + ' that evening.',
           ids: [witness.id], kind: 'secret', notable: 3, thread: m.id, site: action.target });
-        talk(world, how, [witness.id], 2, { secret: m.id });
+        talk(world, how, [owner.id], 2, { heard: [witness.id, owner.id], secret: m.id });
         nudge(state, [witness.id]);
       }
       return;
@@ -241,16 +269,12 @@ defineMatter('secret', {
         ids: [actor.id], kind: 'secret', notable: 2, thread: m.id, site: action.target });
       return;
     }
-    const text = telling ? actor.name + ' told ' + other.name + ' about the evening spent ' + activity + '.'
-      : actor.name + ' found ' + owner.name + ' ' + activity + ' at dusk.';
-    bond(state, actor, other, telling ? 5 : 2, { earned: true, text });
-    told(state, emit, { text, ids: [actor.id, other.id], kind: 'secret', notable: 6, thread: m.id, site: action.target });
-    closeMatter(world, m);
+    revealSecret(state, m, actor, other, telling, emit);
   },
 });
 registerIncident('secret', { every: 5, weight: (state, x) => x.h >= 7 && x.h <= 16 && !matters(state.world, 'secret').length ? 7 : 0, begin(state) {
   const { world, map } = state, h = book(world);
-  const options = SECRETS.map(([kind], i) => [i, placesOf(map, kind)[0]]).filter(([i, site]) => site && i !== h.lastSecret);
+  const options = SECRETS.map((spec, i) => [i, placesOf(map, spec.where)[0]]).filter(([i, site]) => site && i !== h.lastSecret);
   const owner = pick(world, up(state));
   if (!options.length || !owner) return false;
   const [which, site] = pick(world, options);

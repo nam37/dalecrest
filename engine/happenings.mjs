@@ -194,7 +194,7 @@ export function told(state, emit, { text, ids = [], kind, tone = 'plain', notabl
     ...(recipients.length && { memoryRecipients: recipients }), ...details }, site);
   // What has been told of a thread so far, so that whoever speaks of its next turn knows how it began.
   const before = thread != null && notable >= 3 ? (book(state.world).threads ??= {})[thread] ??= [] : null;
-  if (type === 'social' && notable >= 5) queueRemark(state, { ids, text, kind, thread, site, before: before?.slice(-2) });
+  if (type === 'social' && notable >= 5 && kind !== 'secret') queueRemark(state, { ids, text, kind, thread, site, before: before?.slice(-2) });
   if (before) {
     before.push(text);
     const threads = book(state.world).threads, keys = Object.keys(threads);

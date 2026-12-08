@@ -41,6 +41,18 @@ test('a remark is screened before it is anybody’s words', () => {
 
 const adminUrl = process.env.DALECREST_TEST_ADMIN_URL;
 
+test('remarks can name people and places from this event and its earlier turns', () => {
+  const speaker = 'Maud Barrow';
+  const job = { text: 'Maud Barrow lost a hen on the green.', before: ['Hugh Fen found it under the Hall steps.'] };
+  const read = words => readRemark({ status: 200, body: response(words) }, speaker, job);
+  assert.equal(read('I have Hugh’s sharp eyes to thank.').status, 'applied');
+  assert.equal(read("Under the Hall steps! I’ll thank God it was found.").status, 'applied');
+  assert.equal(read('Never again. Hens are more trouble than they lay.').status, 'applied');
+  assert.equal(read('I will ask Agnes to mind it.').status, 'invalid');
+  assert.equal(read('I shall go to York before I keep hens again.').status, 'invalid');
+  assert.equal(read('I ought to thank Éloise.').status, 'invalid');
+});
+
 test('PostgreSQL runs a lively village on the clock and records a resident’s remark once', { skip: !adminUrl }, async () => {
   const admin = new pg.Client({ connectionString: adminUrl });
   const name = 'dalecrest_remark_' + randomUUID().replaceAll('-', '');
@@ -114,7 +126,7 @@ test('PostgreSQL runs a lively village on the clock and records a resident’s r
     world.haps.say = [{ ...job, id: world.minute + '-bad', minute: world.minute }];
     await pool.query('UPDATE dalecrest.world SET state=$1 WHERE id=1', [world]);
     await tickNow();
-    assert.equal(await db.voiceRemarkOnce({ key: 'test-key', request: async () => new Response(response('I, ' + speaker.name + ', say so.')) }), 'invalid');
+    assert.equal(await db.voiceRemarkOnce({ key: 'test-key', request: async () => new Response(response('I heard the news from Wat Tyler.')) }), 'invalid');
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM dalecrest.events WHERE kind='intention'")).rows[0].n, 1);
 
     // With the switch off the village goes on as it was, and nobody is asked for a remark.

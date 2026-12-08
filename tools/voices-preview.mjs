@@ -23,7 +23,7 @@ for (const run of cand.runs) {
       const actor = { name: job.speaker, role: job.role, traits: job.traits, moods: [] };
       let reply = null;
       try { reply = await sendReview(remarkBody(actor, job, model), key); } catch { /* counted below */ }
-      const read = readRemark(reply, job.speaker);
+      const read = readRemark(reply, job.speaker, job);
       asked++;
       tokens += read.tokens || 0;
       if (read.status !== 'applied') return void (refused[read.status] = (refused[read.status] || 0) + 1);

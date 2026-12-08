@@ -5,6 +5,7 @@ import { shapeActionMenu } from './engine/action-menu.mjs';
 import { book, byId, matterChoices, mattersOf, openMatter, tickMatters, feel, bond, fresh, talk, configureHappenings } from './engine/happenings.mjs';
 import { judge, PUBLIC } from './engine/chronicle.mjs';
 import { beginIncident } from './engine/incidents.mjs';
+import { meet } from './engine/encounters.mjs';
 import { place } from './engine/roads.mjs';
 import './engine/storylines.mjs';
 import './engine/threads.mjs';
@@ -85,6 +86,8 @@ test('neighbours who come running save a burning roof, and are remembered for it
   assert.ok(end.salience >= 3);
   helpers.forEach((x, i) => assert.ok((owner.relationships[x.id] ?? 0) > before[i]));
   assert.equal(book(world).matters[fire.id], undefined);
+  const story = book(world).talk.find(t => t.thread === fire.id);
+  assert.deepEqual(new Set(story.heard), new Set([owner.id, ...helpers.map(x => x.id)]));
 });
 
 test('a roof nobody comes to is half lost', () => {
@@ -264,9 +267,29 @@ test('a private outing must be chosen and witnessed before someone can follow it
   const host = byId(next, owner.id), guest = byId(next, follower.id);
   for (const x of [host, guest]) waiting(x, site, next.world.minute);
   assert.ok(startChosen(host, next, id + 'practice', { id: 'second' }));
+  // The owner finishes before the watcher does. Their earlier overlap is enough.
+  advance(next, 48);
   assert.ok(startChosen(guest, next, id + 'follow', { id: 'watch' }));
-  assert.ok(happened(advance(next, 30), 'secret').some(e => e.text.includes('found ' + host.name)));
+  assert.ok(happened(advance(next, 30), 'secret').some(e => e.text.includes('found ' + host.name) && e.outcome.actionTraceId === 'watch'));
   assert.equal(book(next.world).matters[m.id], undefined);
+  assert.ok(!book(next.world).say?.some(request => request.kind === 'secret'));
+});
+
+test('confiding about a private outing records who told the friend', () => {
+  const state = lively(), { world, map, actors: [owner, friend] } = state;
+  world.minute = 16 * 60;
+  const hall = place(map, 'hall');
+  waiting(owner, hall, world.minute);
+  settled(friend, hall);
+  bond(state, owner, friend, 100, { earned: true });
+  const m = openMatter(state, 'secret', { owner, hours: 72,
+    data: { which: 0, place: 'wood', placeName: 'Coppice', visits: 1, open: [], went: [] } });
+  assert.ok(startChosen(owner, state, 'matter:' + m.id + ':tell', { id: 'confidence' }));
+  const event = happened(advance(state, 20), 'secret').find(e => e.outcome.thread === m.id);
+  assert.equal(event.outcome.toldBy, owner.id);
+  assert.equal(event.outcome.learnedBy, friend.id);
+  assert.equal(event.outcome.actionTraceId, 'confidence');
+  assert.ok(friend.memories.some(memory => memory.thread === m.id && memory.toldBy === owner.id));
 });
 
 test('an anonymous gift has to be delivered and discovered before a resident can watch for its giver', () => {
@@ -314,6 +337,57 @@ test('only a participant or previous listener can pass along a tale', () => {
   story.heard.push(b.id);
   assert.equal(fresh(world, b, c)[0].id, story.id);
   assert.equal(fresh(world, a, b).length, 0);
+});
+
+test('a neighbour present for a quarrel can tell it, while a sleeper and an absent neighbour cannot', () => {
+  const state = lively(), { world, actors: [a, b, witness, sleeper, absent, listener], map } = state;
+  const hall = place(map, 'hall');
+  world.minute = 600;
+  for (const actor of [a, b, witness, sleeper]) waiting(actor, hall, world.minute);
+  settled(sleeper, hall, 180, 'rest');
+  waiting(absent, hall, world.minute);
+  absent.position.x += 30;
+  waiting(listener, hall, world.minute);
+  listener.position.x += 50;
+  feel(a, 'sore', world.minute, 30, 'a quarrel', b);
+  feel(b, 'sore', world.minute, 30, 'a quarrel', a);
+  const events = [], emit = (type, text, ids, outcome) => events.push({ text, outcome });
+  for (let i = 0; i < 80 && !happened(events, 'quarrel').length; i++) meet(a, b, state, { site: hall, where: ' at the Hall' }, emit);
+  const [argument] = happened(events, 'quarrel');
+  const story = book(world).talk.find(item => item.thread === argument.outcome.thread);
+  world.minute += 120;
+  assert.ok(fresh(world, witness, listener).includes(story));
+  for (const actor of [sleeper, absent]) assert.ok(!fresh(world, actor, listener).includes(story));
+  assert.ok(argument.outcome.memoryRecipients.includes(witness.id));
+});
+
+test('a rumour names the neighbour who actually carried it to its subject', () => {
+  const state = lively(), { world, actors, map } = state, events = [];
+  const emit = (type, text, ids, outcome) => events.push({ text, outcome, ids });
+  world.minute = 9 * 60;
+  assert.notEqual(beginIncident('rumour', state, emit), false);
+  const m = Object.values(book(world).matters).find(x => x.kind === 'rumour');
+  const item = book(world).talk.find(t => t.id === m.data.talk);
+  const source = byId(state, m.other), subject = byId(state, m.owner), hall = place(map, 'hall');
+  for (const actor of actors) waiting(actor, hall, world.minute);
+  world.minute += 120;
+  const carry = (a, b) => {
+    for (let i = 0; i < 80 && !item.heard.includes(b.id); i++) meet(a, b, state, { site: hall, where: ' at the Hall' }, emit);
+    return item.heard.includes(b.id);
+  };
+  const neighbours = actors.filter(a => a !== subject && a !== source && carry(source, a));
+  tickMatters(state, emit);
+  assert.equal(m.stage, 'open');
+  const teller = neighbours.find(a => carry(a, subject));
+  assert.ok(teller);
+  tickMatters(state, emit);
+  assert.equal(m.stage, 'heard');
+  assert.ok(events.at(-1).text.includes('has heard from ' + teller.name + ' what is being said'));
+  assert.deepEqual(events.at(-1).ids, [subject.id, teller.id]);
+  assert.equal(events.at(-1).outcome.learnedBy, subject.id);
+  assert.equal(events.at(-1).outcome.toldBy, teller.id);
+  const delivered = events.find(e => e.outcome?.thread === m.id && e.outcome.learnedBy === subject.id);
+  assert.equal(delivered.outcome.toldBy, teller.id);
 });
 
 test('the same pilot deadline survives restarts and clears an in-flight activity at the boundary', () => {

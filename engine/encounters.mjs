@@ -4,7 +4,7 @@
 // leave something open: a quarrel to mend, a wager to settle, a tool to bring back, an hour agreed for
 // tomorrow. See happenings.mjs for the shared rules.
 import { roll, chance, pick, draw, first, has, affinity, bond, trust, feel, feels, unfeel, spirits, troubled, talk, fresh, told, tally, third, vary,
-  openMatter, closeMatter, matterBetween, mattersOf, defineMatter, byId, nudge, quirk, book, relieve } from './happenings.mjs';
+  openMatter, closeMatter, matterBetween, mattersOf, defineMatter, byId, nudge, quirk, book, relieve, together } from './happenings.mjs';
 import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
 import { place, placesOf } from './roads.mjs';
@@ -156,8 +156,9 @@ const KINDS = [
     feel(a, 'sore', x.minute, 30, 'the quarrel with ' + first(b) + ' over ' + cause, b);
     feel(b, 'sore', x.minute, 30, 'the quarrel with ' + first(a) + ' over ' + cause, a);
     const m = openMatter(x.state, 'rift', { owner: a, other: b, hours: 96, data: { cause } });
-    told(x.state, x.emit, { text: a.name + ' and ' + b.name + ' quarrelled ' + x.where + ' over ' + cause + '.', ids: [a.id, b.id], kind: 'quarrel', tone: 'sour', notable: 5, thread: m.id, importance: 8 });
-    talk(x.world, a.name + ' and ' + b.name + ' fell out over ' + cause, [a.id, b.id], 2);
+    const witnesses = x.state.actors.filter(p => p !== a && p !== b && together(a, p)).map(p => p.id);
+    told(x.state, x.emit, { text: a.name + ' and ' + b.name + ' quarrelled ' + x.where + ' over ' + cause + '.', ids: [a.id, b.id], kind: 'quarrel', tone: 'sour', notable: 5, thread: m.id, importance: 8, also: witnesses });
+    talk(x.world, a.name + ' and ' + b.name + ' fell out over ' + cause, [a.id, b.id], 2, { heard: [a.id, b.id, ...witnesses], thread: m.id });
   } },
 
   // Still at odds, they pass without a word.
@@ -201,6 +202,7 @@ const KINDS = [
   { key: 'gossip', weight: (a, b, x) => fresh(x.world, a, b).length ? 12 : 0, run(a, b, x) {
     const item = fresh(x.world, a, b).sort((p, q) => q.weight - p.weight)[0];
     item.heard.push(b.id);
+    if (item.that && item.who.includes(b.id)) item.toldSubjectBy = a.id;
     const slip = item.slip != null && book(x.world).matters[item.slip];
     if (slip && b.id === slip.owner) {
       slip.data.learned = true;
@@ -213,7 +215,12 @@ const KINDS = [
       b.lastMatterAt = x.minute;
     }
     bond(x.state, a, b, 2);
-    told(x.state, x.emit, { text: a.name + ' told ' + b.name + (item.that ? ' that ' + item.that : ' how ' + item.how) + '.', ids: [a.id, b.id], kind: 'gossip', notable: 2, thread: item.slip ?? subjectMatter ?? item.thread, details: { storyId: item.id, toldBy: a.id, learnedBy: b.id } });
+    let account = item.that || item.how;
+    if (item.who.includes(a.id) && (a.sex === 'm' || a.sex === 'f')) {
+      account = account.replaceAll(a.name + '’s', a.sex === 'm' ? 'his' : 'her');
+      if (account.startsWith(a.name + ' ')) account = (a.sex === 'm' ? 'he' : 'she') + account.slice(a.name.length);
+    }
+    told(x.state, x.emit, { text: a.name + ' told ' + b.name + (item.that ? ' that ' : ' how ') + account + '.', ids: [a.id, b.id], kind: 'gossip', notable: 2, thread: item.slip ?? subjectMatter ?? item.thread, details: { storyId: item.id, toldBy: a.id, learnedBy: b.id } });
     item.told = (item.told || 0) + 1;
     // A subject within earshot can react to the teller.
     const subject = item.who.map(id => byId(x.state, id)).find(s => s && s !== a && s !== b);

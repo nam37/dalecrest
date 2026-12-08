@@ -4,6 +4,7 @@ const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumF
 const realDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const resident = document.getElementById('chart-resident');
 const waitRange = document.getElementById('wait-range');
+const remarkNote = document.getElementById('remark-tokens');
 const plots = new Map();
 const resize = new ResizeObserver(entries => {
   for (const { target, contentRect } of entries) {
@@ -132,6 +133,11 @@ export function renderCharts(data) {
   if (activities.actors.some(actor => actor.id === selected)) resident.value = selected;
   renderActivities();
   chart('token-chart', dated(data.tokens), tokenSeries);
+  const remarks = data.remarks;
+  remarkNote.hidden = !remarks?.requested;
+  remarkNote.textContent = remarks?.requested
+    ? `Resident remarks over 14 days · ${count.format(remarks.requested)} requested · ${count.format(remarks.published)} published · ${count.format(remarks.tokens)} tokens`
+    : '';
   chart('resident-token-chart', (data.residentTokens ?? []).map(row => ({ ...row, label: row.name })), tokenSeries,
     { horizontal: true, stacked: true, extra: { key: 'total', label: 'Total' } });
   waits = dated(data.waits);
@@ -141,6 +147,8 @@ export function renderCharts(data) {
 export function clearCharts() {
   activities = undefined;
   waits = undefined;
+  remarkNote.hidden = true;
+  remarkNote.textContent = '';
   resident.replaceChildren();
   waitRange.selectedIndex = 0;
   for (const id of ['token-chart', 'resident-token-chart', 'activity-chart', 'wait-chart']) {

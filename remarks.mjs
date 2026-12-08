@@ -11,7 +11,7 @@ export const remarkSchema = `
 
 export const remarkInstructions = `You give voice to a resident of Dalecrest, an English village in 1312. You are told who they are and something that has just happened to them. Write the one thing they say aloud about it: a single remark of at most 22 words, in the first person, in plain English a reader today understands at once.
 
-The remark must fit what happened and add no new facts: no new people, objects, places, events or promises. It may show feeling, pride, temper, humour or stubbornness, according to the resident's traits and how they feel. No modern words, no archaic spellings, no “thee” or “thou”, no stage directions, no quotation marks. Do not restate the event; react to it: what they make of it, whom they blame or thank, or what they have a mind to do about it. When earlier turns of the same matter are given, the remark may look back to them. The resident says "I" of themselves, never speaks their own name, and may name the others in the event. A short, dry or pointed remark is better than a full account.`;
+The remark must fit what happened and add no new facts: no new people, objects, places, events or promises. Leave unexplained events unexplained. Mention a reason, an excuse or someone's whereabouts only if the account gives it. It may show feeling, pride, temper, humour or stubbornness, according to the resident's traits and how they feel. No modern words, no archaic spellings, no “thee” or “thou”, no stage directions, no quotation marks. Do not restate the event; react to it: what they make of it, whom they blame or thank, or what they have a mind to do about it. When earlier turns of the same matter are given, the remark may look back to them. The resident says "I" of themselves, never speaks their own name, and may name the others in the event. A short, dry or pointed remark is better than a full account.`;
 const replySchema = { type: 'object', additionalProperties: false, required: ['remark'], properties: { remark: { type: 'string' } } };
 // The model may think before it answers, so the ceiling is generous. A remark itself is some forty tokens.
 const maxTokens = 2048, expected = 500;
@@ -56,18 +56,31 @@ export async function claimRemark(db, village, { budget, model }) {
   return { id: job.id, body, charge };
 }
 
-// One to three plain sentences, nothing that is not speech, and not the speaker naming themselves.
-export function screenRemark(text, speaker) {
+const commonCapitals = new Set(['I', 'God', 'Lord', 'Heaven', 'Christ', 'Devil', 'Dalecrest', 'Lent', 'Easter', 'Michaelmas', 'Christmas',
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+const capitals = /(?<!\p{L})\p{Lu}[\p{L}'’-]*/gu;
+const baseWord = word => word.replaceAll('’', "'").replace(/'(?:s|ll|d|ve|m|re)$/, '');
+
+export function screenRemark(text, speaker, job) {
   if (typeof text !== 'string') return null;
   const s = text.trim().replace(/\s+/g, ' ').replace(/^["“'‘]+|["”'’]+$/g, '');
   if (s.length < 4 || s.length > 180) return null;
   if (/https?:|www\.|[<>{}\[\]\\@#*_`|“”"()]/.test(s)) return null;
   if ((s.match(/[.!?](\s|$)/g) || []).length > 3 || /!!|\?\?/.test(s)) return null;
   if (speaker && new RegExp('\\b' + speaker.split(' ')[0] + '\\b', 'i').test(s)) return null;
+  if (job) {
+    const source = [job.text, ...(job.before || [])].join(' ');
+    const given = new Set((source.match(capitals) || []).map(baseWord));
+    // An ordinary opening word is capitalized too. Screen capitals within each sentence.
+    for (const sentence of s.split(/[.!?]+\s*/)) {
+      const rest = sentence.replace(/^\p{Lu}[\p{L}'’-]*/u, '');
+      if ((rest.match(capitals) || []).map(baseWord).some(word => !commonCapitals.has(word) && !given.has(word))) return null;
+    }
+  }
   return /[.!?]$/.test(s) ? s : s + '.';
 }
 
-export function readRemark(reply, speaker) {
+export function readRemark(reply, speaker, job) {
   if (!reply) return { status: 'transport_error' };
   if (reply.status < 200 || reply.status >= 300) return { status: 'http_error' };
   let message, remark;
@@ -75,7 +88,7 @@ export function readRemark(reply, speaker) {
     message = JSON.parse(reply.body);
     if (message.stop_reason === 'refusal') return { status: 'refused' };
     if (message.stop_reason !== 'end_turn') return { status: 'invalid' };
-    remark = screenRemark(JSON.parse(message.content.find(part => part.type === 'text').text)?.remark, speaker);
+    remark = screenRemark(JSON.parse(message.content.find(part => part.type === 'text').text)?.remark, speaker, job);
   } catch { return { status: 'invalid' }; }
   if (!remark) return { status: 'invalid' };
   const tokens = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens']
@@ -87,7 +100,7 @@ export async function settleRemark(db, village, claim, reply, recordEvents) {
   const { rows: [row] } = await db.query(`SELECT job FROM dalecrest.remarks WHERE id=$1 AND status='requested' FOR UPDATE`, [claim.id]);
   if (!row) return null;
   const { job } = row, minute = village.world.minute, actor = speakerOf(village, job);
-  const result = village.world.happenings && actor && minute - job.minute <= STALE_AFTER ? readRemark(reply, actor.name) : { status: 'stale' };
+  const result = village.world.happenings && actor && minute - job.minute <= STALE_AFTER ? readRemark(reply, actor.name, job) : { status: 'stale' };
   if (result.status === 'applied') {
     const r2 = n => Math.round(n * 100) / 100;
     await recordEvents(db, [{ type: 'intention', minute, actorIds: [actor.id], text: actor.name + ': “' + result.remark + '”',
