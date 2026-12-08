@@ -66,7 +66,14 @@ export async function reserveAction(db, village, hourlyBudget) {
     }
     const goals = activeGoals(actor).map(g => goalKey(actor, g));
     const lead = songLeadPilot(actor, village.world) && actor.songLeads?.active;
-    const seen = [...new Set([...recalledFor(actor, village.world).map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world),
+    const recalled = recalledFor(actor, village.world);
+    if (village.world.happeningsPilot && village.world.happenings) {
+      audit.happeningMemories = recalled.filter(m => m.happening).map(m => ({
+        key: memoryKey(actor, m), minute: m.minute, kind: m.happening, thread: m.thread ?? null,
+        source: m.source, ...(m.toldBy && { toldBy: m.toldBy })
+      }));
+    }
+    const seen = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world),
       ...[...menu.values()].flatMap(action => action.leadKey ? [action.leadKey] : []),
       ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);

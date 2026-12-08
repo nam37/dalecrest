@@ -7,6 +7,7 @@
 import { ageOf, dateOf, formatDate, YEAR } from './calendar.mjs';
 import { place } from './roads.mjs';
 import { remember } from './memory.mjs';
+import { forgetResident } from './happenings.mjs';
 import { warm, warmthOf, trustOf } from './bonds.mjs';
 import { canContact } from './exchanges.mjs';
 import { vacantCottages, waitingLodgers } from './households.mjs';
@@ -133,6 +134,7 @@ export function removeResident(state, actor, how, emit, why) {
     delete spouse.spouseName;
     delete spouse.expecting;
   }
+  forgetResident(world, actor.id);
   // Open requests with them come to nothing.
   for (const [id, r] of Object.entries(world.helpRequests || {})) {
     if (r.askerId !== actor.id && r.helperId !== actor.id) continue;

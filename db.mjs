@@ -11,6 +11,8 @@ import { salienceOf, PUBLIC } from './engine/chronicle.mjs';
 import { knowledgeSchema, writeGoals, writeObservations } from './knowledge.mjs';
 import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews.mjs';
 import { claimSongDraft, queueSongDrafts, settleSongDraft, songDraftSchema } from './song-drafts.mjs';
+import { configureHappenings, clearHappenings } from './engine/happenings.mjs';
+import { claimRemark, queueRemarks, settleRemark, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
 import { historySchema, collectPresence, writePresence } from './village-history.mjs';
 import { eventMootKey, recordIndexes } from './record-pages.mjs';
@@ -84,6 +86,13 @@ async function recordEvents(db, events) {
   return result.rows;
 }
 
+async function clearLiveHappenings(db, world) {
+  const actors = await readResidents(db);
+  clearHappenings(world, actors);
+  await saveActors(db, actors);
+  await db.query("UPDATE dalecrest.remarks SET status='stale' WHERE status IN ('queued','requested')");
+}
+
 export async function initialize() {
   await transaction(async db => {
     await db.query('SELECT pg_advisory_xact_lock(39495127)');
@@ -144,6 +153,7 @@ export async function initialize() {
       AND outcome->>'delivered' = 'false' AND NOT outcome ? 'requestId'`);
     await db.query(knowledgeSchema);
     await db.query(songDraftSchema);
+    await db.query(remarkSchema);
     await db.query(`
       CREATE OR REPLACE FUNCTION dalecrest.notify_observers() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
@@ -180,7 +190,9 @@ export async function initialize() {
       }
       // A village founded before the map existed keeps its residents and gains the ground under them.
       const world = stored.rows[0].state;
-      if (Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
+      const running = configureHappenings(world, process.env.VILLAGE_HAPPENINGS);
+      if (running.stopped) await clearLiveHappenings(db, world);
+      if (running.changed || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
         if (songwriting) world.songwritingPilot = true;
         else delete world.songwritingPilot;
         if (songLeads) world.songLeadsPilot = true;
@@ -202,6 +214,7 @@ export async function initialize() {
       return;
     }
     const village = createVillage(seed, { songwriting, songLeads });
+    configureHappenings(village.world, process.env.VILLAGE_HAPPENINGS);
     const presence = collectPresence();
     const foundingRevision = village.map.revision;
     await saveMap(db, village.map, village.world.minute);
@@ -301,6 +314,8 @@ async function tick(db) {
   await writeSteps(db, steps, chronicle, traces, world.minute);
   await writeActivities(db, records);
   await queueSongDrafts(db, songDrafts);
+  if (Number(process.env.REMARK_TOKENS_PER_HOUR || 0) > 0 && world.happenings) await queueRemarks(db, world);
+  else if (world.haps?.say?.length) world.haps.say = [];
   timer.mark('records');
   const pace = clockPace(world.minute, process.env);
   // Anchor ordinary ticks to the previous deadline so sub-second intervals and incidental delays
@@ -467,6 +482,22 @@ export async function draftSongOnce({ key = process.env.CLAUDE_KEY?.trim(), requ
     throw error;
   }
   return transaction(async db => settleSongDraft(db, await lockedVillage(db), claim, reply, recordEvents));
+}
+
+// One remark by a resident on something that has just happened to them. Claimed and settled under the
+// clock's lock, sent without it. Without a key, or with happenings off, nobody is asked.
+export async function voiceRemarkOnce({ key = process.env.CLAUDE_KEY?.trim(), request = fetch, model = goalModel,
+  budget = Number(process.env.REMARK_TOKENS_PER_HOUR ?? 0) } = {}) {
+  if (!['1','pilot'].includes(process.env.VILLAGE_HAPPENINGS) || !key || !Number.isSafeInteger(budget) || budget <= 0) return;
+  const claim = await transaction(async db => claimRemark(db, await lockedVillage(db), { budget, model }));
+  if (!claim) return;
+  let reply;
+  try { reply = await sendReview(claim.body, key, request); }
+  catch (error) {
+    await transaction(async db => settleRemark(db, await lockedVillage(db), claim, null, recordEvents));
+    throw error;
+  }
+  return transaction(async db => settleRemark(db, await lockedVillage(db), claim, reply, recordEvents));
 }
 
 export async function publishCivicAccountOnce({ key = process.env.CLAUDE_KEY?.trim(), request = fetch, budget, model } = {}) {

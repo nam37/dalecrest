@@ -18,9 +18,20 @@ export function judge(world, events) {
   world.told ??= {};
   for (const event of events) {
     event.salience ??= salienceOf(event);
+    // Suppress repeated reports about the same fact. Firsthand discoveries, promises and
+    // civic positions keep their normal salience. Opposite positions have different keys below.
+    if (world.happenings && event.outcome?.verb === 'share' && !event.outcome.requestId) {
+      const report = event.outcome.fact?.id ?? event.outcome.factId;
+      if (report) {
+        const key = 'reported:' + report;
+        if (world.told[key] > event.minute - SEEN_FOR) event.salience = PUBLIC - 1;
+        else world.told[key] = event.minute;
+      }
+    }
     // The first report or stance on a motion is news. Later echoes stay in the full record.
     const civic = event.outcome?.civic;
     const debate = event.type === 'civic' && (civic === 'news' || civic === 'position');
+    if (world.happenings && event.outcome?.verb === 'broken') continue;
     if (event.salience < PUBLIC || (ALWAYS.has(event.type) && !debate)) continue;
     // Talk of the same shortage anywhere in the village is one piece of news.
     const talk = / discussed the dwindling (.+?) (reserve|stores)/.exec(event.text);
@@ -39,6 +50,8 @@ export function forgetTold(world) {
 export function salienceOf(event) {
   if (Number.isFinite(event.salience)) return event.salience;
   const { type, outcome = {}, text = '' } = event;
+  // A happening says how notable it is when it is told. See engine/happenings.mjs.
+  if (Number.isFinite(outcome.notable)) return outcome.notable;
   if (outcome.lesson && outcome.first) return 6;
   if (outcome.discoveredForage) return 4;
   if (outcome.apprenticeship && outcome.sessions === 1) return 4;

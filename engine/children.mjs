@@ -94,6 +94,7 @@ function finishLesson(school, lesson, emit) {
 
 const actionFor = {
   rest: { label: 'Staying at home' },
+  outing: { label: 'Exploring the parish' },
   play: { label: 'Playing on the green' },
   lesson: { label: 'Learning letters at the hall', indoors: true },
   sweep: { kind: 'chore', job: 'sweep', label: 'Sweeping the cottage', remaining: 19, indoors: true, reason: 'The cottage floor is due for a sweep.' },
@@ -148,6 +149,11 @@ function chooseChild(child, home, cottage, state, age, lesson, weather, workshop
   const { world } = state;
   const { minute } = world, time = sunTime(minute);
   if (child.action.kind === 'arrive' && child.action.phase === 'travelling') return ['arrive', home];
+  if (child.privateOuting != null) {
+    const outing = world.happenings && world.haps?.matters[child.privateOuting];
+    if (outing?.kind === 'lostChild') return ['outing', outing.data.at];
+    delete child.privateOuting;
+  }
   if (child.action.kind === 'carrying') return ['carrying', home];
   if (age < 5 || time >= 1080) return ['rest', home];
   if (lesson && age >= 6 && age < COMES_OF_AGE && !cottage.hungry) return ['lesson', 'hall'];

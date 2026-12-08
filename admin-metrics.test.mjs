@@ -117,6 +117,8 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
       VALUES ('robin',10,'needs direction','claude-haiku','{}',900)`);
     await pool.query(`INSERT INTO dalecrest.song_drafts(session_id,session,requested_at,token_charge)
       VALUES ('test-song','{"actorId":"robin"}',now(),200)`);
+    await pool.query(`INSERT INTO dalecrest.remarks(id,job,requested_at,token_charge)
+      VALUES ('remark','{"actorId":"robin"}',now(),100)`);
     await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES (1,1,now(),460)`);
 
     await pool.query(`UPDATE dalecrest.world SET state = (state - ARRAY['breadReportCoverage','leatherReportCoverage',
@@ -282,9 +284,9 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     ]);
     assert.equal(tokens.length, 14);
     assert.equal(tokens.reduce((sum, day) => sum + day.openai, 0), 2200);
-    assert.equal(tokens.reduce((sum, day) => sum + day.anthropic, 0), 1560);
+    assert.equal(tokens.reduce((sum, day) => sum + day.anthropic, 0), 1660);
     assert.deepEqual(residentTokens.slice(0, 3), [
-      { id: 'robin', name: 'Robin Marsh', openai: 300, anthropic: 1100, total: 1400 },
+      { id: 'robin', name: 'Robin Marsh', openai: 300, anthropic: 1200, total: 1500 },
       { id: 'ben', name: 'ben', openai: 900, anthropic: 0, total: 900 },
       { id: 'ann', name: 'ann', openai: 300, anthropic: 0, total: 300 },
     ]);

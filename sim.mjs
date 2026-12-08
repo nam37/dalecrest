@@ -43,6 +43,13 @@ import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/ale
 import { cobblerJob, observeWornShoes, shoeJob, shoePickupJob, shoeRepairWait, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
 import { basketJob } from './engine/basketry.mjs';
 import { DROP_IN_MINUTES, finishWorkplaceVisit, isWorkplaceVisit, mayVisitAgain, personAtVisitSite } from './engine/visits.mjs';
+import * as happenings from './engine/happenings.mjs';
+import { meet } from './engine/encounters.mjs';
+import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
+import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
+import { aftermath, nightfall } from './engine/storylines.mjs';
+import './engine/arcs.mjs';
+import './engine/threads.mjs';
 
 export const FOCUSES = ['work', 'social', 'rest', 'food'];
 export const DEFAULT_SEED = 26111;
@@ -164,12 +171,13 @@ function normalize({ world, actors, map }) {
   syncCobblerBench({ actors, map });
 }
 
-export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false } = {}) {
+export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
     supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
   if (songwriting) world.songwritingPilot = true;
   if (songwriting && songLeads) world.songLeadsPilot = true;
+  if (lively) world.happenings = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
     return {
@@ -495,6 +503,15 @@ function choose(actor, state, menu, diagnostics) {
   offer('leisure', 'Walking on the green', 'green', 44, 30 + (actor.traits.includes('restless') ? 6 : 0) - (night ? 17 : 0), 'A walk on the green will ease my fatigue.');
   if (menu) offer('leisure', 'Spending time on the green', 'green', 44, 0, '', { company: true });
   if (!ill) offerSongwriting(actor, state, offer, weary);
+  // Whatever has come up that this resident could act on. See engine/happenings.mjs.
+  if (!ill && happenings.on(world)) {
+    const add = (id, action, score, reason) => {
+      if (menu) menu.set(id, action);
+      else choices.push({ ...action, score: score - weary + 4 * random(world), reason });
+    };
+    happenings.matterChoices(actor, state, add);
+    pastimeChoices(actor, state, add);
+  }
   if (menu) return;
   choices.sort((a, b) => b.score - a.score);
   const { score, ...chosen } = choices[0];
@@ -918,6 +935,8 @@ export function welcomeResidents(state, minimum) {
 function stepMinute(state, events, externalActions, records, pilot, songDrafts) {
   const { world, actors, map } = state;
   const minute = ++world.minute, first = events.length;
+  if ((world.happeningsUntil != null && minute >= world.happeningsUntil && world.happenings) ||
+      (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
@@ -929,6 +948,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     civic.dawn(state);
     forgetTold(world);
     for (const actor of actors) fade(actor, minute);
+    if (happenings.on(world)) { happenings.settleBonds(state); dawnIncidents(state); }
     const before = { cloth: world.supplies.cloth, repair: world.supplies.repair, hay: world.supplies.hay };
     for (const [key, used] of Object.entries({ cloth: 1, water: actors.length })) world.supplies[key] = Math.max(0, world.supplies[key] - used);
     wear(state, emit);
@@ -981,6 +1001,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   }
   tickLives(state, emit);
   tickVisitors(state, emit);
+  if (happenings.on(world)) { happenings.tickMatters(state, emit); tickIncidents(state, emit); nightfall(state, emit); }
   if (minute % 1440 === FEAST_HOURS[0] && feastOf(minute)) emit('feast', 'Dalecrest keeps ' + feastOf(minute) + ' with a feast on the green this afternoon.', [], undefined, 'green');
   tickBarley(world, sky, map.seed);
   const family = minute % 1440 === 540 && arrivingFamily(state, () => random(world));
@@ -1012,6 +1033,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     n.fatigue = clamp(n.fatigue + (resting ? recovery * (actor.illness ? 0.7 : 1) : (action.kind === 'work' ? 0.074 : 0.043) * (actor.illness ? 1.5 : 1)));
     n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
+    if (happenings.on(world)) happenings.tickTedium(actor, minute);
     if (action.workplaceVisit && !personAtVisitSite(actors.find(other => other.id === action.friendId), place(map, action.target))) {
       action.remaining = 0;
     }
@@ -1066,6 +1088,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (action.kind === 'compose') {
       const draft = finishSongSession(actor, minute, emit);
       if (draft) songDrafts?.push(draft);
+    } else if (action.kind === 'matter') {
+      happenings.finishMatter(actor, state, emit);
+    } else if (action.kind === 'pastime') {
+      finishPastime(actor, state, emit);
     } else if (action.kind === 'civic') {
       enactCivicChoice(actor, state, emit);
     } else if (action.kind === 'review') {
@@ -1121,6 +1147,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: outcome, ...(commonUsed && { commonUsed }) });
     } else if (action.kind === 'leisure') {
       n.fatigue = clamp(n.fatigue - 7);
+      happenings.relieve(actor, action.feast ? 45 : 12);
       if (place(map, action.target)?.kind === 'alehouse') actor.lastAlehouseVisit = { minute, site: action.target };
       if (action.feast) {
         // Everyone at the feast eats from the common stores while there is bread or salt fish to share.
@@ -1141,12 +1168,16 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   tickAlehouse(state, emit);
   // Conversations need physical proximity. Both parties remember the same encounter.
   for (const actor of actors) {
-    if (actor.action.phase !== 'working' || actor.action.kind === 'rest' || minute - actor.lastChat < 135) continue;
+    // With happenings on, people who find themselves in the same place fall into talk a little sooner
+    // and without first being lonely.
+    const lively = happenings.on(world), gap = lively ? 110 : 135;
+    if (actor.action.phase !== 'working' || actor.action.kind === 'rest' || minute - actor.lastChat < gap) continue;
     const other = actors.find(b => b !== actor && b.action.phase === 'working' && b.action.kind !== 'rest'
-      && minute - b.lastChat >= 135 && distance(actor.position, b.position) <= 3
+      && minute - b.lastChat >= gap && distance(actor.position, b.position) <= 3
       && ((actor.action.kind === 'social' && actor.action.friendId === b.id)
         || (actor.action.company && actor.action.target === b.action.target)
-        || (actor.needs.loneliness > 46 && b.needs.loneliness > 35)));
+        || (actor.needs.loneliness > 46 && b.needs.loneliness > 35)
+        || (lively && actor.action.target === b.action.target && happenings.chance(world, 0.025))));
     if (!other) continue;
     const ids = [actor.id, other.id];
     const speaker = actor.name + ' and ' + other.name;
@@ -1156,6 +1187,9 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     let bond = 3, type = 'social', raised;
     const details = {};
     const shortage = shortTalk(state);
+    // With happenings on, a meeting is one of many kinds and tells its own tale. A third of meetings in
+    // a shortage, and any that raise a civic concern, still go the ordinary way.
+    const varied = lively && !(shortage && happenings.chance(world, 0.35));
     if ((raised = civic.discuss(actor, other, state, () => random(world)))) {
       text = raised.text;
       details.concern = raised.key;
@@ -1164,7 +1198,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     } else if (shortage) {
       text = speaker + ' discussed the dwindling ' + (shortage === 'grain' ? 'food stores' : shortage + ' reserve') + ' ' + where + '.';
       details.shortage = shortage;
-    } else if (actor.action.kind === 'work' || other.action.kind === 'work') {
+    } else if (!varied && (actor.action.kind === 'work' || other.action.kind === 'work')) {
       const worker = actor.action.kind === 'work' ? actor : other;
       const helper = worker === actor ? other : actor;
       if (jobs[worker.action.job] && !['hunt', 'fish', 'hostAlehouse'].includes(worker.action.job) && worker.action.remaining > 4) {
@@ -1177,6 +1211,16 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
         text = helper.name + ' lent ' + worker.name + ' a hand with ' + jobs[worker.action.job].label.toLowerCase() + '.';
         bond = 4;
       }
+    }
+    const met = varied && !raised && meet(actor, other, state, { where, site: here }, emit);
+    if (met) {
+      for (const a of [actor, other]) {
+        a.needs.loneliness = clamp(a.needs.loneliness - (met === 'cold' ? 10 : 41));
+        familiar(a, a === actor ? other.id : actor.id, minute);
+        a.lastChat = minute;
+      }
+      if (met !== 'cold') maybeCourt(actor, other, state, emit);
+      continue;
     }
     for (const [a, b] of [[actor, other], [other, actor]]) {
       a.needs.loneliness = clamp(a.needs.loneliness - 41);
@@ -1196,6 +1240,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   // Goals the record now settles are settled, and anything consequential calls for a review.
   settleGoals(state, emit);
   for (const actor of actors) watchGoals(actor, minute);
+  if (happenings.on(world)) aftermath(state, events.slice(first));
   // Each minute's entries are judged as they happen, so the record is the same however the clock is stepped.
   judge(world, events.slice(first));
 }

@@ -15,6 +15,8 @@ import { songwritingContext } from './engine/songwriting.mjs';
 import { songLeadContext } from './engine/song-leads.mjs';
 import { dogNeedingScraps } from './engine/pets.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './engine/alehouse.mjs';
+import { happeningsContext, on as happeningsOn } from './engine/happenings.mjs';
+import { pastimeContext } from './engine/pastimes.mjs';
 
 // The memories put before the action model: what bears on the people the resident's goals, marriage and
 // open requests concern and on where they are, weighed against recency and importance.
@@ -45,6 +47,7 @@ export function actionDescription(action, names = {}) {
   if (action.verb === 'raise' && action.proposalKind === ALEHOUSE_MOTION) return action.label + '. ' + action.reason;
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
+  if (action.describe) return action.describe + ' (' + action.remaining + ' village minutes' + (action.onSpot ? '' : ' after arrival') + ').';
   if (action.kind === 'report') return action.label + ' and taking eyewitness notes (' + action.remaining + ' village minutes).';
   if (action.scoutingFishing) return action.label + ' (' + action.remaining + ' village minutes after arrival).';
   if (action.onSpot) return note + action.label + ' here (' + action.remaining + ' village minutes).';
@@ -105,7 +108,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     whyThisIsAChoice: actor.action.why,
     time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute), ...ownWorkContext(actor, world),
     ...(weather && { weather }), ...(restDay(world.minute) && { dayOfRest: restDay(world.minute) }),
-    ...visitorContext(actor, world, names), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
+    ...visitorContext(actor, world, names), ...happeningsContext(actor, world), ...(happeningsOn(world) && pastimeContext(actor)), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
     ...(hearth && world.minute - hearth.minute < 1440 && !hearth.lit && { ownHearth: world.cottages?.[actor.home] ? 'Cold since this morning: the woodpile at home ran out.' : 'Cold since this morning: there was no firewood left in the common store for the hall.' }),
     lastOvenCheck: recalledOvenStores(actor, world.minute), recentMemories: recalledFor(actor, world).map(m => villageTime(m.minute) + ': ' + m.text)
   };

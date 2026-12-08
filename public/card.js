@@ -25,6 +25,7 @@ const whys = {
   'instruction ran its course': 'They have repeated this often enough to think again.',
   'instructed action cannot start': 'They needed to choose again because the earlier option was no longer available.',
   'learned something new': 'They have heard something new.',
+  'something has come up': 'Something has come up that concerns them.',
   'two urgent needs': 'Two needs are pressing at once.',
 };
 function placeReference({ name, kind }) {

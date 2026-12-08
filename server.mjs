@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import pg from 'pg';
-import { initialize, advance, nextTickDelay, snapshot, currentMap, pool, recentEvents, reviewGoalsOnce, draftSongOnce, publishCivicAccountOnce, listenForVillageChanges } from './db.mjs';
+import { initialize, advance, nextTickDelay, snapshot, currentMap, pool, recentEvents, reviewGoalsOnce, draftSongOnce, voiceRemarkOnce, publishCivicAccountOnce, listenForVillageChanges } from './db.mjs';
 import { planOnce, plannerStatus, plannerPollMs } from './planner.mjs';
 import { locationsOf } from './sim.mjs';
 import { affairs } from './engine/civic.mjs';
@@ -190,6 +190,14 @@ const songs = setInterval(async () => {
   catch (error) { console.error('A songwriting session could not be drafted.', error.message); }
   finally { drafting = false; }
 }, 7000);
+let voicing = false;
+const remarks = setInterval(async () => {
+  if (voicing) return;
+  voicing = true;
+  try { await voiceRemarkOnce(); }
+  catch (error) { console.error('A resident’s remark could not be written.', error.message); }
+  finally { voicing = false; }
+}, 6000);
 server.listen(port, host, () => {
   console.log('Dalecrest is listening at http://' + host + ':' + port);
   runClock();
@@ -200,7 +208,7 @@ server.listen(port, host, () => {
 function shutdown() {
   if (stopping) return;
   stopping = true;
-  clearTimeout(clock); clearInterval(planner); clearInterval(press); clearInterval(reviews); clearInterval(accounts); clearInterval(songs);
+  clearTimeout(clock); clearInterval(planner); clearInterval(press); clearInterval(reviews); clearInterval(accounts); clearInterval(songs); clearInterval(remarks);
   stopListening();
   stopStorageSampling?.();
   stream.close();

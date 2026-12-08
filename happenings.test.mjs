@@ -1,0 +1,361 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { actionBody } from './decisions.mjs';
+import { shapeActionMenu } from './engine/action-menu.mjs';
+import { book, byId, matterChoices, mattersOf, openMatter, tickMatters, feel, bond, fresh, talk, configureHappenings } from './engine/happenings.mjs';
+import { judge, PUBLIC } from './engine/chronicle.mjs';
+import { beginIncident } from './engine/incidents.mjs';
+import { place } from './engine/roads.mjs';
+import './engine/storylines.mjs';
+import './engine/threads.mjs';
+import { availableActions, createVillage, locationsOf, startChosen, stepVillage } from './sim.mjs';
+
+const DAY = 1440;
+const lively = () => createVillage(undefined, { happenings: true });
+const advance = (state, minutes = 1) => stepVillage(state, { externalActions: true, minutes });
+const waiting = (actor, site, minute) => {
+  actor.position = { x: site.at[0], y: site.at[1] };
+  actor.action = { kind: 'waiting', phase: 'waiting', target: site.id, remaining: 0, since: minute };
+};
+const offered = (actor, state) => { const found = new Map(); matterChoices(actor, state, (id, action) => found.set(id, action)); return found; };
+const happened = (events, kind) => events.filter(e => e.outcome?.happening === kind);
+
+test('a village without the switch records no happenings', () => {
+  const state = createVillage();
+  const events = stepVillage(state, { minutes: 2 * DAY });
+  assert.equal(state.world.haps, undefined);
+  assert.ok(state.actors.every(a => a.needs.tedium === undefined && !a.moods && !a.keepsakes));
+  assert.ok(!events.some(e => e.outcome?.happening));
+});
+
+test('a lively village is the same village every time, and survives being stored', () => {
+  const run = () => { const state = lively(); return [state, stepVillage(state, { minutes: 3 * DAY })]; };
+  const [first, a] = run(), [, b] = run();
+  assert.deepEqual(a.map(e => e.text), b.map(e => e.text));
+  assert.ok(a.some(e => e.outcome?.happening && e.salience >= 3), 'something worth telling happened');
+  assert.ok(first.actors.every(x => Number.isFinite(x.needs.tedium) && x.needs.tedium >= 0 && x.needs.tedium <= 100));
+  // What the database gives back carries on exactly as the village in memory would.
+  const stored = JSON.parse(JSON.stringify(first));
+  assert.deepEqual(stepVillage(stored, { minutes: DAY }).map(e => e.text), stepVillage(first, { minutes: DAY }).map(e => e.text));
+});
+
+test('a quarrel can be mended once tempers have cooled, and not in the small hours', () => {
+  const state = lively(), { world, map, actors } = state, [a, b] = actors, hall = place(map, 'hall');
+  world.minute = 9 * 60;
+  for (const x of actors) waiting(x, hall, world.minute);
+  const rift = openMatter(state, 'rift', { owner: a, other: b, hours: 96, data: { cause: 'a hedge cut back too hard' } });
+  assert.equal(offered(a, state).size, 0, 'tempers are still hot');
+  world.minute += 301;
+  for (const x of actors) waiting(x, hall, world.minute);
+  const id = 'matter:' + rift.id + ':peace';
+  assert.ok(offered(a, state).has(id) && offered(b, state).has(id));
+  assert.equal(offered(actors[2], state).size, 0, 'it is nobody else’s quarrel');
+  const { menu } = shapeActionMenu(a, state, availableActions(a, state));
+  assert.ok(menu.has(id), 'an open matter is never trimmed from the menu');
+  const prompt = JSON.parse(actionBody(a, world, menu, locationsOf(map, actors))).input[0].content[0].data;
+  assert.match(prompt.openMatters.join(' '), /At odds with .+ hedge/);
+  assert.ok(startChosen(a, state, id, { id: 'peace' }));
+  const events = [];
+  for (let i = 0; i < 40 && a.action.kind === 'matter'; i++) { waiting(b, hall, world.minute); events.push(...advance(state)); }
+  const told = happened(events, 'peace');
+  assert.equal(told.length, 1);
+  assert.equal(Boolean(book(world).matters[rift.id]), told[0].outcome.tone !== 'warm', 'the rift closes only if the hand is taken');
+  world.minute = Math.floor(world.minute / DAY) * DAY + DAY + 60;
+  assert.equal(offered(b, state).size, 0, 'nobody goes calling at one in the morning');
+});
+
+test('neighbours who come running save a burning roof, and are remembered for it', () => {
+  const state = lively(), { world, map, actors } = state, events = [], emit = (type, text, actorIds, outcome, site) => events.push({ type, text, actorIds, outcome, site });
+  world.minute = 10 * 60;
+  for (const x of actors) waiting(x, place(map, x.home), world.minute);
+  assert.ok(beginIncident('fire', state, emit));
+  const fire = Object.values(book(world).matters).find(m => m.kind === 'fire'), owner = byId(state, fire.owner);
+  const helpers = actors.filter(x => x !== owner && fire.data.open.includes(x.id)).slice(0, 3);
+  assert.equal(helpers.length, 3);
+  for (const x of helpers) assert.ok(startChosen(x, state, 'matter:' + fire.id + ':water', { id: 'water-' + x.id }));
+  const before = helpers.map(x => owner.relationships?.[x.id] ?? 0);
+  const later = advance(state, 61);
+  const end = happened(later, 'fire').at(-1);
+  assert.match(end.text, /had the fire in .+ thatch out with buckets/);
+  assert.ok(end.salience >= 3);
+  helpers.forEach((x, i) => assert.ok((owner.relationships[x.id] ?? 0) > before[i]));
+  assert.equal(book(world).matters[fire.id], undefined);
+});
+
+test('a roof nobody comes to is half lost', () => {
+  const state = lively(), { world, map, actors } = state;
+  world.minute = 10 * 60;
+  for (const x of actors) waiting(x, place(map, x.home), world.minute);
+  assert.ok(beginIncident('fire', state, () => {}));
+  const fire = Object.values(book(world).matters).find(m => m.kind === 'fire');
+  const events = [], emit = (type, text, actorIds, outcome) => events.push({ text, outcome });
+  world.minute = fire.due;
+  tickMatters(state, emit);
+  assert.match(events.at(-1).text, /Nobody came\.$/);
+  assert.equal(events.at(-1).outcome.tone, 'sour');
+});
+
+test('a child out after dark is searched for, and whoever finds them is owed thanks', () => {
+  const state = lively(), { world, map, actors } = state, [mother, father, searcher] = actors;
+  world.minute = 18 * 60;
+  (world.cottages[mother.home].children ??= []).push({ name: 'Margery', sex: 'f', born: world.minute - 8 * 365.25 * DAY, parents: [mother.id, father.id] });
+  for (const x of actors) waiting(x, place(map, 'hall'), world.minute);
+  const events = [], emit = (type, text, actorIds, outcome) => events.push({ text, outcome });
+  assert.ok(beginIncident('lostChild', state, emit));
+  assert.equal(events.length, 0);
+  let out = [];
+  for (let i = 0; i < 100 && !out.length; i++) out = happened(advance(state), 'lostChild');
+  assert.match(out[0].text, /^Margery, .+ girl, has not come home/);
+  const m = Object.values(book(world).matters).find(x => x.kind === 'lostChild');
+  // Send the searcher straight to where she is, with a lantern that misses nothing.
+  m.data.spots = [m.data.at];
+  world.haps.seed = 1;
+  const id = 'matter:' + m.id + ':search';
+  let found;
+  for (let tries = 0; tries < 6 && !found; tries++) {
+    delete m.data.searched[searcher.id];
+    waiting(searcher, place(map, 'hall'), world.minute);
+    assert.ok(startChosen(searcher, state, id, { id: 'search-' + tries }));
+    for (let i = 0; i < 120 && searcher.action.kind === 'matter'; i++) found = happened(advance(state), 'lostChild').find(e => /found Margery/.test(e.text)) || found;
+    m.due = world.minute + 120;
+  }
+  assert.ok(found, 'she is found where she was');
+  assert.equal(book(world).matters[m.id], undefined);
+  assert.ok(mattersOf(world, mother, 'thanks').some(t => t.other === searcher.id), 'her mother owes the finder a kindness');
+});
+
+test('feelings and open matters reach the model, and nothing is offered to the ill-timed', () => {
+  const state = lively(), { world, map, actors } = state, [a, b] = actors;
+  world.minute = 16 * 60;
+  advance(state);
+  for (const x of actors) waiting(x, place(map, 'hall'), world.minute);
+  feel(a, 'sore', world.minute, 12, 'a short-weight loaf', b);
+  bond(state, a, b, -5);
+  const { menu } = shapeActionMenu(a, state, availableActions(a, state));
+  const seen = JSON.parse(actionBody(a, world, menu, locationsOf(map, actors))).input[0].content[0].data;
+  assert.match(seen.feelings[0], /towards .+: a short-weight loaf/);
+  assert.ok(Number.isFinite(seen.needs.tedium));
+  const pastimes = [...menu.keys()].filter(k => k.startsWith('pastime:'));
+  assert.ok(pastimes.length <= 2);
+  for (const k of pastimes) assert.match(menu.get(k).describe, /eases tedium/);
+});
+
+test('a claim is heard on the green, and each claimant remembers who took whose part', () => {
+  const state = lively(), { world, map, actors } = state, [a, b, c, d, e] = actors, green = place(map, 'green');
+  world.minute = 10 * 60;
+  const m = openMatter(state, 'dispute', { owner: a, other: b, hours: 10, data: { claim: 'a ewe lamb with a torn ear-mark', place: 'green', at: 17 * 60 + 30, came: {}, sides: {}, asked: { [c.id]: 'a' }, open: actors.slice(2).map(x => x.id) } });
+  for (const x of actors) waiting(x, green, world.minute);
+  assert.deepEqual([...offered(c, state).keys()], ['matter:' + m.id + ':for-a', 'matter:' + m.id + ':for-b'], 'a neighbour may take either part');
+  assert.match(offered(c, state).get('matter:' + m.id + ':for-a').describe, /has asked you to stand with them/);
+  assert.equal(offered(a, state).size, 0, 'the claimants speak at the hearing, not before');
+  const warmth = (x, y) => x.relationships?.[y.id] ?? 0, before = [warmth(b, c), warmth(b, e), warmth(a, c)];
+  const events = [];
+  for (const [who, response] of [[c, 'for-a'], [d, 'for-a'], [e, 'for-b']]) {
+    assert.ok(startChosen(who, state, 'matter:' + m.id + ':' + response, { id: who.id + response }));
+    for (let i = 0; i < 30 && who.action.kind === 'matter'; i++) { for (const x of [a, b]) waiting(x, green, world.minute); events.push(...advance(state)); }
+  }
+  assert.equal(happened(events, 'dispute').length, 3);
+  assert.equal(offered(c, state).size, 0, 'a part once taken is taken');
+  assert.ok(warmth(b, c) < before[0] && warmth(b, e) > before[1] && warmth(a, c) > before[2], 'each claimant warms to their own and cools towards the other’s');
+  world.minute = 17 * 60 - 9;
+  for (const x of [a, b]) { waiting(x, green, world.minute); assert.ok(startChosen(x, state, 'matter:' + m.id + ':plead', { id: x.id + 'plead' })); }
+  const later = [];
+  for (let i = 0; i < 120 && book(world).matters[m.id]; i++) later.push(...advance(state));
+  const verdict = happened(later, 'dispute').at(-1);
+  assert.match(verdict.text, new RegExp('^The village found for ' + a.name + ' against ' + b.name));
+  assert.ok(verdict.salience >= 5 && verdict.actorIds.includes(e.id));
+  assert.ok(a.moods.some(x => x.kind === 'proud') && b.moods.some(x => x.kind === 'sore' && x.about === a.id));
+});
+
+test('something unexplained in the night is left for the bold, and a plain answer ends it', () => {
+  const state = lively(), { world, actors } = state, events = [];
+  advance(state);
+  world.minute = 8 * 60;
+  waiting(actors[0], place(state.map, 'barn'), world.minute);
+  assert.notEqual(beginIncident('mystery', state, (type, text, ids, outcome) => events.push({ type, text, outcome })), false);
+  const m = Object.values(book(world).matters).find(x => x.kind === 'mystery'), site = place(state.map, m.data.place);
+  assert.ok(m.data.open.length && events[0].outcome.notable >= 5);
+  const watcher = byId(state, m.data.open[0]);
+  waiting(watcher, site, world.minute);
+  assert.equal(offered(watcher, state).size, 0, 'nobody keeps watch in the morning');
+  world.minute = 19 * 60;
+  waiting(watcher, site, world.minute);
+  const id = 'matter:' + m.id + ':watch';
+  assert.ok(offered(watcher, state).has(id));
+  const timid = actors.find(x => !m.data.open.includes(x.id));
+  if (timid) { waiting(timid, site, world.minute); assert.equal(offered(timid, state).size, 0); }
+  assert.ok(startChosen(watcher, state, id, { id: 'watch' }));
+  const seen = [];
+  for (let i = 0; i < 60 && watcher.action.kind === 'matter'; i++) seen.push(...advance(state));
+  const [found] = happened(seen, 'mystery');
+  assert.match(found.text, / and found /);
+  assert.equal(Boolean(book(world).matters[m.id]), found.outcome.tone === 'sour', 'a watcher who found nothing leaves it open');
+});
+
+test('a newcomer is called on, and a loaf goes round to a cottage without breakfast', () => {
+  const state = lively(), { world, map, actors } = state;
+  advance(state, DAY + 9 * 60 - state.world.minute % DAY);
+  // The village's own record of an arrival opens the door to a welcome.
+  const comer = actors.at(-1), caller = actors.find(x => x.home !== comer.home), hall = place(map, 'hall');
+  stepVillage(state, { externalActions: true, minutes: 0 });
+  const open = () => Object.values(book(world).matters);
+  openMatter(state, 'newcomer', { owner: null, hours: 46, data: { id: comer.id, name: comer.name, called: [], open: actors.filter(x => x !== comer && x.home !== comer.home).map(x => x.id) }, nudge: false });
+  const welcome = open().find(x => x.kind === 'newcomer');
+  for (const x of [comer, caller]) waiting(x, hall, world.minute);
+  const id = 'matter:' + welcome.id + ':call';
+  assert.ok(offered(caller, state).has(id) && !offered(comer, state).size);
+  assert.ok(startChosen(caller, state, id, { id: 'call' }));
+  const events = [];
+  for (let i = 0; i < 40 && caller.action.kind === 'matter'; i++) { waiting(comer, hall, world.minute); events.push(...advance(state)); }
+  assert.match(happened(events, 'newcomer')[0].text, /was the first to call on /);
+  assert.ok(comer.moods.some(x => x.kind === 'grateful' && x.about === caller.id));
+  assert.ok(mattersOf(world, comer, 'thanks').length, 'the welcome is owed a return');
+  // A loaf given is a loaf the giver no longer has.
+  const homes = Object.keys(world.cottages), poor = homes.find(h => actors.some(x => x.home === h)), giver = actors.find(x => x.home !== poor && world.cottages[x.home]);
+  world.cottages[giver.home].larder = 4; world.cottages[poor].larder = 0;
+  const hungry = openMatter(state, 'hungry', { owner: null, hours: 12, data: { home: poor, whose: 'the Barrows’', open: actors.filter(x => x.home !== poor).map(x => x.id) }, nudge: false });
+  waiting(giver, hall, world.minute);
+  const loaf = 'matter:' + hungry.id + ':loaf';
+  assert.ok(offered(giver, state).has(loaf));
+  assert.ok(startChosen(giver, state, loaf, { id: 'loaf' }));
+  const total = () => world.cottages[giver.home].larder + world.cottages[poor].larder, was = total();
+  const given = [];
+  for (let i = 0; i < 60 && giver.action.kind === 'matter'; i++) given.push(...advance(state));
+  assert.equal(happened(given, 'hungry').length, 1);
+  assert.equal(world.cottages[poor].larder >= 1, true);
+  assert.ok(total() <= was, 'no bread is made by the giving');
+  assert.ok(!book(world).matters[hungry.id]);
+});
+
+test('a private outing must be chosen and witnessed before someone can follow it', () => {
+  const state = lively(), { world, actors, map } = state, emitted = [];
+  world.minute = 18 * 60;
+  for (const x of actors) waiting(x, place(map, 'hall'), world.minute);
+  beginIncident('secret', state, (...args) => emitted.push(args));
+  const m = Object.values(book(world).matters).find(x => x.kind === 'secret');
+  const owner = byId(state, m.owner), follower = actors.find(a => a !== owner), site = place(map, m.data.place);
+  const id = 'matter:' + m.id + ':';
+  assert.equal(emitted.length, 0);
+  assert.ok(!offered(follower, state).has(id + 'follow'));
+  waiting(owner, site, world.minute);
+  waiting(follower, site, world.minute);
+  assert.ok(startChosen(owner, state, id + 'practice', { id: 'practice' }));
+  const visit = advance(state, 60);
+  assert.ok(happened(visit, 'secret').some(e => e.text.includes(follower.name + ' saw ' + owner.name)));
+  assert.ok(offered(follower, state).has(id + 'follow'));
+  const next = structuredClone(state);
+  waiting(owner, place(map, owner.home), world.minute);
+  assert.ok(startChosen(follower, state, id + 'follow', { id: 'watch' }));
+  assert.ok(happened(advance(state, 30), 'secret').some(e => e.text.includes('saw nothing')));
+  assert.ok(book(world).matters[m.id]);
+  next.world.minute += 1440;
+  const host = byId(next, owner.id), guest = byId(next, follower.id);
+  for (const x of [host, guest]) waiting(x, site, next.world.minute);
+  assert.ok(startChosen(host, next, id + 'practice', { id: 'second' }));
+  assert.ok(startChosen(guest, next, id + 'follow', { id: 'watch' }));
+  assert.ok(happened(advance(next, 30), 'secret').some(e => e.text.includes('found ' + host.name)));
+  assert.equal(book(next.world).matters[m.id], undefined);
+});
+
+test('an anonymous gift has to be delivered and discovered before a resident can watch for its giver', () => {
+  const state = lively(), { world, actors: [owner, giver], map } = state;
+  world.minute = 420;
+  delete owner.spouse;
+  delete giver.spouse;
+  const site = place(map, owner.home);
+  const m = openMatter(state, 'admirer', { owner, other: giver, hours: 96, data: { left: [], found: 0 } });
+  const id = 'matter:' + m.id + ':';
+  waiting(owner, place(map, 'hall'), world.minute);
+  waiting(giver, site, world.minute);
+  assert.equal(offered(owner, state).has(id + 'watch'), false);
+  assert.ok(startChosen(giver, state, id + 'leave', { id: 'gift' }));
+  advance(state, 15);
+  assert.equal(m.data.left.length, 1);
+  assert.equal(m.data.found, 0);
+  waiting(owner, site, world.minute);
+  advance(state);
+  assert.equal(m.data.found, 1);
+  assert.ok(offered(owner, state).has(id + 'watch'));
+  waiting(giver, place(map, 'hall'), world.minute);
+  assert.ok(startChosen(owner, state, id + 'watch', { id: 'watch' }));
+  assert.equal(happened(advance(state, 32), 'admirer').length, 0);
+  assert.ok(book(world).matters[m.id]);
+});
+
+test('a leaked confidence that never reaches its owner cannot cause a confrontation', () => {
+  const state = lively(), { world, actors: [owner, other], map } = state;
+  world.minute = 600;
+  for (const actor of [owner, other]) waiting(actor, place(map, 'hall'), world.minute);
+  const m = openMatter(state, 'slip', { owner, other, hours: 72, data: { via: 'a neighbour' } });
+  world.minute += 240;
+  assert.equal(offered(owner, state).has('matter:' + m.id + ':confront'), false);
+  m.data.learned = true;
+  assert.ok(offered(owner, state).has('matter:' + m.id + ':confront'));
+});
+
+test('only a participant or previous listener can pass along a tale', () => {
+  const { world, actors: [a, b, c] } = lively();
+  talk(world, 'an otter was seen', [a.id]);
+  world.minute += 120;
+  assert.equal(fresh(world, b, c).length, 0);
+  const [story] = fresh(world, a, b);
+  story.heard.push(b.id);
+  assert.equal(fresh(world, b, c)[0].id, story.id);
+  assert.equal(fresh(world, a, b).length, 0);
+});
+
+test('the same pilot deadline survives restarts and clears an in-flight activity at the boundary', () => {
+  const state = lively(), { world, actors: [actor, other] } = state;
+  configureHappenings(world, 'pilot');
+  const end = world.happeningsPilot.end;
+  assert.equal(end - world.minute, 7 * DAY);
+  world.minute = end - 1;
+  configureHappenings(world, 'pilot');
+  const m = openMatter(state, 'thanks', { owner: actor, other, data: { forWhat: 'helping' } });
+  actor.action = { kind: 'matter', matterId: m.id, response: 'return', target: other.home, label: 'Visiting', phase: 'working', remaining: 1 };
+  actor.needs.tedium = 94;
+  assert.equal(advance(state).some(e => e.outcome?.happening), false);
+  assert.equal(world.happenings, undefined);
+  assert.equal(actor.needs.tedium, undefined);
+  assert.ok(!availableActions(actor, state).has('matter:' + m.id + ':return'));
+  assert.equal(actor.action.kind === 'matter', false);
+  configureHappenings(world, 'pilot');
+  assert.equal(world.happenings, undefined);
+  assert.equal(world.happeningsPilot.end, end);
+});
+
+test('firsthand discoveries, opposing stances and broken promises remain public while repeated reports fade', () => {
+  const { world } = lively();
+  const reports = [
+    ['observation', { discoveredForage: 'hazels' }],
+    ['civic', { civic: 'position', proposalKey: 'cottage', position: 'support' }],
+    ['civic', { civic: 'position', proposalKey: 'cottage', position: 'oppose' }],
+    ['social', { verb: 'broken', requestId: 'bake' }],
+    ['social', { verb: 'share', fact: { id: 'oven-1' } }],
+    ['social', { verb: 'share', fact: { id: 'oven-1' } }]
+  ].map(([type, outcome], i) => ({ type, outcome, minute: world.minute + i, text: 'Entry ' + String.fromCharCode(65 + i) }));
+  judge(world, reports);
+  assert.deepEqual(reports.map(e => e.salience >= PUBLIC), [true, true, true, true, true, false]);
+});
+
+test('a strayed beast is kept by whoever takes it in until its owner comes', () => {
+  const state = lively(), { world, actors } = state, events = [], emit = (type, text, actorIds, outcome) => events.push({ type, text, actorIds, outcome });
+  advance(state);
+  world.minute = 9 * 60;
+  const green = place(state.map, 'green');
+  for (const x of actors) waiting(x, green, world.minute);
+  assert.notEqual(beginIncident('stray', state, emit), false);
+  const m = Object.values(book(world).matters).find(x => x.kind === 'stray'), keeper = byId(state, m.data.open[0]), other = byId(state, m.data.open[1]);
+  const id = 'matter:' + m.id + ':take';
+  assert.ok(offered(keeper, state).has(id) && offered(other, state).has(id));
+  assert.ok(startChosen(keeper, state, id, { id: 'take' }));
+  const taken = [];
+  for (let i = 0; i < 40 && keeper.action.kind === 'matter'; i++) taken.push(...advance(state));
+  assert.match(happened(taken, 'stray')[0].text, / caught the strayed /);
+  assert.equal(offered(other, state).size, 0, 'it is spoken for');
+  assert.equal(m.owner, keeper.id);
+  const later = advance(state, m.data.comesAt - world.minute + 1);
+  const end = happened(later, 'stray').at(-1);
+  assert.match(end.text, /came looking for his|came for his|slipped the tether/);
+  assert.equal(book(world).matters[m.id], undefined);
+});

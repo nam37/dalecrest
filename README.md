@@ -50,6 +50,38 @@ Set `VILLAGE_SONGWRITING=1` and `PREVIEW_DATABASE=dalecrest_songwriting_preview`
 
 In a model-driven village with `VILLAGE_SONGWRITING=1`, set `VILLAGE_SONG_LEADS=1` to offer Robin notebook leads through the Decisions API. After a late round he can follow an observed change from the last three village days, meet the person involved, and use it for a song or put the idea aside. He can notice a neighbour doing different work than the day before, or a quiet worksite after seeing the same person there on two recent rounds. The lead competes with his other activities, and the Journal dates each step.
 
+## Happenings
+
+Set `VILLAGE_HAPPENINGS=1` and the village gains a life beyond its upkeep. Residents carry feelings about what has happened to them and keepsakes of it. Meetings are no longer only an exchange of news: people joke, quarrel, confide, read the weather, lay wagers and agree to meet. Incidents can arise through the day, such as a ewe in the kitchen garden, a child not home at dusk, a chimney fire, a false tale going round, or a challenge to be met on the green tomorrow at five. Residents can take up pastimes once their work is done, and some set out to make the village a bench or a swing that is there afterwards.
+
+Each of these is an option on a resident's menu, and the action model chooses whether to take it, exactly as it chooses their work. The engine decides what comes of it. A resident's panel shows what is on their mind and what they have kept. Leaving the switch unset gives the village as it was: the same seed replays minute for minute.
+
+For a seven-village-day trial, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
+
+Generated resident remarks are disabled by default and stay off for the live trial (`REMARK_TOKENS_PER_HOUR=0`). For a separate voice experiment a positive hourly allowance enables the worker. The admin token charts include its charges.
+
+The chronicle keeps firsthand discoveries, promises and the first position on each side of a motion. Repeated relays of the same observation stay in the full record.
+
+Review the trial by following a resident across days. Match an earlier event to a memory in a later applied decision's `menu_audit.happeningMemories`, inspect the alternatives in its stored request and link the selected action to a recorded outcome. A recalled memory alone proves exposure. A later choice specific to that matter gives stronger evidence of follow-through. The read-only query in `tools/happenings-pilot-review.sql` finds candidate chains at least a village day apart. Compare hunger, work, decision waits and token charges with the preceding seven village days.
+
+To see how much more there is to watch, replay a saved village both ways and have a model compare the two chronicles blind:
+
+```powershell
+node tools/interest.mjs path/to/snapshot.json --days 6 --seeds 3 --both --feed feeds.json
+```
+
+```powershell
+node --env-file=.env tools/voices-preview.mjs feeds.json voiced.json
+```
+
+```powershell
+node --env-file=.env tools/judge-interest.mjs voiced.json --span 5
+```
+
+The second command adds the remarks the goal model would have made. `--span 5` has the judge read five days at a sitting, as a visitor who comes back each day would, and its output lists which entries it stopped on.
+
+The replay answers residents' choices with a stand-in fitted to the live village's recorded decisions. `tools/calibrate-happenings.mjs` asks the real Decisions API about the new kinds of option and stores the rates the stand-in uses.
+
 `node tools/simulate.mjs 60` runs sixty village days without a database and prints what was decided and built.
 
 To watch the model-driven path without spending tokens, run a village whose decisions are answered by a script. It uses its own database and port 4175, and contacts no model.

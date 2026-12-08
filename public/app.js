@@ -355,6 +355,10 @@ function renderProfile(actor) {
   const ended=(actor.goalHistory||[]).filter(g=>['met','missed','overtaken'].includes(g.status)).slice(-2).reverse()
     .map(g=>el('p','reason',{met:'Met',missed:'Missed',overtaken:'Overtaken'}[g.status]+' '+date(g.settled)+': '+g.text));
   detail.append(block('Goals',...(goalRows.length?goalRows:(actor.desires||[]).map(d=>el('p','goal',d.label))),...ended));
+  // How the day sits with them, and what they have kept. Present only where happenings are switched on.
+  const moods=(actor.moods||[]).filter(m=>m.until>state.world.minute);
+  if(moods.length) detail.append(block('On their mind',...moods.map(m=>el('p','goal',(moodWords[m.kind]||m.kind)+(m.whom?' towards '+m.whom:'')+': '+m.cause+'.'))));
+  if(state.world.happenings && actor.keepsakes?.length) detail.append(block('Keepsakes',...actor.keepsakes.map(k=>el('p','goal',k.name[0].toUpperCase()+k.name.slice(1)+(k.note?' · '+k.note:'')))));
   const needs=block('Current needs');
   for(const [key,val] of Object.entries(actor.needs)){
     const n=Math.round(val), row=el('div',n>=70?'need urgent':'need'), track=el('span','track'), fill=el('i');
@@ -364,6 +368,7 @@ function renderProfile(actor) {
   }
   detail.append(needs);
 }
+const moodWords={sore:'Sore',low:'Low',ashamed:'Ashamed',worried:'Worried',shaken:'Shaken',envious:'Envious',proud:'Proud',cheerful:'In good spirits',grateful:'Grateful',hopeful:'Hopeful',content:'Content',restless:'Restless'};
 function renderAffairs() {
   const affairs=state.affairs||{works:[],talk:[]}, rows=[];
   const sitting = state.world.moot;

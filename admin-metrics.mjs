@@ -20,6 +20,8 @@ export async function readAdminMetrics(db) {
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
     UNION ALL SELECT actor_id, requested_at, 'anthropic', token_charge FROM dalecrest.goal_reviews
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
+    UNION ALL SELECT job->>'actorId', requested_at, 'anthropic', token_charge FROM dalecrest.remarks
+      WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
     UNION ALL SELECT session->>'actorId', requested_at, 'anthropic', token_charge FROM dalecrest.song_drafts
       WHERE token_charge IS NOT NULL AND requested_at ${timeRange}
   ), charges AS (
