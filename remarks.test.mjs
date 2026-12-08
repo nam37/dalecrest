@@ -4,7 +4,17 @@ import test from 'node:test';
 import pg from 'pg';
 import { createVillage } from './sim.mjs';
 import { book, told } from './engine/happenings.mjs';
-import { readRemark, remarkBody, screenRemark } from './remarks.mjs';
+import { readRemark, remarkBody, remarkBudget, screenRemark } from './remarks.mjs';
+
+test('the pilot remark allowance applies only in pilot mode', () => {
+  const env = { VILLAGE_HAPPENINGS: 'pilot', PILOT_REMARK_TOKENS_PER_HOUR: '2000' };
+  assert.equal(remarkBudget(env), 2000);
+  for (const mode of ['1', '0', '']) assert.equal(remarkBudget({ ...env, VILLAGE_HAPPENINGS: mode }), 0);
+  env.REMARK_TOKENS_PER_HOUR = '4000';
+  assert.equal(remarkBudget({ ...env, VILLAGE_HAPPENINGS: '1' }), 4000);
+  assert.equal(remarkBudget({ ...env, PILOT_REMARK_TOKENS_PER_HOUR: '' }), 4000);
+  for (const value of ['0', '-1', '2.5', 'invalid']) assert.equal(remarkBudget({ ...env, PILOT_REMARK_TOKENS_PER_HOUR: value }), 0);
+});
 
 const response = (remark, stop = 'end_turn') => JSON.stringify({ stop_reason: stop, usage: { input_tokens: 400, output_tokens: 40 }, content: [{ type: 'text', text: JSON.stringify({ remark }) }] });
 

@@ -58,7 +58,7 @@ Each of these is an option on a resident's menu, and the action model chooses wh
 
 For a seven-village-day trial, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
 
-Generated resident remarks are disabled by default and stay off for the live trial (`REMARK_TOKENS_PER_HOUR=0`). For a separate voice experiment a positive hourly allowance enables the worker. Each speaker is asked to leave unexplained events unexplained. The worker and replay preview screen unfamiliar capitalized words within sentences against the event and its earlier turns. The admin token charts include the worker’s charges.
+Generated resident remarks are off by default (`REMARK_TOKENS_PER_HOUR=0`). For the seven-day trial, `PILOT_REMARK_TOKENS_PER_HOUR=2000` gives the worker an allowance per rolling real hour until the saved village deadline. This override applies only in pilot mode. Each speaker is asked to leave unexplained events unexplained. The worker and replay preview screen unfamiliar capitalized words within sentences against the event and its earlier turns. The admin token charts include the worker’s charges.
 
 During the pilot, the public chronicle carries each wild patch’s first discovery and each forager’s first find. It also carries promises kept or broken and the first position on each side of a motion. Repeat discoveries and relays stay in the full record.
 

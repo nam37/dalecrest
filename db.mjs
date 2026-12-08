@@ -12,7 +12,7 @@ import { knowledgeSchema, writeGoals, writeObservations } from './knowledge.mjs'
 import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews.mjs';
 import { claimSongDraft, queueSongDrafts, settleSongDraft, songDraftSchema } from './song-drafts.mjs';
 import { configureHappenings, clearHappenings } from './engine/happenings.mjs';
-import { claimRemark, queueRemarks, settleRemark, remarkSchema } from './remarks.mjs';
+import { claimRemark, queueRemarks, settleRemark, remarkBudget, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
 import { historySchema, collectPresence, writePresence } from './village-history.mjs';
 import { eventMootKey, recordIndexes } from './record-pages.mjs';
@@ -314,7 +314,7 @@ async function tick(db) {
   await writeSteps(db, steps, chronicle, traces, world.minute);
   await writeActivities(db, records);
   await queueSongDrafts(db, songDrafts);
-  if (Number(process.env.REMARK_TOKENS_PER_HOUR || 0) > 0 && world.happenings) await queueRemarks(db, world);
+  if (world.happenings && remarkBudget() > 0) await queueRemarks(db, world);
   else if (world.haps?.say?.length) world.haps.say = [];
   timer.mark('records');
   const pace = clockPace(world.minute, process.env);
@@ -487,7 +487,7 @@ export async function draftSongOnce({ key = process.env.CLAUDE_KEY?.trim(), requ
 // One remark by a resident on something that has just happened to them. Claimed and settled under the
 // clock's lock, sent without it. Without a key, or with happenings off, nobody is asked.
 export async function voiceRemarkOnce({ key = process.env.CLAUDE_KEY?.trim(), request = fetch, model = goalModel,
-  budget = Number(process.env.REMARK_TOKENS_PER_HOUR ?? 0) } = {}) {
+  budget = remarkBudget() } = {}) {
   if (!['1','pilot'].includes(process.env.VILLAGE_HAPPENINGS) || !key || !Number.isSafeInteger(budget) || budget <= 0) return;
   const claim = await transaction(async db => claimRemark(db, await lockedVillage(db), { budget, model }));
   if (!claim) return;

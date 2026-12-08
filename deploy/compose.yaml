@@ -44,6 +44,7 @@ services:
       VILLAGE_SONG_LEADS: ${VILLAGE_SONG_LEADS:-0}
       VILLAGE_HAPPENINGS: ${VILLAGE_HAPPENINGS:-0}
       REMARK_TOKENS_PER_HOUR: ${REMARK_TOKENS_PER_HOUR:-0}
+      PILOT_REMARK_TOKENS_PER_HOUR: ${PILOT_REMARK_TOKENS_PER_HOUR:-}
     depends_on:
       db: { condition: service_healthy }
     networks: [database, web]

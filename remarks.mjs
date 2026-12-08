@@ -18,6 +18,12 @@ const maxTokens = 2048, expected = 500;
 // A remark that arrives long after the event reads as an afterthought.
 const STALE_AFTER = 180;
 
+export function remarkBudget(env = process.env) {
+  const pilot = env.VILLAGE_HAPPENINGS === 'pilot' && env.PILOT_REMARK_TOKENS_PER_HOUR;
+  const budget = Number(pilot || env.REMARK_TOKENS_PER_HOUR || 0);
+  return Number.isSafeInteger(budget) && budget > 0 ? budget : 0;
+}
+
 // Moves what the engine queued this tick into the table, and empties the engine's list.
 export async function queueRemarks(db, world) {
   const jobs = world.haps?.say;
