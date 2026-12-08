@@ -236,7 +236,7 @@ defineMatter('secret', {
     }
     const telling = action.response === 'tell', other = telling ? byId(state, action.peerId) : owner;
     if (!telling) m.data.went.push(actor.id);
-    if (!other || !together(actor, other) || (!telling && !(owner.action.matterId === m.id && owner.action.response === 'practice' && owner.action.phase === 'working'))) {
+    if (!other || !((telling && action.met != null) || together(actor, other)) || (!telling && !(owner.action.matterId === m.id && owner.action.response === 'practice' && owner.action.phase === 'working'))) {
       if (!telling) told(state, emit, { text: actor.name + ' watched at ' + m.data.placeName + ' and saw nothing of the private outing.',
         ids: [actor.id], kind: 'secret', notable: 2, thread: m.id, site: action.target });
       return;

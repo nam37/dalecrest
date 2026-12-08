@@ -382,8 +382,8 @@ defineMatter('missing', {
 defineMatter('amends', {
   says: (actor, m) => m.owner === actor.id ? 'I owe ' + m.otherName + ' something for ' + m.data.why + '.' : null,
   choices(actor, m, state) {
-    const other = m.owner === actor.id && byId(state, m.other);
-    return other ? [{ key: 'amends', label: 'Making it up to ' + other.name, target: other.home, minutes: 10, peerId: other.id,
+    const other = m.owner === actor.id && byId(state, m.other), at = other && whereabouts(state, other);
+    return at ? [{ key: 'amends', label: 'Making it up to ' + other.name, target: at.id, minutes: 10, peerId: other.id,
       describe: 'Take ' + other.name + ' something to make up for ' + m.data.why, score: 48 + (has(actor, 'generous') ? 12 : 0), reason: 'I owe ' + first(other) + ' for it.' }] : [];
   },
   finish(actor, m, action, state, emit) {
@@ -410,7 +410,10 @@ defineMatter('laidUp', {
   choices(actor, m, state) {
     const owner = byId(state, m.owner);
     if (!owner || !open(m, actor) || m.data.came.includes(actor.id)) return [];
-    return [{ key: 'visit', label: 'Looking in on ' + owner.name, target: owner.home, minutes: 16, peerId: owner.id,
+    // Someone laid up is called on where they lie. Once they are up and about, wherever they are.
+    const abed = owner.action.kind === 'rest' && owner.action.phase !== 'travelling', site = abed ? place(state.map, owner.action.target) : whereabouts(state, owner);
+    if (!site) return [];
+    return [{ key: 'visit', label: 'Looking in on ' + owner.name, target: site.id, minutes: 16, peerId: owner.id, ...(abed && { abed }),
       describe: 'Look in on ' + owner.name + ', who ' + m.data.why + ', and take something to ease them', score: 50 + (has(actor, 'generous') ? 14 : 0), reason: first(owner) + ' could use a visit.' }];
   },
   finish(actor, m, action, state, emit) {
@@ -442,9 +445,10 @@ defineMatter('scamp', {
   choices(actor, m, state) {
     const parent = m.owner === actor.id && byId(state, m.other);
     if (!parent) return [];
+    // There is nobody to walk the child home to unless the parent is at home.
     return [
-      { key: 'home', label: 'Walking ' + m.data.child + ' home to ' + parent.name, target: parent.home, minutes: 8, peerId: parent.id,
-        describe: 'Walk ' + m.data.child + ' home to ' + parent.name + ' and say what ' + m.data.pronoun + ' was caught doing', score: 46, reason: 'The parents should hear of it.' },
+      ...(whereabouts(state, parent)?.id === parent.home ? [{ key: 'home', label: 'Walking ' + m.data.child + ' home to ' + parent.name, target: parent.home, minutes: 8, peerId: parent.id,
+        describe: 'Walk ' + m.data.child + ' home to ' + parent.name + ' and say what ' + m.data.pronoun + ' was caught doing', score: 46, reason: 'The parents should hear of it.' }] : []),
       { key: 'chore', label: 'Setting ' + m.data.child + ' to a chore for it', target: m.data.place, minutes: 20,
         describe: 'Set ' + m.data.child + ' to sweeping up as a punishment, and say nothing to the parents', score: 42 + (has(actor, 'steadfast') ? 8 : 0), reason: 'A chore will teach more than a scolding.' },
     ];

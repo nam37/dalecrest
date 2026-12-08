@@ -4,7 +4,7 @@
 // an outcome the engine decides: a fish, a finished spoon, a tune that finally comes right. Things made
 // can be given away, and some pastimes build over many sittings. See happenings.mjs for shared rules.
 import { roll, chance, pick, draw, first, has, bond, trust, feel, feels, unfeel, talk, told, tally, keep, vary, openMatter, closeMatter, defineMatter, matterBetween,
-  byId, quirk, book, relieve } from './happenings.mjs';
+  byId, quirk, book, relieve, whereabouts } from './happenings.mjs';
 import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
 import { place, placesOf } from './roads.mjs';
@@ -278,7 +278,8 @@ defineMatter('gift', {
     const rift = Object.values(book(state.world).matters).find(r => r.kind === 'rift' && (r.owner === actor.id || r.other === actor.id));
     const estranged = rift && byId(state, rift.owner === actor.id ? rift.other : rift.owner);
     const dear = state.actors.filter(a => a !== actor && a !== estranged && warmthOf(actor, a.id) >= 35).sort((x, y) => (y.id === actor.spouse) - (x.id === actor.spouse) || warmthOf(actor, y.id) - warmthOf(actor, x.id)).slice(0, 2);
-    return [...(estranged ? [estranged] : []), ...dear].map(to => ({ key: 'to-' + to.id, label: 'Giving ' + to.name + ' ' + m.data.item, target: to.home, minutes: 8, peerId: to.id,
+    // A gift is put into the hands of the one it is for.
+    return [...(estranged ? [estranged] : []), ...dear].filter(to => whereabouts(state, to)).map(to => ({ key: 'to-' + to.id, label: 'Giving ' + to.name + ' ' + m.data.item, target: whereabouts(state, to).id, minutes: 8, peerId: to.id,
       describe: 'Take ' + m.data.item + ' to ' + to.name + ' as a gift' + (to === estranged ? ', to make peace after your quarrel' : ''),
       score: 36 + (has(actor, 'generous') ? 12 : 0) + (to === estranged ? 6 : 0), reason: 'It would please ' + first(to) + '.' }));
   },

@@ -9,7 +9,7 @@
 // village with the switch off replays exactly as before.
 import { warm, rely, warmthOf } from './bonds.mjs';
 import { remember } from './memory.mjs';
-import { place } from './roads.mjs';
+import { place, route, walkingSpeed } from './roads.mjs';
 
 const DAY = 1440;
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
@@ -60,8 +60,11 @@ export function draw(world, rows) {
 }
 export const first = actor => actor.name.split(' ')[0];
 export const byId = (state, id) => state.actors.find(a => a.id === id);
-export const together = (a, b) => a.action.target === b.action.target && b.action.phase !== 'travelling'
-  && b.action.kind !== 'rest' && Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= 4;
+// abed counts someone resting where they are, for a caller who has come to their bedside.
+export const together = (a, b, abed = false) => a.action.target === b.action.target && b.action.phase !== 'travelling'
+  && (abed || b.action.kind !== 'rest') && Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= 4;
+// Where someone can be found just now. Nowhere while they are on the road or resting.
+export const whereabouts = (state, other) => other.action.phase === 'travelling' || other.action.kind === 'rest' ? null : place(state.map, other.action.target);
 export const has = (actor, trait) => actor.traits?.includes(trait);
 const hash = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
 // A fixed number from 0 to 1 for a resident and a salt: the same answer every time it is asked.
@@ -248,6 +251,21 @@ export const matterBetween = (world, a, b, kind) => Object.values(book(world).ma
 // Calls a fresh choice for these residents the next time one of their activities ends.
 export function nudge(state, ids) { for (const id of ids) { const a = byId(state, id); if (a) a.lastMatterAt = state.world.minute; } }
 
+// Whether the one an errand is for will still be where they are when the caller gets there. Someone
+// about to move on is not set out after: the errand comes up again once they have settled somewhere.
+const SLACK = 3;
+function willKeep(actor, peer, choice, map) {
+  if (!peer) return false;
+  // Someone standing right here can be spoken to before they have time to go anywhere.
+  if (choice.target === peer.action.target && together(actor, peer)) return true;
+  if (peer.action.phase !== 'working') return false;
+  const from = [actor.position.x, actor.position.y], path = choice.onSpot ? null : route(map, from, choice.target);
+  if (!choice.onSpot && !path) return false;
+  let distance = 0, last = from;
+  for (const point of path?.pts || []) { distance += Math.hypot(point[0] - last[0], point[1] - last[1]); last = point; }
+  return peer.action.remaining >= Math.ceil(distance / walkingSpeed(actor)) + SLACK;
+}
+
 // What a resident can do about the matters that concern them. add(id, action, score, reason) receives
 // each: the score and reason are for villages run on local rules.
 export function matterChoices(actor, state, add) {
@@ -258,6 +276,7 @@ export function matterChoices(actor, state, add) {
     const spec = KINDS[matter.kind];
     for (const choice of spec?.choices?.(actor, matter, state) || []) {
       if (!choice.onSpot && !place(map, choice.target)) continue;
+      if (choice.peerId && !choice.abed && !['tryst', 'forfeit'].includes(matter.kind) && !willKeep(actor, byId(state, choice.peerId), choice, map)) continue;
       const { key, score = 50, reason = '', minutes = 20, ...action } = choice;
       add('matter:' + matter.id + ':' + key, { kind: 'matter', matterId: matter.id, response: key, remaining: minutes, ...action }, score, reason);
     }
@@ -272,7 +291,7 @@ export function finishMatter(actor, state, emit) {
   const peerId = actor.action.peerId;
   if (peerId && matter.kind !== 'tryst' && matter.kind !== 'forfeit') {
     const peer = byId(state, peerId);
-    if (!peer || !together(actor, peer)) {
+    if (!peer || !(actor.action.met != null || together(actor, peer, actor.action.abed))) {
       if (peer) told(state, emit, { text: actor.name + ' called for ' + peer.name + ' but did not meet them.',
         ids: [actor.id], kind: 'missedMeeting', thread: matter.id, notable: 1 });
       return;
@@ -284,6 +303,14 @@ export function finishMatter(actor, state, emit) {
 // Called each minute: matters whose time has run out settle themselves, and kinds with a clock tick.
 export function tickMatters(state, emit) {
   const { world } = state, minute = world.minute;
+  // Someone who has come to see another has met them once the two stand together, whether that is
+  // on arrival or a little after. What they came to do still takes its time.
+  for (const actor of state.actors) {
+    const action = actor.action;
+    if (action.kind !== 'matter' || !action.peerId || action.met != null || action.phase !== 'working') continue;
+    const peer = byId(state, action.peerId);
+    if (peer && together(actor, peer, action.abed)) action.met = minute;
+  }
   for (const matter of Object.values(book(world).matters)) {
     const spec = KINDS[matter.kind];
     spec?.tick?.(matter, state, emit);

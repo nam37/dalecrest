@@ -3,7 +3,7 @@
 // watching. Somebody's boots turn up on the barn ridge, and the joke is paid back. Posies appear on a
 // doorstep. Each is a matter (see happenings.mjs) with stages, begun as one of the day's incidents.
 import { roll, chance, pick, first, has, affinity, bond, trust, feel, unfeel, talk, told, tally, keep, openMatter, closeMatter, defineMatter,
-  byId, nudge, quirk, book, relieve, owe } from './happenings.mjs';
+  byId, nudge, quirk, book, relieve, owe, together } from './happenings.mjs';
 import { personAtVisitSite } from './visits.mjs';
 import { warmthOf } from './bonds.mjs';
 import { place, placesOf } from './roads.mjs';
@@ -196,14 +196,25 @@ registerIncident('challenge', { every: 3, weight: (state, x) => x.h >= 8 && x.h 
 const JOKES = [['set {v}’s boots on the ridge of the barn', 'boots on the barn ridge'], ['chalked a long-nosed face on {v}’s door', 'face chalked on the door'], ['tied {v}’s door-latch shut with a withy from outside', 'latch tied shut'],
   ['stopped {v}’s chimney-top with a turf, and the cottage filled with smoke', 'turf in the chimney'], ['hung {v}’s washing in the big ash, a garment to a branch', 'washing in the ash tree'],
   ['put a dead mole in {v}’s dinner pail', 'mole in the dinner pail'], ['dressed the scarecrow in {v}’s second-best hood and stood it at {v}’s gate', 'scarecrow at the gate']];
+// A trick is played on a cottage with nobody awake in it to see.
+const unwatched = (state, home) => !state.actors.some(a => a.home === home && personAtVisitSite(a, place(state.map, home)));
 defineMatter('joke', {
-  says: (actor, m) => m.owner !== actor.id || m.stage === 'undiscovered' ? null : m.stage === 'known' ? 'It was ' + m.otherName + ' who ' + m.data.deed + '. I have not answered it.' : 'Somebody ' + m.data.deed + ', and I do not yet know who.',
+  says: (actor, m) => m.stage === 'planned' ? (m.other === actor.id ? 'I have thought of a trick to play on ' + m.ownerName + ': the ' + m.data.short + '.' : null)
+    : m.owner !== actor.id || m.stage === 'undiscovered' ? null : m.stage === 'known' ? 'It was ' + m.otherName + ' who ' + m.data.deed + '. I have not answered it.' : 'Somebody ' + m.data.deed + ', and I do not yet know who.',
   choices(actor, m, state) {
+    // Until somebody goes and does it, a trick is only a thought.
+    if (m.stage === 'planned') {
+      const victim = m.other === actor.id && byId(state, m.owner);
+      if (!victim || !place(state.map, victim.home) || !unwatched(state, victim.home)) return [];
+      return [{ key: 'play', label: 'Playing a trick on ' + victim.name, target: victim.home, minutes: 15,
+        describe: 'Go to ' + victim.name + '’s cottage while nobody is about and play the trick you have thought of: the ' + m.data.short,
+        score: 34 + (has(actor, 'restless') ? 10 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'It is too good a trick to waste.' }];
+    }
     const joker = m.owner === actor.id && m.stage === 'known' && byId(state, m.other), where = joker && whereabouts(state, joker);
     // A joke is best answered after a night's thought.
     if (!joker || state.world.minute - m.data.knownAt < 300) return [];
     return [...(where ? [{ key: 'laugh', label: 'Laughing it off with ' + joker.name, target: where.id, minutes: 10, peerId: joker.id, describe: 'Find ' + joker.name + ', own that the joke was a good one, and laugh it off', score: 30 + (has(actor, 'generous') ? 12 : 0), reason: 'It was well done.' }] : []),
-      { key: 'repay', label: 'Paying ' + joker.name + ' back in kind', target: joker.home, minutes: 25, describe: 'Go to ' + joker.name + '’s cottage while it is empty and pay the joke back in kind', score: 32 + (has(actor, 'restless') ? 12 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'One good turn deserves another.' }];
+      ...(unwatched(state, joker.home) ? [{ key: 'repay', label: 'Paying ' + joker.name + ' back in kind', target: joker.home, minutes: 25, describe: 'Go to ' + joker.name + '’s cottage while it is empty and pay the joke back in kind', score: 32 + (has(actor, 'restless') ? 12 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'One good turn deserves another.' }] : [])];
   },
   tick(m, state, emit) {
     const { world } = state, victim = byId(state, m.owner), joker = byId(state, m.other);
@@ -213,6 +224,7 @@ defineMatter('joke', {
       m.data.knownAt = world.minute;
       told(state, emit, { text: victim.name + ' discovered the ' + m.data.short + ' at home.', ids: [victim.id], kind: 'joke', notable: 3, thread: m.id });
     }
+    if (m.stage === 'planned' && hour(world.minute) === 6.5) nudge(state, [joker.id]);
     if (m.stage === 'known' && world.minute === m.data.knownAt + 300) nudge(state, [victim.id]);
     if (m.stage !== 'unknown' || world.minute < m.data.knownAt || hour(world.minute) < 6 || hour(world.minute) > 20) return;
     if (!personAtVisitSite(victim, place(state.map, joker.action.target)) || !near(victim, joker) || joker.action.kind === 'rest' || joker.action.phase === 'travelling') return;
@@ -223,6 +235,20 @@ defineMatter('joke', {
   finish(actor, m, action, state, emit) {
     const { world } = state, joker = byId(state, m.other);
     if (!joker) return closeMatter(world, m);
+    if (action.response === 'play') {
+      const victim = byId(state, m.owner);
+      if (!victim || m.stage !== 'planned') return;
+      relieve(actor, 25);
+      m.due = Math.max(m.due, world.minute + 44 * 60);
+      // Whoever comes home while it is being done sees who did it.
+      if (together(actor, victim)) {
+        m.stage = 'known';
+        m.data.knownAt = world.minute;
+        return told(state, emit, { text: actor.name + ' ' + m.data.said + ', and ' + first(victim) + ' came home in time to see who did it.', ids: [actor.id, victim.id], kind: 'joke', notable: 5, thread: m.id, site: victim.home });
+      }
+      m.stage = 'undiscovered';
+      return told(state, emit, { text: actor.name + ' ' + m.data.said + '.', ids: [actor.id], kind: 'joke', notable: 4, thread: m.id, site: victim.home });
+    }
     if (action.response === 'laugh') {
       if (!near(actor, joker)) return;
       bond(state, actor, joker, 6, { earned: true, text: 'We laughed over the ' + m.data.short + '.' });
@@ -246,11 +272,12 @@ defineMatter('joke', {
 });
 registerIncident('joke', { every: 3, weight: (state, x) => x.h <= 9 && !matters(state.world, 'joke').length ? 7 : 0, begin(state, emit) {
   const { world } = state, joker = pick(world, state.actors.filter(a => has(a, 'gregarious') || has(a, 'restless')));
-  const victim = joker && pick(world, state.actors.filter(a => a !== joker && a.home !== joker.home && personAtVisitSite(joker, place(state.map, a.home)) && affinity(state, a, joker) > -0.3 && !a.illness));
+  const victim = joker && pick(world, state.actors.filter(a => a !== joker && a.home !== joker.home && place(state.map, a.home) && affinity(state, a, joker) > -0.3 && !a.illness));
   if (!victim) return false;
   const [deed, short] = pick(world, JOKES), said = deed.replaceAll('{v}', victim.name);
-  const m = openMatter(state, 'joke', { owner: victim, other: joker, hours: 44, stage: 'undiscovered', data: { deed: said.replaceAll(victim.name + '’s', 'my'), short, round: 0 }, nudge: false });
-  told(state, emit, { text: joker.name + ' ' + said + '.', ids: [joker.id], kind: 'joke', notable: 4, thread: m.id, site: victim.home });
+  // Nothing has happened yet. The trick is the joker's to play or to think better of.
+  openMatter(state, 'joke', { owner: victim, other: joker, hours: 30, stage: 'planned', data: { deed: said.replaceAll(victim.name + '’s', 'my'), said, short, round: 0 }, nudge: false });
+  nudge(state, [joker.id]);
 } });
 
 // ---------------------------------------------------------------- tokens on a doorstep

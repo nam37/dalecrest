@@ -473,10 +473,12 @@ defineMatter('loan', {
   choices(actor, m, state) {
     const borrower = byId(state, m.owner), lender = byId(state, m.other);
     if (!borrower || !lender) return [];
-    if (actor === borrower && state.world.minute - m.since >= 300) return [{ key: 'return', label: 'Taking back ' + lender.name + '’s ' + m.data.item, target: lender.home, minutes: 8, peerId: lender.id,
-      describe: 'Take the borrowed ' + m.data.item + ' back to ' + lender.name + '’s door', score: 44 + (has(actor, 'steadfast') ? 12 : 0) + (m.stage === 'overdue' ? 14 : 0), reason: 'The ' + m.data.item + ' I borrowed should go back.' }];
-    if (actor === lender && m.stage === 'overdue') return [{ key: 'fetch', label: 'Fetching my ' + m.data.item + ' back from ' + borrower.name, target: borrower.home, minutes: 10, peerId: borrower.id,
-      describe: 'Call at ' + borrower.name + '’s door for the ' + m.data.item + ' they borrowed and have not returned', score: 47, reason: 'My ' + m.data.item + ' is overdue.' }];
+    // A thing borrowed goes back into its owner's hands, wherever they are to be found.
+    const lenderAt = whereabouts(state, lender), borrowerAt = whereabouts(state, borrower);
+    if (actor === borrower && lenderAt && state.world.minute - m.since >= 300) return [{ key: 'return', label: 'Taking back ' + lender.name + '’s ' + m.data.item, target: lenderAt.id, minutes: 8, peerId: lender.id,
+      describe: 'Take the borrowed ' + m.data.item + ' back to ' + lender.name, score: 44 + (has(actor, 'steadfast') ? 12 : 0) + (m.stage === 'overdue' ? 14 : 0), reason: 'The ' + m.data.item + ' I borrowed should go back.' }];
+    if (actor === lender && borrowerAt && m.stage === 'overdue') return [{ key: 'fetch', label: 'Fetching my ' + m.data.item + ' back from ' + borrower.name, target: borrowerAt.id, minutes: 10, peerId: borrower.id,
+      describe: 'Go to ' + borrower.name + ' for the ' + m.data.item + ' they borrowed and have not returned', score: 47, reason: 'My ' + m.data.item + ' is overdue.' }];
     return [];
   },
   finish(actor, m, action, state, emit) {

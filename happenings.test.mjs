@@ -17,6 +17,11 @@ const waiting = (actor, site, minute) => {
   actor.position = { x: site.at[0], y: site.at[1] };
   actor.action = { kind: 'waiting', phase: 'waiting', target: site.id, remaining: 0, since: minute };
 };
+// Busy at something in one place for a good while yet.
+const settled = (actor, site, minutes = 180, kind = 'idle') => {
+  actor.position = { x: site.at[0], y: site.at[1] };
+  actor.action = { kind, phase: 'working', label: 'Busy', target: site.id, remaining: minutes };
+};
 const offered = (actor, state) => { const found = new Map(); matterChoices(actor, state, (id, action) => found.set(id, action)); return found; };
 const happened = (events, kind) => events.filter(e => e.outcome?.happening === kind);
 
@@ -209,7 +214,7 @@ test('a newcomer is called on, and a loaf goes round to a cottage without breakf
   const welcome = open().find(x => x.kind === 'newcomer');
   for (const x of [comer, caller]) waiting(x, hall, world.minute);
   const id = 'matter:' + welcome.id + ':call';
-  assert.ok(offered(caller, state).has(id) && !offered(comer, state).size);
+  assert.ok(offered(caller, state).has(id) && !offered(comer, state).has(id));
   assert.ok(startChosen(caller, state, id, { id: 'call' }));
   const events = [];
   for (let i = 0; i < 40 && caller.action.kind === 'matter'; i++) { waiting(comer, hall, world.minute); events.push(...advance(state)); }
@@ -365,4 +370,108 @@ test('a strayed beast is kept by whoever takes it in until its owner comes', () 
   const end = happened(later, 'stray').at(-1);
   assert.match(end.text, /came looking for his|came for his|slipped the tether/);
   assert.equal(book(world).matters[m.id], undefined);
+});
+
+test('an errand is run to where the person is, and holds once the two have met', () => {
+  const state = lively(), { world, map, actors: [debtor, creditor] } = state, hall = place(map, 'hall'), cottage = place(map, creditor.home);
+  world.minute = 10 * 60;
+  waiting(debtor, hall, world.minute);
+  const thanks = () => openMatter(state, 'thanks', { owner: debtor, other: creditor, hours: 60, data: { forWhat: 'a mended gate' }, nudge: false });
+  let m = thanks(), id = 'matter:' + m.id + ':return';
+  world.minute += 240;
+  // Nobody sets out after someone who is about to move on, or who is already on the road.
+  settled(creditor, cottage, 2);
+  assert.equal(offered(debtor, state).has(id), false);
+  settled(creditor, cottage);
+  creditor.action.phase = 'travelling';
+  assert.equal(offered(debtor, state).has(id), false);
+  settled(creditor, cottage);
+  assert.equal(offered(debtor, state).get(id).target, cottage.id, 'the errand goes to where they are, not to where they live');
+  assert.ok(startChosen(debtor, state, id, { id: 'thanks' }));
+  const events = [];
+  for (let i = 0; i < 200 && debtor.action.kind === 'matter'; i++) {
+    // Once the two have met, the one called on is free to go about their day.
+    if (debtor.action.met != null) settled(creditor, hall);
+    events.push(...advance(state));
+  }
+  assert.equal(happened(events, 'thanks').length, 1);
+  assert.equal(happened(events, 'missedMeeting').length, 0);
+  assert.equal(book(world).matters[m.id], undefined);
+  // Someone who has gone before the caller arrives was not met, and the errand stays open.
+  m = thanks(); id = 'matter:' + m.id + ':return';
+  world.minute += 240;
+  m.since = world.minute - 240;
+  waiting(debtor, hall, world.minute);
+  settled(creditor, cottage);
+  assert.ok(startChosen(debtor, state, id, { id: 'thanks-again' }));
+  settled(creditor, place(map, 'green') || hall);
+  const missed = [];
+  for (let i = 0; i < 200 && debtor.action.kind === 'matter'; i++) missed.push(...advance(state));
+  assert.equal(happened(missed, 'thanks').length, 0);
+  assert.equal(happened(missed, 'missedMeeting').length, 1);
+  assert.ok(book(world).matters[m.id]);
+});
+
+test('a neighbour laid up in bed can be looked in on where they lie', () => {
+  const state = lively(), { world, map, actors: [owner, caller] } = state, cottage = place(map, owner.home);
+  world.minute = 10 * 60;
+  const m = openMatter(state, 'laidUp', { owner, hours: 26, data: { why: 'is ill at home', open: [caller.id], came: [] }, nudge: false });
+  settled(owner, cottage, 300, 'rest');
+  waiting(caller, place(map, 'hall'), world.minute);
+  const id = 'matter:' + m.id + ':visit', visit = offered(caller, state).get(id);
+  assert.equal(visit.target, cottage.id);
+  assert.ok(startChosen(caller, state, id, { id: 'visit' }));
+  const events = [];
+  for (let i = 0; i < 200 && caller.action.kind === 'matter'; i++) { settled(owner, cottage, 300, 'rest'); events.push(...advance(state)); }
+  assert.match(happened(events, 'laidUp')[0].text, / looked in on /);
+  assert.equal(happened(events, 'missedMeeting').length, 0);
+  assert.deepEqual(m.data.came, [caller.id]);
+});
+
+test('a trick is only a thought until the joker goes and plays it on an unwatched cottage', () => {
+  const state = lively(), { world, map, actors } = state, hall = place(map, 'hall');
+  world.minute = 7 * 60;
+  for (const x of actors) waiting(x, hall, world.minute);
+  const begun = [];
+  assert.ok(beginIncident('joke', state, (type, text, actorIds, outcome) => begun.push({ text, outcome })));
+  assert.equal(begun.length, 0, 'nothing has happened yet');
+  const m = Object.values(book(world).matters).find(x => x.kind === 'joke');
+  assert.equal(m.stage, 'planned');
+  const joker = byId(state, m.other), victim = byId(state, m.owner), cottage = place(map, victim.home), id = 'matter:' + m.id + ':play';
+  assert.equal(offered(victim, state).size, 0, 'the one it is meant for knows nothing of it');
+  waiting(victim, cottage, world.minute);
+  assert.equal(offered(joker, state).has(id), false, 'not with somebody at home to see');
+  waiting(victim, hall, world.minute);
+  assert.equal(offered(joker, state).get(id).target, victim.home);
+  assert.ok(startChosen(joker, state, id, { id: 'trick' }));
+  const played = [];
+  for (let i = 0; i < 200 && joker.action.kind === 'matter'; i++) played.push(...advance(state));
+  assert.equal(happened(played, 'joke').length, 1);
+  assert.ok(happened(played, 'joke')[0].text.startsWith(joker.name + ' '));
+  assert.equal(m.stage, 'undiscovered');
+  waiting(joker, hall, world.minute);
+  waiting(victim, cottage, world.minute);
+  assert.match(happened(advance(state), 'joke')[0].text, / discovered the .+ at home\.$/);
+  assert.equal(m.stage, 'unknown');
+});
+
+test('a trick that is never played leaves no trace, and one played under its owner’s eye is known at once', () => {
+  const state = lively(), { world, map, actors: [victim, joker] } = state, hall = place(map, 'hall'), cottage = place(map, victim.home);
+  world.minute = 7 * 60;
+  for (const x of state.actors) waiting(x, hall, world.minute);
+  const plan = hours => openMatter(state, 'joke', { owner: victim, other: joker, hours, stage: 'planned', nudge: false,
+    data: { deed: 'put a dead mole in my dinner pail', said: 'put a dead mole in ' + victim.name + '’s dinner pail', short: 'mole in the dinner pail', round: 0 } });
+  const idle = plan(1);
+  assert.equal(happened(advance(state, 62), 'joke').length, 0);
+  assert.equal(book(world).matters[idle.id], undefined);
+  const m = plan(30);
+  for (const x of state.actors) waiting(x, hall, world.minute);
+  assert.ok(startChosen(joker, state, 'matter:' + m.id + ':play', { id: 'trick' }));
+  const played = [];
+  for (let i = 0; i < 200 && joker.action.kind === 'matter'; i++) {
+    if (joker.action.phase === 'working') waiting(victim, cottage, world.minute);
+    played.push(...advance(state));
+  }
+  assert.match(happened(played, 'joke')[0].text, / came home in time to see who did it\.$/);
+  assert.equal(m.stage, 'known');
 });

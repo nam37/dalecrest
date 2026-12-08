@@ -24,8 +24,8 @@ const TOKENS = ['a dish of baked apples', 'a pot of dripping', 'a pair of tallow
 defineMatter('thanks', {
   says: (actor, m) => m.owner === actor.id ? m.otherName + ' did me a kindness: ' + m.data.forWhat + '. I have not yet returned it.' : null,
   choices(actor, m, state) {
-    const other = m.owner === actor.id && state.world.minute - m.since >= 240 && byId(state, m.other);
-    return other ? [{ key: 'return', label: 'Taking ' + other.name + ' something by way of thanks', target: other.home, minutes: 10, peerId: other.id,
+    const other = m.owner === actor.id && state.world.minute - m.since >= 240 && byId(state, m.other), at = other && whereabouts(state, other);
+    return at ? [{ key: 'return', label: 'Taking ' + other.name + ' something by way of thanks', target: at.id, minutes: 10, peerId: other.id,
       describe: 'Take ' + other.name + ' a small gift from your own larder by way of thanks for ' + m.data.forWhat, score: 42 + (has(actor, 'generous') ? 12 : 0), reason: first(other) + ' did me a kindness.' }] : [];
   },
   tick(m, state) { if (state.world.minute - m.since === 240) nudge(state, [m.owner]); },
