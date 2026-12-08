@@ -13,7 +13,7 @@ import { registerIncident, helpers, children } from './incidents.mjs';
 import { registerEncounter } from './encounters.mjs';
 
 const DAY = 1440;
-const { up, whereabouts, hour, their, they, them, count, near, open } = helpers;
+const { up, whereabouts, hour, their, they, them, count, open } = helpers;
 const list = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
 const kinOf = (state, child) => child.parents.map(id => byId(state, id)).filter(Boolean);
 const childOf = child => (child.sex === 'f' ? 'girl' : 'boy');
@@ -178,7 +178,7 @@ defineMatter('rumour', {
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, source = byId(state, action.peerId);
-    if (!source || !near(actor, source)) return;
+    if (!source) return;
     if (chance(world, 0.5 + 0.2 * affinity(state, actor, source) + (has(source, 'generous') ? 0.15 : 0))) {
       feel(source, 'ashamed', world.minute, 24, 'the tale I started about ' + first(actor), actor);
       unfeel(actor, 'sore', source);
@@ -422,7 +422,7 @@ defineMatter('letdown', {
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, other = byId(state, action.peerId);
-    if (!other || !near(actor, other)) return;
+    if (!other) return;
     if (chance(world, 0.55 + 0.25 * affinity(state, other, actor) + (has(other, 'generous') ? 0.15 : 0))) {
       unfeel(other, 'sore', actor);
       bond(state, other, actor, 5, { earned: true, text: actor.name + ' came and owned the promise was not kept.', back: 2 });

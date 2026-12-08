@@ -550,6 +550,7 @@ function travel(actor, state, emit) {
     civic.tread(state, from, action.target, emit);
   }
   action.phase = 'working';
+  if (action.kind === 'matter' && happenings.on(state.world)) happenings.noteErrandMeeting(actor, state);
   return true;
 }
 

@@ -191,7 +191,7 @@ defineMatter('broken', {
       return told(state, emit, { text: actor.name + ' tried to mend the broken ' + tool + ' and made it worse.', ids: [actor.id], kind: 'broken', tone: 'sour', notable: 3, thread: m.id });
     }
     const smith = byId(state, action.peerId);
-    if (!smith || !near(actor, smith)) return told(state, emit, { text: actor.name + ' went looking for a carpenter to mend the ' + tool + ' and did not find one.', ids: [actor.id], kind: 'broken', notable: 2, thread: m.id });
+    if (!smith) return;
     if (chance(world, 0.55)) {
       bond(state, actor, smith, 5, { earned: true, text: smith.name + ' mended my ' + tool + ' on the spot.', back: 2 });
       trust(state, actor, smith, 2);
@@ -283,7 +283,7 @@ defineMatter('dream', {
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, friend = byId(state, action.peerId);
-    if (!friend || !near(actor, friend)) return;
+    if (!friend) return;
     const d = m.data.dream;
     bond(state, actor, friend, 4, { earned: true });
     if (has(friend, 'gregarious') && chance(world, 0.6)) {
@@ -366,7 +366,7 @@ defineMatter('missing', {
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, suspect = byId(state, action.peerId);
-    if (!suspect || !near(actor, suspect)) return;
+    if (!suspect) return;
     m.data.accused = true;
     if (chance(world, 0.5 + 0.3 * affinity(state, actor, suspect))) {
       bond(state, suspect, actor, -2, { back: 0 });
@@ -531,8 +531,7 @@ defineMatter('nuisance', {
     if (action.response === 'quiet') {
       feel(actor, 'sore', world.minute, 8, first(other) + '’s ' + m.data.what, other);
       told(state, emit, { text: actor.name + ' put right ' + other.name + '’s ' + m.data.what + ' and said nothing of it.', ids: [actor.id], kind: 'nuisance', notable: 2, thread: m.id });
-    } else if (!near(actor, other)) return;
-    else if (chance(world, 0.55 + 0.35 * affinity(state, actor, other))) {
+    } else if (chance(world, 0.55 + 0.35 * affinity(state, actor, other))) {
       bond(state, actor, other, 2, { earned: true });
       trust(state, actor, other, 2);
       told(state, emit, { text: actor.name + ' spoke to ' + other.name + ' about ' + their(other) + ' ' + m.data.what + ', and ' + first(other) + ' put it right within the hour with an apology.', ids: [actor.id, other.id], kind: 'nuisance', tone: 'warm', notable: 3, thread: m.id });

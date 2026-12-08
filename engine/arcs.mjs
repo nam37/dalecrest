@@ -197,7 +197,12 @@ const JOKES = [['set {v}’s boots on the ridge of the barn', 'boots on the barn
   ['stopped {v}’s chimney-top with a turf, and the cottage filled with smoke', 'turf in the chimney'], ['hung {v}’s washing in the big ash, a garment to a branch', 'washing in the ash tree'],
   ['put a dead mole in {v}’s dinner pail', 'mole in the dinner pail'], ['dressed the scarecrow in {v}’s second-best hood and stood it at {v}’s gate', 'scarecrow at the gate']];
 // A trick is played on a cottage with nobody awake in it to see.
-const unwatched = (state, home) => !state.actors.some(a => a.home === home && personAtVisitSite(a, place(state.map, home)));
+function unwatched(state, home, joker) {
+  const site = place(state.map, home);
+  const present = person => person !== joker && person.action && person.position && personAtVisitSite(person, site);
+  return site && !state.actors.some(present) &&
+    !Object.values(state.world.cottages || {}).some(cottage => cottage.children?.some(present));
+}
 defineMatter('joke', {
   says: (actor, m) => m.stage === 'planned' ? (m.other === actor.id ? 'I have thought of a trick to play on ' + m.ownerName + ': the ' + m.data.short + '.' : null)
     : m.owner !== actor.id || m.stage === 'undiscovered' ? null : m.stage === 'known' ? 'It was ' + m.otherName + ' who ' + m.data.deed + '. I have not answered it.' : 'Somebody ' + m.data.deed + ', and I do not yet know who.',
@@ -205,7 +210,7 @@ defineMatter('joke', {
     // Until somebody goes and does it, a trick is only a thought.
     if (m.stage === 'planned') {
       const victim = m.other === actor.id && byId(state, m.owner);
-      if (!victim || !place(state.map, victim.home) || !unwatched(state, victim.home)) return [];
+      if (!victim || !unwatched(state, victim.home, actor)) return [];
       return [{ key: 'play', label: 'Playing a trick on ' + victim.name, target: victim.home, minutes: 15,
         describe: 'Go to ' + victim.name + '’s cottage while nobody is about and play the trick you have thought of: the ' + m.data.short,
         score: 34 + (has(actor, 'restless') ? 10 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'It is too good a trick to waste.' }];
@@ -214,7 +219,7 @@ defineMatter('joke', {
     // A joke is best answered after a night's thought.
     if (!joker || state.world.minute - m.data.knownAt < 300) return [];
     return [...(where ? [{ key: 'laugh', label: 'Laughing it off with ' + joker.name, target: where.id, minutes: 10, peerId: joker.id, describe: 'Find ' + joker.name + ', own that the joke was a good one, and laugh it off', score: 30 + (has(actor, 'generous') ? 12 : 0), reason: 'It was well done.' }] : []),
-      ...(unwatched(state, joker.home) ? [{ key: 'repay', label: 'Paying ' + joker.name + ' back in kind', target: joker.home, minutes: 25, describe: 'Go to ' + joker.name + '’s cottage while it is empty and pay the joke back in kind', score: 32 + (has(actor, 'restless') ? 12 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'One good turn deserves another.' }] : [])];
+      ...(unwatched(state, joker.home, actor) ? [{ key: 'repay', label: 'Paying ' + joker.name + ' back in kind', target: joker.home, minutes: 25, describe: 'Go to ' + joker.name + '’s cottage while it is empty and pay the joke back in kind', score: 32 + (has(actor, 'restless') ? 12 : 0) + (has(actor, 'gregarious') ? 6 : 0), reason: 'One good turn deserves another.' }] : [])];
   },
   tick(m, state, emit) {
     const { world } = state, victim = byId(state, m.owner), joker = byId(state, m.other);
@@ -224,7 +229,10 @@ defineMatter('joke', {
       m.data.knownAt = world.minute;
       told(state, emit, { text: victim.name + ' discovered the ' + m.data.short + ' at home.', ids: [victim.id], kind: 'joke', notable: 3, thread: m.id });
     }
-    if (m.stage === 'planned' && hour(world.minute) === 6.5) nudge(state, [joker.id]);
+    if (m.stage === 'planned') {
+      if (at(joker, m) && joker.action.response === 'play' && together(joker, victim)) joker.action.seenByVictim = true;
+      if (hour(world.minute) === 6.5) nudge(state, [joker.id]);
+    }
     if (m.stage === 'known' && world.minute === m.data.knownAt + 300) nudge(state, [victim.id]);
     if (m.stage !== 'unknown' || world.minute < m.data.knownAt || hour(world.minute) < 6 || hour(world.minute) > 20) return;
     if (!personAtVisitSite(victim, place(state.map, joker.action.target)) || !near(victim, joker) || joker.action.kind === 'rest' || joker.action.phase === 'travelling') return;
@@ -241,7 +249,7 @@ defineMatter('joke', {
       relieve(actor, 25);
       m.due = Math.max(m.due, world.minute + 44 * 60);
       // Whoever comes home while it is being done sees who did it.
-      if (together(actor, victim)) {
+      if (action.seenByVictim || together(actor, victim)) {
         m.stage = 'known';
         m.data.knownAt = world.minute;
         return told(state, emit, { text: actor.name + ' ' + m.data.said + ', and ' + first(victim) + ' came home in time to see who did it.', ids: [actor.id, victim.id], kind: 'joke', notable: 5, thread: m.id, site: victim.home });
@@ -250,7 +258,6 @@ defineMatter('joke', {
       return told(state, emit, { text: actor.name + ' ' + m.data.said + '.', ids: [actor.id], kind: 'joke', notable: 4, thread: m.id, site: victim.home });
     }
     if (action.response === 'laugh') {
-      if (!near(actor, joker)) return;
       bond(state, actor, joker, 6, { earned: true, text: 'We laughed over the ' + m.data.short + '.' });
       for (const p of [actor, joker]) relieve(p, 20);
       told(state, emit, { text: actor.name + ' found ' + joker.name + ' and owned the ' + m.data.short + ' was well done. The two laughed over it.', ids: [actor.id, joker.id], kind: 'joke', tone: 'warm', notable: 4, thread: m.id });

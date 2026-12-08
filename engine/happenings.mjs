@@ -255,9 +255,6 @@ export function nudge(state, ids) { for (const id of ids) { const a = byId(state
 // about to move on is not set out after: the errand comes up again once they have settled somewhere.
 const SLACK = 3;
 function willKeep(actor, peer, choice, map) {
-  if (!peer) return false;
-  // Someone standing right here can be spoken to before they have time to go anywhere.
-  if (choice.target === peer.action.target && together(actor, peer)) return true;
   if (peer.action.phase !== 'working') return false;
   const from = [actor.position.x, actor.position.y], path = choice.onSpot ? null : route(map, from, choice.target);
   if (!choice.onSpot && !path) return false;
@@ -276,8 +273,14 @@ export function matterChoices(actor, state, add) {
     const spec = KINDS[matter.kind];
     for (const choice of spec?.choices?.(actor, matter, state) || []) {
       if (!choice.onSpot && !place(map, choice.target)) continue;
-      if (choice.peerId && !choice.abed && !['tryst', 'forfeit'].includes(matter.kind) && !willKeep(actor, byId(state, choice.peerId), choice, map)) continue;
       const { key, score = 50, reason = '', minutes = 20, ...action } = choice;
+      if (choice.peerId && matter.kind !== 'tryst' && matter.kind !== 'forfeit') {
+        const peer = byId(state, choice.peerId);
+        if (!peer || peer.action.target !== choice.target) continue;
+        // Both choosers rebuild this menu when starting the action. A person already here is met immediately.
+        if (together(actor, peer, choice.abed)) action.met = world.minute;
+        else if (!willKeep(actor, peer, choice, map)) continue;
+      }
       add('matter:' + matter.id + ':' + key, { kind: 'matter', matterId: matter.id, response: key, remaining: minutes, ...action }, score, reason);
     }
   }
@@ -300,17 +303,19 @@ export function finishMatter(actor, state, emit) {
   KINDS[matter.kind]?.finish?.(actor, matter, actor.action, state, emit);
 }
 
+export function noteErrandMeeting(actor, state) {
+  const action = actor.action;
+  if (action.kind !== 'matter' || !action.peerId || action.met != null || action.phase !== 'working') return;
+  const peer = byId(state, action.peerId);
+  if (peer && together(actor, peer, action.abed)) action.met = state.world.minute;
+}
+
 // Called each minute: matters whose time has run out settle themselves, and kinds with a clock tick.
 export function tickMatters(state, emit) {
   const { world } = state, minute = world.minute;
   // Someone who has come to see another has met them once the two stand together, whether that is
   // on arrival or a little after. What they came to do still takes its time.
-  for (const actor of state.actors) {
-    const action = actor.action;
-    if (action.kind !== 'matter' || !action.peerId || action.met != null || action.phase !== 'working') continue;
-    const peer = byId(state, action.peerId);
-    if (peer && together(actor, peer, action.abed)) action.met = minute;
-  }
+  for (const actor of state.actors) noteErrandMeeting(actor, state);
   for (const matter of Object.values(book(world).matters)) {
     const spec = KINDS[matter.kind];
     spec?.tick?.(matter, state, emit);

@@ -344,9 +344,6 @@ defineMatter('rift', {
   finish(actor, m, action, state, emit) {
     const { world } = state, minute = world.minute, other = byId(state, action.peerId);
     if (!other) return closeMatter(world, m);
-    if (!near(actor, other)) {
-      return told(state, emit, { text: actor.name + ' went to make peace with ' + other.name + ' and did not find them.', ids: [actor.id], kind: 'peace', notable: 2, thread: m.id });
-    }
     const days = (minute - m.since) / DAY;
     if (chance(world, 0.42 + 0.28 * affinity(state, actor, other) + (has(other, 'generous') ? 0.15 : 0) + 0.12 * days + (m.data.refused ? 0.2 : 0))) {
       bond(state, actor, other, 11, { earned: true, text: 'Made peace with ' + other.name + ' after our quarrel over ' + m.data.cause + '.', backText: actor.name + ' came to make peace after our quarrel over ' + m.data.cause + '.' });
@@ -404,7 +401,7 @@ defineMatter('slip', {
   },
   finish(actor, m, action, state, emit) {
     const other = byId(state, action.peerId), minute = state.world.minute;
-    if (!other || !near(actor, other)) return;
+    if (!other) return;
     if (chance(state.world, 0.55 + 0.25 * affinity(state, actor, other))) {
       feel(other, 'ashamed', minute, 14, 'repeating what ' + first(actor) + ' told me in confidence', actor);
       bond(state, actor, other, 2, { earned: true, text: other.name + ' owned to repeating my confidence and asked my pardon.', back: 0 });
@@ -492,7 +489,7 @@ defineMatter('loan', {
       trust(state, lender, borrower, -5, 'I had to fetch my own ' + m.data.item + ' back from ' + borrower.name + '.');
       bond(state, lender, borrower, -3, { back: -1 });
       feel(borrower, 'ashamed', state.world.minute, 10, first(lender) + ' having to come for the ' + m.data.item, lender);
-      told(state, emit, { text: lender.name + ' called at ' + borrower.name + '’s door and took back the ' + m.data.item + ' that was two days overdue.', ids: [lender.id, borrower.id], kind: 'loan', tone: 'sour', notable: 4, thread: m.id });
+      told(state, emit, { text: lender.name + ' found ' + borrower.name + ' and took back the ' + m.data.item + ' that was two days overdue.', ids: [lender.id, borrower.id], kind: 'loan', tone: 'sour', notable: 4, thread: m.id, site: action.target });
     }
     closeMatter(state.world, m);
   },
