@@ -48,6 +48,34 @@ node --env-file=.env tools/preview-village.mjs
 
 Set `VILLAGE_SONGWRITING=1` and `PREVIEW_DATABASE=dalecrest_songwriting_preview` before running the preview, then open `/residents/robin` to follow his sessions in **Robin’s Journal**. This preview uses local choices and spends no model tokens. In a separate village configured with `CLAUDE_KEY`, completed sessions with source material can also yield verses. The drafting worker has its own allowance, set by `SONG_DRAFT_TOKENS_PER_HOUR` and defaulting to 6,000.
 
+## Happenings
+
+Set `VILLAGE_HAPPENINGS=1` and the village gains a life beyond its upkeep. Residents carry feelings about what has happened to them and keepsakes of it. Meetings are no longer only an exchange of news: people joke, quarrel, confide, read the weather, lay wagers and agree to meet. Three to six things come up each day that nobody planned, such as a ewe in the kitchen garden, a child not home at dusk, a chimney fire, a false tale going round, or a challenge to be met on the green tomorrow at five. Residents can take up pastimes once their work is done, and some set out to make the village a bench or a swing that is there afterwards.
+
+Each of these is an option on a resident's menu, and the action model chooses whether to take it, exactly as it chooses their work. The engine decides what comes of it. A resident's panel shows what is on their mind and what they have kept. Leaving the switch unset gives the village as it was: the same seed replays minute for minute.
+
+The most notable of what happens to a resident is put to the goal model for one remark in their own voice, and so is how the day has left them at nightfall. A remark is screened and recorded in the chronicle as theirs, and changes nothing in the village. No more than twelve are asked for in a village day, one at a time, and `REMARK_TOKENS_PER_HOUR` (12,000 unless set) caps what they may spend; a remark costs about 600 tokens.
+
+The public chronicle is kept for what there is to follow. With the switch on, requests for bread and baskets, the day's deliveries, a motion's reckoning passed from neighbour to neighbour and an hour at a pastime stay in residents' memories and the full record.
+
+To see how much more there is to watch, replay a saved village both ways and have a model compare the two chronicles blind:
+
+```powershell
+node tools/interest.mjs path/to/snapshot.json --days 6 --seeds 3 --both --feed feeds.json
+```
+
+```powershell
+node --env-file=.env tools/voices-preview.mjs feeds.json voiced.json
+```
+
+```powershell
+node --env-file=.env tools/judge-interest.mjs voiced.json --span 5
+```
+
+The second command adds the remarks the goal model would have made. `--span 5` has the judge read five days at a sitting, as a visitor who comes back each day would, and its output lists which entries it stopped on.
+
+The replay answers residents' choices with a stand-in fitted to the live village's recorded decisions. `tools/calibrate-happenings.mjs` asks the real Decisions API about the new kinds of option and stores the rates the stand-in uses.
+
 `node tools/simulate.mjs 60` runs sixty village days without a database and prints what was decided and built.
 
 To watch the model-driven path without spending tokens, run a village whose decisions are answered by a script. It uses its own database and port 4175, and contacts no model.

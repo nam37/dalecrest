@@ -18,6 +18,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["--env-file=.env", "tools/winter-village.mjs"],
       "port": 4176
+    },
+    {
+      "name": "dalecrest-happenings",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--env-file=.env", "tools/happenings-village.mjs"],
+      "port": 4177
     }
   ]
 }

@@ -18,6 +18,28 @@ export function judge(world, events) {
   world.told ??= {};
   for (const event of events) {
     event.salience ??= salienceOf(event);
+    // Where there is more to tell, a count of the stores passed from one neighbour to another is
+    // ordinary talk. It stays in their memories and in the full record.
+    if (world.happenings && event.outcome?.verb === 'share' && !event.outcome.requestId && event.salience === EXCHANGES.share) event.salience = PUBLIC - 1;
+    // The same request put to a third and fourth neighbour in a day, and a goal that simply ran out of
+    // time, are likewise kept out of the way of what there is to tell.
+    if (world.happenings && event.salience >= PUBLIC) {
+      if (event.type === 'goal' && / The time ran out\.$/.test(event.text)) event.salience = PUBLIC - 1;
+      // A promise kept is told by the work itself, and a stale report of what someone saw is not news.
+      if (/ completed the promised shift for | witnessed on \d| reserved judgment on | because they did not meet\.| before the request expired\./.test(event.text)) event.salience = PUBLIC - 1;
+      // The village's housekeeping: bread and baskets asked for and promised, the day's deliveries, a
+      // motion's reckoning passed from mouth to mouth, and a patch of nuts found. A motion put forward
+      // and what becomes of it, a refusal and a promise broken are still told.
+      const verb = event.type === 'social' && event.outcome?.verb, civic = event.type === 'civic' && event.outcome?.civic;
+      if (verb === 'ask' || verb === 'accept' || civic === 'news' || civic === 'position' || event.outcome?.discoveredForage
+        || / did not complete the promised shift | discussed the dwindling | that help was no longer needed | loaves from the oven and took them | cut a bundle of willow rods | wove .* foraging basket\.$| many feet have crossed /.test(event.text)) event.salience = PUBLIC - 1;
+      if (verb === 'decline') {
+        const shape = 'asked:' + verb + ':' + event.text.replace(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g, 'X').replace(/ by \d.*$/, '').replace(/\d+/g, '#');
+        const base = shape + '|' + Math.floor(event.minute / 1440) + '|';
+        if (!world.told[base + 1]) world.told[base + 1] = event.minute;
+        else event.salience = PUBLIC - 1;
+      }
+    }
     // The first report or stance on a motion is news. Later echoes stay in the full record.
     const civic = event.outcome?.civic;
     const debate = event.type === 'civic' && (civic === 'news' || civic === 'position');
@@ -39,6 +61,8 @@ export function forgetTold(world) {
 export function salienceOf(event) {
   if (Number.isFinite(event.salience)) return event.salience;
   const { type, outcome = {}, text = '' } = event;
+  // A happening says how notable it is when it is told. See engine/happenings.mjs.
+  if (Number.isFinite(outcome.notable)) return outcome.notable;
   if (outcome.lesson && outcome.first) return 6;
   if (outcome.discoveredForage) return 4;
   if (outcome.apprenticeship && outcome.sessions === 1) return 4;
