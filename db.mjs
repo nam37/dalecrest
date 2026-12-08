@@ -161,6 +161,7 @@ export async function initialize() {
       ADD COLUMN IF NOT EXISTS clock_pace jsonb`);
     const seed = Number(process.env.VILLAGE_SEED) || DEFAULT_SEED;
     const songwriting = process.env.VILLAGE_SONGWRITING === '1';
+    const songLeads = songwriting && process.env.VILLAGE_SONG_LEADS === '1';
     const stored = await db.query('SELECT state FROM dalecrest.world WHERE id=1 FOR UPDATE');
     if (stored.rowCount) {
       const pace = clockPace(stored.rows[0].state.minute, process.env);
@@ -179,9 +180,11 @@ export async function initialize() {
       }
       // A village founded before the map existed keeps its residents and gains the ground under them.
       const world = stored.rows[0].state;
-      if (Boolean(world.songwritingPilot) !== songwriting) {
+      if (Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
         if (songwriting) world.songwritingPilot = true;
         else delete world.songwritingPilot;
+        if (songLeads) world.songLeadsPilot = true;
+        else delete world.songLeadsPilot;
         await db.query('UPDATE dalecrest.world SET state=$1 WHERE id=1', [world]);
       }
       if ((await db.query('SELECT id FROM dalecrest.map WHERE id=1')).rowCount) {
@@ -198,7 +201,7 @@ export async function initialize() {
       await recordEvents(db, [{ minute: world.minute, type: 'village', actorIds: [], text: 'The parish was surveyed, and every lane, field and cottage of Dalecrest set down on a new map.' }]);
       return;
     }
-    const village = createVillage(seed, { songwriting });
+    const village = createVillage(seed, { songwriting, songLeads });
     const presence = collectPresence();
     const foundingRevision = village.map.revision;
     await saveMap(db, village.map, village.world.minute);

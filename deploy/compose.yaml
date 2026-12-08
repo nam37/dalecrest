@@ -41,6 +41,7 @@ services:
       VILLAGE_SECONDS_PER_MINUTE: ${VILLAGE_SECONDS_PER_MINUTE:-}
       VILLAGE_FAMILY_ARRIVALS: ${VILLAGE_FAMILY_ARRIVALS:-0}
       VILLAGE_SONGWRITING: ${VILLAGE_SONGWRITING:-0}
+      VILLAGE_SONG_LEADS: ${VILLAGE_SONG_LEADS:-0}
     depends_on:
       db: { condition: service_healthy }
     networks: [database, web]

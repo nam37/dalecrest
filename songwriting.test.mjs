@@ -106,6 +106,8 @@ test('a completed manuscript survives the start of Robin’s next song', () => {
   assert.equal(finished.status, 'finished');
   assert.deepEqual(finished.manuscript.verses[0].lines, lines);
 
+  // This goal was retired in a saved live village after the first song was finished.
+  robin.goalBook = robin.goalBook.filter(goal => goal.id !== 'songwriting');
   village.world.minute = villageMinute + 1440;
   prepareEvening(robin, village.map, village.world.minute);
   assert.ok(startChosen(robin, village, 'compose:begin:green', { id: 2 }));
@@ -115,6 +117,7 @@ test('a completed manuscript survives the start of Robin’s next song', () => {
   assert.ok(!events.some(event => event.outcome?.song?.status === 'archive'));
   assert.equal(song.status, 'writing');
   assert.deepEqual(song.verses, []);
+  assert.equal(robin.goalBook.some(goal => goal.id === 'songwriting'), false);
   assert.equal(drafts[0].version, song.version);
   assert.equal(drafts[0].title, null);
   assert.equal(finished.manuscript.title, title);

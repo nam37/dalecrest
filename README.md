@@ -48,6 +48,8 @@ node --env-file=.env tools/preview-village.mjs
 
 Set `VILLAGE_SONGWRITING=1` and `PREVIEW_DATABASE=dalecrest_songwriting_preview` before running the preview, then open `/residents/robin` to follow his sessions in **Robin’s Journal**. This preview uses local choices and spends no model tokens. In a separate village configured with `CLAUDE_KEY`, completed sessions with source material can also yield verses. The drafting worker has its own allowance, set by `SONG_DRAFT_TOKENS_PER_HOUR` and defaulting to 6,000.
 
+In a model-driven village with `VILLAGE_SONGWRITING=1`, set `VILLAGE_SONG_LEADS=1` to offer Robin notebook leads through the Decisions API. After a late round he can follow an observed change from the last three village days, meet the person involved, and use it for a song or put the idea aside. He can notice a neighbour doing different work than the day before, or a quiet worksite after seeing the same person there on two recent rounds. The lead competes with his other activities, and the Journal dates each step.
+
 `node tools/simulate.mjs 60` runs sixty village days without a database and prints what was decided and built.
 
 To watch the model-driven path without spending tokens, run a village whose decisions are answered by a script. It uses its own database and port 4175, and contacts no model.

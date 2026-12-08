@@ -8,6 +8,7 @@ import { residentState, writeActivities } from './decision-trace.mjs';
 import { weatherAt } from './engine/seasons.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { eveningPlanAudit } from './engine/songwriting.mjs';
+import { songLeadPilot } from './engine/song-leads.mjs';
 import { writeResident } from './resident-store.mjs';
 
 const villageHourlyCeiling = 480000;
@@ -64,7 +65,10 @@ export async function reserveAction(db, village, hourlyBudget) {
       continue;
     }
     const goals = activeGoals(actor).map(g => goalKey(actor, g));
-    const seen = [...new Set([...recalledFor(actor, village.world).map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world)])];
+    const lead = songLeadPilot(actor, village.world) && actor.songLeads?.active;
+    const seen = [...new Set([...recalledFor(actor, village.world).map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world),
+      ...[...menu.values()].flatMap(action => action.leadKey ? [action.leadKey] : []),
+      ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);
     if (eveningPlan) audit.eveningPlan = eveningPlan;
     const result = await db.query(`INSERT INTO dalecrest.decision_traces

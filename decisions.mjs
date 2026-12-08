@@ -12,6 +12,7 @@ import { forageJobs, preferredOuting, processing } from './engine/foraging.mjs';
 import { restockingPreference } from './engine/action-menu.mjs';
 import { nextFreshExpiry } from './engine/fresh-food.mjs';
 import { songwritingContext } from './engine/songwriting.mjs';
+import { songLeadContext } from './engine/song-leads.mjs';
 import { dogNeedingScraps } from './engine/pets.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './engine/alehouse.mjs';
 
@@ -40,18 +41,19 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
+  const note = action.leadNote ? 'Field note “' + action.leadNote + '” ' : '';
   if (action.verb === 'raise' && action.proposalKind === ALEHOUSE_MOTION) return action.label + '. ' + action.reason;
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
   if (action.kind === 'report') return action.label + ' and taking eyewitness notes (' + action.remaining + ' village minutes).';
   if (action.scoutingFishing) return action.label + ' (' + action.remaining + ' village minutes after arrival).';
-  if (action.onSpot) return action.label + ' here (' + action.remaining + ' village minutes).';
+  if (action.onSpot) return note + action.label + ' here (' + action.remaining + ' village minutes).';
   const at = ' at ' + (names[action.target]?.name || action.target);
   if (action.kind === 'conversation') {
-    return 'Try to ' + action.label[0].toLowerCase() + action.label.slice(1) + at +
+    return note + 'Try to ' + action.label[0].toLowerCase() + action.label.slice(1) + at +
       ' if they are still there (' + action.remaining + ' village minutes after arrival).';
   }
-  return action.label + at + ' (' + action.remaining + ' village minutes).';
+  return note + action.label + at + ' (' + action.remaining + ' village minutes).';
 }
 
 // weather is what anyone out of doors can see and feel, in a few words. A resident also knows
@@ -77,6 +79,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const keepingEvening = trial?.keeper === actor.id && [...menu.values()].some(action => Object.hasOwn(alehouseJobs, action.job));
   const civic = civicContext(actor, world);
   const songwriting = songwritingContext(actor, world);
+  const songLead = songLeadContext(actor, world, names);
   const dog = [...menu.values()].some(action => action.job === 'fetchBread') && dogNeedingScraps(world, actor);
   const observation = {
     name: actor.name, role: actor.role, traits: actor.traits, goals: actor.goalBook ? goalContext(actor, names) : actor.goals,
@@ -84,6 +87,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...(outing && { preferredActivity: outing }),
     ...(restocking && { restockingOpportunity: restocking }),
     ...(songwriting && { songwriting }),
+    ...(songLead && { songLead }),
     ...(dog && { dogMissedScraps: { name: dog.name, noticedMinutesAgo: world.minute - dog.missedScrapsAt } }),
     ...(processingOptions.length && { processingOptions }),
     ...(preparedMealNearby && { preparedMealNearby }),
@@ -114,12 +118,13 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const resupply = restocking ? ' Favor processing an existing catch when the restocking opportunity advances the resident’s goal or addresses a known shortage and their needs allow it. Consider the time and the ingredients.' : preference;
   const children = observation.ownHousehold?.children?.length ? ' Consider what the children have done and what they need at home.' : '';
   const supper = preparedMealNearby ? ' If the resident chooses to eat now, favor the nearby prepared meal so it is eaten while fresh and the household can save its bread.' : '';
+  const lead = [...menu.values()].some(action => action.leadKey) ? ' Consider which observation Robin would personally want to follow. An open lead can wait for another day. Weigh whether the conversation or a song is worth his time, and put the lead aside if it no longer interests him. Consider his responsibilities and urgent needs.' : '';
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
-        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + supper + resupply + review }]
+        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + supper + resupply + review + lead }]
   });
 }
 

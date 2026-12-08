@@ -140,14 +140,20 @@ function journalSongs(journal) {
   const catalog = el('details', null, 'journal-disclosure journal-catalog');
   catalog.append(el('summary', 'Completed Songs' + (journal.catalog.length ? ' · ' + journal.catalog.length : '')));
   if (!journal.catalog.length) catalog.append(el('p', 'Robin hasn’t finished a song yet.', 'journal-meta'));
-  for (const manuscript of journal.catalog) {
+  const showManuscript = manuscript => {
     const song = el('details', null, 'journal-catalog-song');
     const summary = el('summary', manuscript.title);
     summary.append(el('span', formatDate(manuscript.closedAt), 'journal-meta'));
     song.append(summary, songVerses(manuscript.verses));
-    catalog.append(song);
-  }
+    return song;
+  };
+  catalog.append(...journal.catalog.map(showManuscript));
   area.append(catalog);
+  if (journal.setAside?.length) {
+    const drafts = el('details', null, 'journal-disclosure journal-catalog');
+    drafts.append(el('summary', 'Drafts Set Aside'), ...journal.setAside.map(showManuscript));
+    area.append(drafts);
+  }
   return area;
 }
 

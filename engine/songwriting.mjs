@@ -1,6 +1,7 @@
 import { activeGoals, dueReview, MAX_GOALS, syncGoals } from './goals.mjs';
 import { memoryKey, recall } from './memory.mjs';
 import { place } from './roads.mjs';
+import { closeSongLead } from './song-leads.mjs';
 
 const DAY = 1440;
 const GOAL = 'songwriting';
@@ -29,10 +30,16 @@ export function prepareSongwriter(actor, world) {
   song.goalSeeded = true;
 }
 
-export function offerSongwriting(actor, { world, map }, offer, weary) {
+export function songwritingWindow(actor, { world, map }) {
   const song = actor.songwriting, minute = world.minute, day = Math.floor(minute / DAY), time = minute % DAY;
-  if (!world.songwritingPilot || !song || !activeGoals(actor).some(goal => goal.id === GOAL) ||
-      !reportedToday(actor, day) || song.lastSession >= day * DAY || time < WRITING_OPENS || time >= WRITING_CLOSES || place(map, 'green')?.stage !== 2) return;
+  return world.songwritingPilot && song && reportedToday(actor, day) && !(song.lastSession >= day * DAY) &&
+    time >= WRITING_OPENS && time < WRITING_CLOSES && place(map, 'green')?.stage === 2;
+}
+
+export function offerSongwriting(actor, state, offer, weary) {
+  // A goal gives Robin a reason to write. The review can retire it without taking away the activity.
+  if (!songwritingWindow(actor, state)) return;
+  const song = actor.songwriting, day = Math.floor(state.world.minute / DAY);
   const daysSince = day - Math.floor((song.lastSession ?? song.since) / DAY);
   const score = 64 + Math.min(16, daysSince * 5) - weary;
   if (song.status !== 'writing') {
@@ -114,11 +121,14 @@ export function finishSongSession(actor, minute, emit, interrupted = false) {
   const song = actor.songwriting, action = actor.action;
   const { songTask: task, songStarted: started, songVersion: version, target, decisionTraceId } = action;
   if (!song || started == null) return;
-  const beginning = task === 'begin';
-  if (beginning !== (song.status !== 'writing')) return;
+  const fromLead = task === 'lead';
+  const lead = fromLead && actor.songLeads?.active;
+  if (fromLead ? !lead || lead.key !== action.leadKey || lead.askedAt == null : (task === 'begin') !== (song.status !== 'writing')) return;
+  const beginning = fromLead || task === 'begin';
   const lifetime = actor.arrived ?? 0, id = [actor.id, lifetime, started].join(':');
   const details = { id, actorId: actor.id, lifetime, started, ended: minute, site: target, task,
-    version, basis: action.basis?.kind ?? 'local', ...(decisionTraceId != null && { decisionTraceId }) };
+    version, basis: action.basis?.kind ?? 'local', ...(decisionTraceId != null && { decisionTraceId }),
+    ...(lead && { leadKey: lead.key }) };
   if (beginning) song.closedAt ??= song.lastSession;
   song.lastSession = minute;
   const record = (status, words, extra) => emit('song', actor.name + ' ' + words + '.', [actor.id],
@@ -143,7 +153,8 @@ export function finishSongSession(actor, minute, emit, interrupted = false) {
   if (beginning) {
     // Earlier villages closed a draft without storing the lyrics on the event. Save it before starting a new one.
     const prior = !song.archived && songManuscript(song);
-    if (prior) record('archive', 'saved the previous draft', { manuscript: prior });
+    if (prior) record('archive', 'saved the previous draft', { manuscript: fromLead && prior.status === 'writing'
+      ? { ...prior, status: 'set_aside', closedAt: minute } : prior, ...(fromLead && { replacedByLead: true }) });
     song.status = 'writing';
     song.started = started;
     song.verses = [];
@@ -153,8 +164,10 @@ export function finishSongSession(actor, minute, emit, interrupted = false) {
     delete song.closedAt;
     delete song.archived;
     record('started', 'started a new song on the green');
+    if (lead) closeSongLead(actor, emit, 'pursued');
   }
-  const sources = material(actor, minute, song.used, task === 'revise');
+  const sources = lead ? [{ key: lead.key, minute: lead.minute, kind: 'fieldnote', text: lead.text },
+    ...(lead.account ? [lead.account] : [])] : material(actor, minute, song.used, task === 'revise');
   const hasMaterial = sources.length > 0;
   record(hasMaterial ? 'session' : 'no_material', hasMaterial ? 'spent time writing on the green' :
     'spent time writing on the green without finding material for a verse');

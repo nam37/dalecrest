@@ -94,12 +94,15 @@ async function robinJournal(db, village, person, before) {
     [song.since, firstDay * dayMinutes, through]);
   const { rows: archived } = await db.query(`SELECT outcome#>'{song,manuscript}' AS manuscript
     FROM dalecrest.events WHERE kind='song' AND actor_ids @> ARRAY['robin'] AND minute BETWEEN $1 AND $2
-      AND outcome#>>'{song,lifetime}'='0' AND outcome#>>'{song,manuscript,status}'='finished'
+      AND outcome#>>'{song,lifetime}'='0' AND (outcome#>>'{song,manuscript,status}'='finished' OR
+        (outcome#>>'{song,manuscript,status}'='set_aside' AND outcome#>>'{song,replacedByLead}'='true'))
     ORDER BY (outcome#>>'{song,manuscript,closedAt}')::bigint DESC, id DESC`, [song.since, through]);
-  const catalog = archived.map(row => row.manuscript);
+  const manuscripts = archived.map(row => row.manuscript);
+  const catalog = manuscripts.filter(draft => draft.status === 'finished');
+  const setAside = manuscripts.filter(draft => draft.status === 'set_aside');
   const original = song.status === 'finished' && !song.archived && songManuscript(song);
   if (original) catalog.unshift(original);
-  const cited = [...new Set([song, ...catalog].flatMap(draft => draft.verses.flatMap(verse => verse.sources.map(source => source.key))))];
+  const cited = [...new Set([song, ...catalog, ...setAside].flatMap(draft => draft.verses.flatMap(verse => verse.sources.map(source => source.key))))];
   const evidence = new Map();
   if (cited.length) {
     const { rows } = await db.query(`SELECT o.actor_id || ':' || o.seq AS key, e.id::text AS id,
@@ -116,7 +119,8 @@ async function robinJournal(db, village, person, before) {
   }) }));
   const daily = await readRobinEntries(db, person.left ?? day * dayMinutes - 1, before);
   return { title: song.title ?? null, status: song.status, verses: sourced(song.verses), windowDays: day - firstDay + 1,
-    catalog: catalog.map(draft => ({ ...draft, verses: sourced(draft.verses) })), ...journal, ...daily };
+    catalog: catalog.map(draft => ({ ...draft, verses: sourced(draft.verses) })),
+    ...(setAside.length && { setAside: setAside.map(draft => ({ ...draft, verses: sourced(draft.verses) })) }), ...journal, ...daily };
 }
 
 function householdRecord(village, id) {

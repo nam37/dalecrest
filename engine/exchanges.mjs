@@ -113,6 +113,15 @@ export function canContact(actor, other, minute) {
     (other.action.phase !== 'travelling' && near(actor, other)));
 }
 
+export const canSpeakHere = (actor, other) => awake(other) && near(actor, other);
+
+export function conversationDestination(actor, other, map) {
+  const onSpot = near(actor, other);
+  const here = onSpot && map.places.find(p => p.stage === 2 &&
+    Math.hypot(actor.position.x - p.at[0], actor.position.y - p.at[1]) <= 3);
+  return { target: here?.id || other.action.target || other.workplace, onSpot };
+}
+
 export function repairConversationChoices(actor, state, menu) {
   const { actors, world } = state;
   const request = bedRepairRequest(actor, world);
@@ -168,10 +177,7 @@ export function conversationChoices(actor, state, menu) {
   for (const other of actors) {
     if (other.id === actor.id) continue;
     const available = canContact(actor, other, world.minute);
-    const nearby = near(actor, other);
-    const target = nearby ? map.places.find(p => p.stage === 2 &&
-      Math.hypot(actor.position.x - p.at[0], actor.position.y - p.at[1]) <= 3)?.id : null;
-    const destination = target || other.action.target || other.workplace;
+    const { target: destination, onSpot: nearby } = conversationDestination(actor, other, map);
     function offer(verb, label, data, key) {
       if (!available) return;
       const id = [verb, other.id, key, destination].join(':');
@@ -320,7 +326,7 @@ export function finishConversation(actor, state, emit) {
   const other = state.actors.find(a => a.id === friendId);
   const traceId = basis?.trace ?? null;
   const request = world.helpRequests?.[requestId];
-  if (!other || !awake(other) || !near(actor, other)) return missedConversation(actor, minute, emit, 'they did not meet');
+  if (!other || !canSpeakHere(actor, other)) return missedConversation(actor, minute, emit, 'they did not meet');
   if (verb === 'release') {
     const alreadyKept = !request && other.helpBook?.[requestId]?.status === 'kept';
     if (!reviewStillApplies(actor, minute) || (!alreadyKept && request?.status !== actor.action.requestStatus)) {

@@ -110,6 +110,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     if (action.kind === 'meeting' || action.feast) protect(id, 'village_event');
     if (action.kind === 'teach') protect(id, 'lesson');
     if (action.kind === 'compose') protect(id, 'songwriting_project');
+    if (action.leadKey) protect(id, 'song_lead');
     if (action.kind === 'food' && actor.needs.hunger >= PILOT.mealAt) protect(id, 'due_meal');
     if (action.preparedMealNearby) protect(id, 'nearby_prepared_meal');
     if (action.job === 'fetchPreserved' || action.householdBreakfast) protect(id, 'household_breakfast');

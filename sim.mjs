@@ -13,7 +13,8 @@ import * as standing from './engine/standing.mjs';
 import { atOven, inspectOven, observeGrain } from './engine/observations.mjs';
 import { requestIsOpen } from './engine/request-review.mjs';
 import { appointReporter, reportingGoal, offerReporting, takeFieldNotes } from './engine/reporting.mjs';
-import { finishSongSession, offerSongwriting, prepareSongwriter } from './engine/songwriting.mjs';
+import { finishSongSession, offerSongwriting, prepareSongwriter, songwritingWindow } from './engine/songwriting.mjs';
+import { finishSongLead, songLeadChoices, songLeadPilot } from './engine/song-leads.mjs';
 import { repairConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, settleShoeWork, expireHelp } from './engine/exchanges.mjs';
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
 import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
@@ -163,11 +164,12 @@ function normalize({ world, actors, map }) {
   syncCobblerBench({ actors, map });
 }
 
-export function createVillage(seed = DEFAULT_SEED, { songwriting = false } = {}) {
+export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
     supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
   if (songwriting) world.songwritingPilot = true;
+  if (songwriting && songLeads) world.songLeadsPilot = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
     return {
@@ -549,6 +551,7 @@ export function availableActions(actor, state, diagnostics) {
   conversationChoices(actor, state, menu);
   lifeChoices(actor, state, (id, action) => menu.set(id, action));
   const ill = tooIll(actor);
+  if (!ill && songLeadPilot(actor, state.world)) songLeadChoices(actor, state, menu, songwritingWindow(actor, state));
   if (ill) for (const [id, action] of menu) if (action.kind === 'work' || action.kind === 'report') menu.delete(id);
   const reachable = new Map();
   for (const [id, action] of menu) {
@@ -1067,6 +1070,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       enactCivicChoice(actor, state, emit);
     } else if (action.kind === 'review') {
       recordPrivateReview(actor, minute, emit);
+    } else if (action.kind === 'song_lead' || action.verb === 'ask_song_lead') {
+      finishSongLead(actor, state, emit);
     } else if (action.kind === 'conversation') {
       if (lifeVerbs.has(action.verb)) finishLifeConversation(actor, state, emit, missedConversation);
       else finishConversation(actor, state, emit);

@@ -16,10 +16,11 @@ const songwriting = {
 
 function journalLine(row) {
   const { id, minute, kind, text, detail, public: linked } = row;
-  const source = { label: { note: 'Field note', song: 'Writing record', choice: 'Activity choice', words: 'Goal review', eveningPlan: 'Evening plan' }[kind], text,
+  const source = { label: { note: 'Field note', song: 'Writing record', choice: 'Activity choice', words: 'Goal review', eveningPlan: 'Evening plan', songLead: 'Notebook lead' }[kind], text,
     ...(linked && { href: dayLink(minute) + '#event-' + id }) };
   if (kind === 'words') return { minute, kind, text, source };
   if (kind === 'eveningPlan') return { minute, kind, text, plannedFor: Number(detail), source };
+  if (kind === 'songLead') return { minute, kind, text, source };
   if (kind === 'song' && songwriting[detail]) return { minute, kind, detail, text: songwriting[detail], source };
   if (kind === 'note') {
     if (text.includes(', Robin saw ')) return { minute, kind, text: text.replace(', Robin saw ', ', I saw '), source };
@@ -59,7 +60,8 @@ export function journalEntries(records) {
     const selected = (meeting ? [meeting, ...choices.filter(line => line !== meeting)] : choices).slice(0, notes.length ? 1 : 2);
     const words = lines.filter(line => line.kind === 'words').slice(-2);
     const plans = lines.filter(line => line.kind === 'eveningPlan');
-    return { minute: day * DAY, lines: [...notes, ...rounds, ...selected, ...songs, ...words, ...plans].sort((a, b) => a.minute - b.minute) };
+    const leads = lines.filter(line => line.kind === 'songLead');
+    return { minute: day * DAY, lines: [...notes, ...rounds, ...selected, ...songs, ...words, ...plans, ...leads].sort((a, b) => a.minute - b.minute) };
   });
 }
 
@@ -86,6 +88,9 @@ export async function readRobinEntries(db, through, before) {
       SELECT id::text, minute, 'eveningPlan', outcome#>>'{eveningPlan,text}', outcome#>>'{eveningPlan,startsAt}', false
       FROM dalecrest.events WHERE minute >= $1 AND minute < $2 AND kind='plan' AND actor_ids @> ARRAY['robin']
         AND outcome ? 'eveningPlan'
+      UNION ALL
+      SELECT id::text, minute, 'songLead', description, outcome#>>'{lead,stage}', false
+      FROM dalecrest.events WHERE minute >= $1 AND minute < $2 AND kind='song_lead' AND actor_ids @> ARRAY['robin']
     ) evidence ORDER BY minute, kind, id`, [firstDay * DAY, end, Object.keys(songwriting)]);
   return { days: journalEntries(rows), olderBefore: firstDay || null };
 }
