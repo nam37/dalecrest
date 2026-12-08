@@ -134,8 +134,8 @@ export function renderCharts(data) {
   renderActivities();
   chart('token-chart', dated(data.tokens), tokenSeries);
   const remarks = data.remarks;
-  remarkNote.hidden = !remarks?.requested;
-  remarkNote.textContent = remarks?.requested
+  remarkNote.hidden = !remarks;
+  remarkNote.textContent = remarks
     ? `Resident remarks over 14 days · ${count.format(remarks.requested)} requested · ${count.format(remarks.published)} published · ${count.format(remarks.tokens)} tokens`
     : '';
   chart('resident-token-chart', (data.residentTokens ?? []).map(row => ({ ...row, label: row.name })), tokenSeries,

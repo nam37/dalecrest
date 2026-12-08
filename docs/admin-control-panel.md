@@ -122,7 +122,7 @@ Option positions are not shuffled, so `menuPosition` also reflects how the menu 
 
 ## Village trends
 
-- **Daily model tokens** uses real dates in America/New_York. OpenAI totals come from decision traces. Anthropic totals combine goal reviews, song drafts, resident remarks, civic accounts and recorded Daily editor usage. When a resident remark has been requested in the last 14 days, the chart also shows how many were requested, how many were published and how many tokens those requests used. Totals can include estimates where a call did not report usage.
+- **Daily model tokens** uses real dates in America/New_York. OpenAI totals come from decision traces. Anthropic totals combine goal reviews, song drafts, resident remarks, civic accounts and recorded Daily editor usage. Below the chart, the 14-day resident remark totals show requests, published remarks and tokens used, including zeroes during quiet periods. Totals can include estimates where a call did not report usage.
 - **Model tokens by resident** ranks the eight highest combined totals over the same 14 Eastern dates, including today. Each bar stacks OpenAI decisions with Anthropic goal reviews, song drafts and resident remarks. Civic accounts and Daily editor charges are village-wide.
 - **Daily activities by resident** uses village dates and logged starts from fresh choices and standing instructions. Select a resident to see the last 14 village dates.
 - **Daily decision waits** shows the median and 95th percentile in real seconds by the Eastern date the wait began. It opens on the last five days. Select **Last 14 days** for the full history available in the panel. Only waits with a recorded next activity are included.
