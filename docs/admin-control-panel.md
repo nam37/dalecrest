@@ -97,6 +97,16 @@ Send `GET /admin/api/agent/metrics` with the same header for the chart data desc
 
 ## Decision reports
 
+### Village interactions
+
+The signed-in panel opens **Village interactions** on **Resident follow-through**. Pick a resident and a village date to see their recorded experiences. Expand one to see later applied choices through the pilot cutoff. Each choice shows the actual alternatives, the selected action and any recorded outcome. A named teller comes from the handoff record. A memory counts as recalled when its audit entry and the text sent to the chooser match the event. An option on the same matter is shown separately. An experience can have no later linked choice.
+
+**Activity choices** groups answered menus by village date. Each menu counts once per pastime or response to a particular matter. Chosen counts the returned selections, started counts those actually applied during the pilot, and residents counts distinct people who started. Recorded outcomes count starts with at least one linked result, including a missed meeting. Expand a row to inspect the individual selections. Known pastimes also appear when they received no offers. A partial date covers just the observed part of the pilot.
+
+Both views read the saved pilot window on demand through the authenticated `GET /admin/api/interactions` route. Event and decision links open the underlying report record. The reports use the existing host bridge in a read-only database transaction. [Resident follow-through](https://dalecrest.trinsicstudios.com/admin/#resident-follow-through) · [Activity choices](https://dalecrest.trinsicstudios.com/admin/#activity-choices)
+
+### Chooser metrics
+
 The `decisions` section of the metrics covers the last 24 real hours. It holds totals only, never a request, reply or resident's memory.
 
 | Field | What it counts |

@@ -186,7 +186,9 @@ export function told(state, emit, { text, ids = [], kind, tone = 'plain', notabl
     h.shown[cap] = (h.shown[cap] || 0) + 1;
     if (h.shown[cap] > most) notable = 2;
   }
-  emit(type, text, ids, { happening: kind, tone, notable, ...(thread != null && { thread }), ...details }, site);
+  const recipients = [...new Set(also)].filter(id => !ids.includes(id));
+  emit(type, text, ids, { happening: kind, tone, notable, ...(thread != null && { thread }),
+    ...(recipients.length && { memoryRecipients: recipients }), ...details }, site);
   // What has been told of a thread so far, so that whoever speaks of its next turn knows how it began.
   const before = thread != null && notable >= 3 ? (book(state.world).threads ??= {})[thread] ??= [] : null;
   if (type === 'social' && notable >= 5) queueRemark(state, { ids, text, kind, thread, site, before: before?.slice(-2) });
@@ -301,13 +303,16 @@ export function forgetResident(world, id) {
 // ---------------------------------------------------------------- what the action model is told
 
 const ago = (minute, now) => { const d = now - minute; return d < 90 ? 'just now' : d < DAY ? Math.round(d / 60) + ' hours ago' : Math.round(d / DAY) + ' days ago'; };
-export function happeningsContext(actor, world) {
+export function happeningsContext(actor, world, audit) {
   if (!on(world)) return {};
   const minute = world.minute, out = {};
   const moods = moodsOf(actor, minute).map(m => WORDS[m.kind] + (m.whom ? ' towards ' + m.whom : '') + ': ' + m.cause + ' (' + ago(m.since, minute) + ')');
   if (moods.length) out.feelings = moods;
-  const open = mattersOf(world, actor).map(m => KINDS[m.kind]?.says?.(actor, m, world)).filter(Boolean);
-  if (open.length) out.openMatters = open;
+  const open = mattersOf(world, actor).map(m => ({ id: m.id, text: KINDS[m.kind]?.says?.(actor, m, world) })).filter(m => m.text);
+  if (open.length) {
+    out.openMatters = open.map(m => m.text);
+    if (world.happeningsPilot && audit) audit.happeningMatterIds = open.map(m => m.id);
+  }
   if (actor.keepsakes?.length) out.keepsakes = actor.keepsakes.map(k => k.name);
   if (actor.pursuit) out.pursuit = actor.pursuit.says;
   return out;

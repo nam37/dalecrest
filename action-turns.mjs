@@ -55,7 +55,7 @@ export async function reserveAction(db, village, hourlyBudget) {
     const feasible = availableActions(actor, village, diagnostics);
     const { menu, audit, context } = shapeActionMenu(actor, village, feasible, diagnostics.ownTrade);
     if (!menu.size) continue;
-    const body = actionBody(actor, village.world, menu, names, weather, context);
+    const body = actionBody(actor, village.world, menu, names, weather, context, audit);
     // Reserve before sending. The provider's reported total replaces this estimate when available.
     const estimate = Math.ceil(Buffer.byteLength(body) / 3) + 80;
     const allowance = actor.id === 'robin' ? 60000 : residentHourlyBudget;

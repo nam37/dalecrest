@@ -36,6 +36,20 @@
           <article class="card"><h3>Storage</h3><strong id="database-size">—</strong><p id="database-growth">—</p><p id="largest-table"></p></article>
         </div>
       </section>
+      <section class="card interactions" id="village-interactions" aria-labelledby="interaction-heading">
+        <div class="heading"><h2 id="interaction-heading">Village interactions</h2><button id="interaction-refresh" type="button">Refresh</button></div>
+        <div class="interaction-views" aria-label="Interaction views" role="group">
+          <button type="button" id="resident-follow-through" aria-pressed="true">Resident follow-through</button>
+          <button type="button" id="activity-choices" aria-pressed="false">Activity choices</button>
+        </div>
+        <div class="interaction-filters">
+          <label id="interaction-person-label">Resident<select id="interaction-person"></select></label>
+          <label>Village date<select id="interaction-date"><option value="">Whole pilot</option></select></label>
+        </div>
+        <p id="interaction-period" class="chart-note"></p>
+        <p id="interaction-message" role="status"></p>
+        <div id="interaction-content"></div>
+      </section>
       <section class="card clock-panel" id="operator-controls" aria-labelledby="clock-heading" hidden>
         <h2 id="clock-heading">Change clock pace</h2>
         <form id="clock-form" method="post" action="./api/clock">

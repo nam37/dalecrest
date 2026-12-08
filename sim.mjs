@@ -1088,10 +1088,11 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (action.kind === 'compose') {
       const draft = finishSongSession(actor, minute, emit);
       if (draft) songDrafts?.push(draft);
-    } else if (action.kind === 'matter') {
-      happenings.finishMatter(actor, state, emit);
-    } else if (action.kind === 'pastime') {
-      finishPastime(actor, state, emit);
+    } else if (action.kind === 'matter' || action.kind === 'pastime') {
+      const finish = action.kind === 'matter' ? happenings.finishMatter : finishPastime;
+      const traceId = action.decisionTraceId;
+      finish(actor, state, traceId == null ? emit : (type, text, ids, outcome, site) =>
+        emit(type, text, ids, { ...outcome, actionTraceId: traceId }, site));
     } else if (action.kind === 'civic') {
       enactCivicChoice(actor, state, emit);
     } else if (action.kind === 'review') {

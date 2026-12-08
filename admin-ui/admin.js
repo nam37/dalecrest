@@ -1,5 +1,6 @@
 import { clearCharts, renderCharts } from './charts.js';
 import { commodityTools } from './commodity-tools.js';
+import { interactionPanel } from './interactions.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, enabled) => { $(id).hidden = !enabled; };
@@ -23,6 +24,7 @@ let historySignature = '';
 let chartsChecked = 0, chartsLoading = false;
 let latestSuppliesReport = null;
 const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
+const interactions = interactionPanel(api);
 
 async function api(path, body) {
   const response = await fetch(new URL('./api/' + path, import.meta.url), body === undefined ? {} : {
@@ -34,6 +36,7 @@ async function api(path, body) {
 }
 
 function auth(viewer) {
+  if (user?.name !== viewer?.name || user?.role !== viewer?.role) interactions.auth(viewer);
   if (user?.name !== viewer?.name || user?.role !== viewer?.role || !viewer) commodityPanel.auth(viewer);
   user = viewer;
   show('sign-in', !user);

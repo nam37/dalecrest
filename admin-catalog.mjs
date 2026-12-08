@@ -7,6 +7,7 @@ import { VILLAGE_DAY_MINUTES as DAY } from './engine/commodities.mjs';
 import { villageTime } from './engine/exchanges.mjs';
 import { place, route } from './engine/roads.mjs';
 import { readCommodityActivity } from './admin-commodities.mjs';
+import { readInteractions } from './admin-interactions.mjs';
 
 export const catalogSchema = `
   CREATE TABLE IF NOT EXISTS dalecrest.catalog_revisions (
@@ -91,6 +92,7 @@ async function prepare(db, state, input) {
 }
 
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (command === 'interactions') return readInteractions(db, payload);
   if (command === 'activity') return readCommodityActivity(db, payload);
   const state = await context(db, command === 'publish');
   if (command === 'config') {
@@ -132,14 +134,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish'].includes(command)) throw new CatalogError(400, 'Unknown catalog operation.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
     await db.connect();
     await db.query(command === 'publish' ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await runCatalogCommand(db, command, payload, operator);
     await db.query('COMMIT');
     console.log(JSON.stringify({ result }));
   } catch (error) {
-    console.log(JSON.stringify({ status: error.status ?? 503, error: error.status ? error.message : 'The village could not read or update its commodity records.' }));
+    console.log(JSON.stringify({ status: error.status ?? 503, error: error.status ? error.message : 'The village records are temporarily unavailable.' }));
   } finally {
     await db.end().catch(() => {});
   }

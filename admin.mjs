@@ -19,6 +19,7 @@ const assets = new Map([
   ['/admin.js', ['admin.js', 'text/javascript']],
   ['/charts.js', ['charts.js', 'text/javascript']],
   ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
+  ['/interactions.js', ['interactions.js', 'text/javascript']],
   ['/echarts.js', ['../node_modules/echarts/dist/echarts.min.js', 'text/javascript']],
   ['/admin.css', ['admin.css', 'text/css']],
 ]);
@@ -62,13 +63,13 @@ export function hostClockCommands() {
 function hostCatalogCommand(command, payload, operator) {
   return new Promise((resolve, reject) => {
     const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout: 9000, maxBuffer: 128 * 1024 }, (error, stdout) => {
-      if (error) return reject(new RequestError(503, 'The village could not be reached for this commodity request.'));
+      if (error) return reject(new RequestError(503, 'The village could not be reached for this request.'));
       try {
         const result = JSON.parse(stdout);
         if (result.error) reject(new RequestError(result.status, result.error));
         else resolve(result.result);
       } catch {
-        reject(new RequestError(503, 'The village returned an unreadable commodity response.'));
+        reject(new RequestError(503, 'The village returned an unreadable response.'));
       }
     });
     child.stdin.on('error', () => {}); // A helper that exits before reading the request is handled by execFile.
@@ -218,6 +219,10 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         return json(res, 200, { viewer, villageName, preview, health: await health(), active });
       }
       if (req.method === 'GET' && path === '/api/metrics') return json(res, 200, await recentMetrics());
+      if (req.method === 'GET' && path === '/api/interactions') {
+        if (!catalog) throw new RequestError(503, 'Village interactions are temporarily unavailable.');
+        return json(res, 200, await catalog('interactions', Object.fromEntries(url.searchParams)));
+      }
       if (req.method === 'GET' && path === '/api/changes') return json(res, 200, { changes: audit.recent() });
       if (req.method === 'GET' && path === '/api/commodities/activity') {
         if (!catalog) throw new RequestError(503, 'Commodity activity is unavailable.');
