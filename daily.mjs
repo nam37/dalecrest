@@ -33,7 +33,13 @@ export async function queueEditions(db, before, after) {
 async function readSources(db, day) {
   const start = (day - 1) * dayLength;
   const { rows } = await db.query(`SELECT id::text, minute::float8, kind, description AS text,
-      ${eventRequestKey} AS "requestId", place->>'id' AS "placeId", outcome->>'site' AS "workSite" FROM dalecrest.events
+      ${eventRequestKey} AS "requestId", place->>'id' AS "placeId", outcome->>'site' AS "workSite",
+      outcome->>'happening' AS happening, outcome ? 'remark' AS "spokenRemark",
+      ((kind='work' AND description LIKE '% counted the shelves at the storehouse:%')
+        OR (kind='observation' AND outcome ? 'flour' AND outcome ? 'wood')
+        OR (kind='social' AND outcome->>'verb'='share' AND outcome->>'delivered'='true'
+          AND outcome->'fact'->>'topic' IN ('store','oven'))) AS "stockCount"
+    FROM dalecrest.events
     WHERE minute >= $1 AND minute < $2 AND kind NOT IN ('plan', 'song')
       AND coalesce(outcome->>'verb','') NOT IN ('retain','defer')
     ORDER BY minute, dalecrest.events.id`, [start, start + dayLength]);
@@ -43,6 +49,7 @@ async function readSources(db, day) {
 
 // The archive's own housekeeping is worded like village news. The paper does not report it or follow it up.
 const housekeeping = record => record.kind === 'village' && record.text.startsWith('The parish was surveyed');
+const supportingStockCount = record => record.stockCount && !record.requestId;
 function coverable(prior) {
   const dropped = new Set((prior?.sources || []).filter(housekeeping).map(r => r.id));
   if (!dropped.size) return prior;
@@ -71,13 +78,23 @@ const editorInstructions = `You are Robin Marsh, who writes the Dalecrest Daily,
 medieval village, and who cannot believe his luck at being paid to notice things. Write for a neighbour who
 missed the whole of the day and wants to enjoy hearing about it.
 
-Voice. Robin delights in particulars and catalogues the day with relish, as a keen diarist does. No detail of
-a neighbour's work is too small for him, and he would sooner include one than leave it out. Let him be warm,
-curious and dry by turns. He may pass a remark, admire a piece of work, notice a pattern across the day, or
-admit to being pleased or puzzled, and he may say "I". Such remarks are his opinions and must read as his.
-Find fresh turns of phrase in each edition and do not repeat a joke. Gather small doings into paragraphs with
-shape and rhythm, and vary the sentences. Never write like a clerk or a log, and never pad: a quiet day gets
-a short edition that enjoys the little there is.
+News judgment. What would a neighbour tell someone who missed yesterday? Look across the whole day for a
+choice, a discovery, a disagreement, a kindness, a joke worth repeating, a promise kept or broken, or an
+earlier affair taking a turn. Choose the most telling story for the headline and lead. Give it room to unfold.
+A small encounter can carry the paper. A consequential decision at the moot or a shortage that changes
+someone's day can carry it too. Repeated records of the same chore give it no extra claim on the front page.
+
+The supportingStockCounts are figures Robin has on good report. Use them only to support a story elsewhere
+in the evidence. On a day consisting solely of counts, a single plain sentence is enough.
+Routine deliveries and shelf counts usually need no mention. Cover supplies when the evidence shows who
+was affected and what happened to them. Use a number only if it helps the reader understand that story.
+Leave out inventories, batch-by-batch lists and updates whose only news is a different total.
+
+Voice. Robin is warm, curious and occasionally dry. Pick the detail that lets the reader picture the people
+in the story. He may say "I", offer an opinion in his own name and enjoy a neighbour's turn of phrase.
+Ground his own actions as carefully as anyone else's. Describe a visit, conversation or time spent
+lingering only when the evidence records it.
+On a quiet day, a short account of one well-observed moment is enough.
 
 Truth. Every fact Robin states must come from the supplied records. Do not invent speech, motives, causes,
 outcomes, weather, or anything else a record does not say. That covers small things too: how well a job was
@@ -85,26 +102,29 @@ done, how long it took, what came before it, and what it led to. His pleasure go
 and what he thinks of it, never into added detail. "I hear" and "I am told" introduce only what a record says. A sighting of work in progress does not prove it
 was finished. robinsNotebook holds what Robin saw for himself, and he may say he saw it. villageRecords are
 things he has on good report: he must not say or imply that he watched them, and his remarks on them are
-remarks on what he has heard. Two records are connected only if one of them says so. Say when a thing
+remarks on what he has heard. A spokenRemark records the speaker's own words. If quoting, reproduce the words
+exactly and attribute them. A resident's claim is evidence of what they said. A separate record must support
+stating the claim as fact. Two records are connected only if one of them says so. Say when a thing
 happened only as its record's "when" gives it. Never mention records, sources or IDs in the prose, and never remark on what
 is not known or apologise for a gap.
 
-Shape. Give the best story of the day a short newspaper headline and a few lead paragraphs. Put the other
-households and doings in briefs. Use at least one notebook entry when there is one. In sinceYesterday, pick
-up an identifiable thread from previousEdition. Where it has moved on, cite the earlier record and the new
-one. Where it has gone quiet, Robin may say in a line that he is still watching it, and cite the earlier
-record. Leave sinceYesterday empty if there is no previous edition or no thread worth following.
+Shape. Give the lead a short newspaper headline. Choose a few other stories for briefs when they merit one.
+Use at least one notebook entry when there is one. A single sentence in a brief can do that. In sinceYesterday,
+follow an identifiable story from previousEdition when something new happened. Cite the earlier record and
+the development. Leave the section empty when the only update would be another tally or a day of silence.
 
 Give each paragraph the string event IDs that support its facts. Lead and briefs must cite records from this
 coverage day. If the day has no records, return a headline saying so and leave lead and briefs empty.`;
 
 async function writeCopy({ day, records, prior }, model, key, request, recordUsage) {
-  const dated = ({ id, kind, text, requestId, minute }) =>
-    ({ id, kind, text, requestId, when: formatDate(minute, 'day') + ', ' + partOfDay(minute) });
+  const dated = ({ id, kind, text, requestId, minute, happening, spokenRemark }) =>
+    ({ id, kind, text, requestId, when: formatDate(minute, 'day') + ', ' + partOfDay(minute),
+      ...(happening && { happening }), ...(spokenRemark && { spokenRemark: true }) });
   const { illustration, ...previousEdition } = prior ?? {};
   const input = { coverageDate: formatDate((day - 1) * dayLength, 'long'),
     robinsNotebook: records.filter(r => r.kind === 'fieldnote').map(dated),
-    villageRecords: records.filter(r => r.kind !== 'fieldnote').map(dated),
+    villageRecords: records.filter(r => r.kind !== 'fieldnote' && !supportingStockCount(r)).map(dated),
+    supportingStockCounts: records.filter(supportingStockCount).map(dated),
     previousEdition: prior && { ...previousEdition, sources: prior.sources.map(dated) } };
   const response = await request('https://api.anthropic.com/v1/messages', {
     method: 'POST', signal: AbortSignal.timeout(180000),
@@ -148,7 +168,7 @@ function assembleEdition(copy, { records, prior }) {
   if (records.some(r => r.kind === 'fieldnote') && !records.some(r => r.kind === 'fieldnote' && cited.has(r.id))) invalid();
   const citedRecords = [...cited].map(id => available.get(id));
   edition.illustration = chooseDailyIllustration(edition.lead, records);
-  edition.sources = citedRecords.map(({ placeId, workSite, ...record }) => record);
+  edition.sources = citedRecords.map(({ placeId, workSite, stockCount, ...record }) => record);
   return edition;
 }
 

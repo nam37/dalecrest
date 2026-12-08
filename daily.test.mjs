@@ -116,9 +116,16 @@ test('the morning press persists one sourced edition per day and follows yesterd
     db = await import('./db.mjs');
     await db.initialize();
     const { pool } = db;
-    const add = async (minute, kind, text) => (await pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description)
-      VALUES ($1,$2,'{}',$3) RETURNING id`, [minute, kind, text])).rows[0].id;
+    const add = async (minute, kind, text, outcome = null) => (await pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
+      VALUES ($1,$2,'{}',$3,$4) RETURNING id`, [minute, kind, text, outcome])).rows[0].id;
     const note = await add(720, 'fieldnote', 'Robin saw Mabel waiting at the oven.');
+    const wager = await add(800, 'social', 'Two neighbours made a wager about the rain.', { happening: 'wager' });
+    const remark = await add(801, 'intention', 'Hugh: “I shall bring my bucket.”', { remark: { about: 800 } });
+    const intention = await add(802, 'intention', 'Hugh intends to visit the mill.');
+    const tally = await add(803, 'work', 'Mabel counted the shelves at the storehouse: 12 loaves.');
+    const oven = await add(804, 'observation', 'Hugh checked the oven.', { flour: 4, wood: 2 });
+    const relay = await add(805, 'social', 'Hugh passed on the count.', { verb: 'share', delivered: true, fact: { topic: 'oven' } });
+    const blocked = await add(806, 'work', 'Mabel had to stop when the flour ran out.', { status: 'blocked', job: 'bake' });
     // A public record beyond the browser's hundred-event window is still eligible.
     await pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description)
       SELECT 1000, 'meal', '{}', 'A loaf was taken.' FROM generate_series(1,105)`);
@@ -134,6 +141,15 @@ test('the morning press persists one sourced edition per day and follows yesterd
     const editor = (valid, follow = false) => async (_url, options) => {
       calls++;
       const input = JSON.parse(JSON.parse(options.body).messages[0].content);
+      if (!follow) {
+        const tallies = [tally, oven, relay];
+        assert.deepEqual(input.supportingStockCounts.map(r => r.id), tallies);
+        assert.ok(input.villageRecords.every(r => !tallies.includes(r.id)));
+        assert.ok(input.villageRecords.some(r => r.id === blocked));
+        assert.equal(input.villageRecords.find(r => r.id === wager).happening, 'wager');
+        assert.equal(input.villageRecords.find(r => r.id === remark).spokenRemark, true);
+        assert.equal(input.villageRecords.find(r => r.id === intention).spokenRemark, undefined);
+      }
       let lead, sinceYesterday = [];
       if (follow) {
         assert.equal(input.previousEdition.headline, 'Mabel at the oven');
