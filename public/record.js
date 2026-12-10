@@ -72,7 +72,7 @@ function journalDay(day, open = false) {
   const opening = day.lines[0];
   const quoted = opening.kind === 'words' || opening.kind === 'eveningPlan';
   const preview = quoted ? '“' + opening.text + '”' : opening.text.split(/(?<=[.!?]) /)[0];
-  heading.append(el(quoted ? 'i' : 'span', preview, 'journal-opening'));
+  heading.append(el('span', preview, 'journal-opening'));
   entry.append(heading);
   const body = el('div', null, 'journal-entry-body');
   const list = el('ul', null, 'journal-entry-sources');
@@ -99,7 +99,7 @@ function journalDay(day, open = false) {
 
 function journalEntries(journal, path) {
   const area = el('section', null, 'journal-daily');
-  area.append(el('h3', 'Daily Journal Entries'), el('p', 'From Robin’s notebook and the village record. His own words are in italics.', 'journal-meta'));
+  area.append(el('h3', 'Daily Journal Entries'), el('p', 'From Robin’s notebook and the village record.', 'journal-meta'));
   const days = el('div', null, 'journal-days');
   const empty = el('p', 'No entries were recorded for these days.', 'empty');
   if (!journal.days.length) days.append(empty);

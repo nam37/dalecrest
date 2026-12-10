@@ -33,7 +33,8 @@ for (const { src } of Object.values(dailyIllustrations).flat()) files.set(src, n
 for (const name of await readdir(new URL('./engine/', import.meta.url))) files.set('/engine/' + name, new URL('./engine/' + name, import.meta.url));
 for (const name of ['three.module.min.js', 'three.core.min.js']) files.set('/vendor/' + name, new URL('./node_modules/three/build/' + name, import.meta.url));
 // The typefaces are npm dependencies too, so the page still loads nothing from another host.
-const faces = { 'im-fell-english': ['400-normal', '400-italic'], 'im-fell-english-sc': ['400-normal'], alegreya: ['400-normal', '400-italic', '600-normal'] };
+const faces = { 'im-fell-english': ['400-normal', '400-italic'], 'im-fell-english-sc': ['400-normal'],
+  alegreya: ['400-normal', '400-italic', '600-normal'], charm: ['400-normal'] };
 for (const [family, cuts] of Object.entries(faces)) {
   for (const cut of cuts) {
     const name = family + '-latin-' + cut + '.woff2';

@@ -5,6 +5,7 @@
 @font-face { font-family: "Alegreya"; src: url("/vendor/fonts/alegreya-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Alegreya"; src: url("/vendor/fonts/alegreya-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "Alegreya"; src: url("/vendor/fonts/alegreya-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Charm"; src: url("/vendor/fonts/charm-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 
 :root {
   --paper: #efe6cf;
@@ -446,20 +447,20 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 #journal { margin-block-start: 1.6rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--rule); scroll-margin-block-start: 1rem; }
 .journal-name { color: var(--muted); font: 1rem var(--caps); letter-spacing: .08em; text-align: center; }
 .journal-daily, .journal-songs { max-inline-size: 35rem; margin-inline: auto; }
-.journal-daily { margin-block-start: 1.05rem; }
+.journal-daily { --hand: "Charm", "Segoe Print", "Bradley Hand", var(--body); margin-block-start: 1.05rem; }
 .journal-songs { margin-block-start: 1.7rem; padding-block-start: 1.1rem; border-block-start: 1px solid var(--rule); }
 .journal-days { margin-block: .65rem; }
 .journal-entry { padding-block: .8rem; border-block-end: 1px solid var(--rule-soft); }
 .journal-entry > summary, .journal-catalog-song > summary { width: fit-content; font-family: var(--display); font-size: 1.1rem; cursor: pointer; }
 .journal-entry > summary { width: auto; color: var(--rust); }
-.journal-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block-start: .25rem; font: 1rem/1.4 var(--body); color: var(--ink-soft); }
-i.journal-opening { font-style: italic; }
+.journal-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block-start: .25rem; font: 1.1rem/1.55 var(--hand); color: var(--ink-soft); }
 .journal-entry[open] .journal-opening { display: none; }
-.journal-entry-body { margin-block-start: .55rem; font-size: 1.12rem; line-height: 1.5; overflow-wrap: anywhere; }
+.journal-entry-body { margin-block-start: .55rem; overflow-wrap: anywhere; }
+.journal-entry-body > p, .journal-quote blockquote { font: clamp(1.15rem, 1.07rem + .35vw, 1.22rem)/1.6 var(--hand); text-wrap: pretty; }
 .journal-entry-body > p + p { margin-block-start: .7rem; }
 .journal-quote { margin: .85rem 0; padding-inline-start: .95rem; border-inline-start: 2px solid var(--rust); }
 .journal-quote figcaption { color: var(--muted); font-family: var(--caps); font-size: .9rem; }
-.journal-quote blockquote { margin: .2rem 0 0; font-style: italic; }
+.journal-quote blockquote { margin: .2rem 0 0; }
 .journal-entry-body > .journal-disclosure { margin-block-start: .6rem; border: 0; }
 .journal-entry-sources > li + li { margin-block-start: .25rem; }
 .journal-daily > .journal-meta:empty { display: none; }
