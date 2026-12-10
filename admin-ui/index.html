@@ -257,6 +257,18 @@
           </article>
         </div>
       </section>
+      <section class="card history" aria-labelledby="daily-cost-heading">
+        <details id="daily-costs">
+          <summary id="daily-cost-heading">Daily edition costs</summary>
+          <p class="chart-note">US dollars at standard API rates, including retries and prompt caching. Earlier editions have total tokens only.</p>
+          <p id="daily-cost-status" role="status"></p>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Edition</th><th>Editor</th><th>Attempts</th><th>Input tokens</th><th>Output tokens</th><th>Total tokens</th><th>Est. USD</th></tr></thead>
+            <tbody id="daily-cost-rows"></tbody>
+          </table></div>
+          <button type="button" id="daily-cost-next" hidden>Show earlier editions</button>
+        </details>
+      </section>
       <section class="card history" aria-labelledby="history-heading">
         <h2 id="history-heading">Clock change history</h2>
         <p id="empty-history">No clock changes recorded.</p>

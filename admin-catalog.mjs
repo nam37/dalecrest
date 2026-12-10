@@ -91,7 +91,22 @@ async function prepare(db, state, input) {
   return { after, changes, restored, hash, revision: state.revision };
 }
 
+async function dailyCosts(db, before) {
+  if (before != null && !/^[1-9]\d{0,8}$/.test(before)) throw new CatalogError(400, 'Invalid edition number.');
+  const { rows } = await db.query(`WITH page AS (
+      SELECT day, model, editor_provider, edition IS NOT NULL AS published, attempts FROM dalecrest.daily_editions
+      WHERE (attempts > 0 OR edition IS NOT NULL) AND ($1::int IS NULL OR day < $1) ORDER BY day DESC LIMIT 21)
+    SELECT p.day, coalesce(p.model, max(u.model), p.editor_provider) AS editor, p.published, p.attempts,
+      count(u.input_tokens)::int AS measured, count(u.estimated_usd)::int AS priced, count(u.token_charge)::int AS recorded,
+      sum(u.input_tokens)::float8 AS input, sum(u.output_tokens)::float8 AS output, sum(u.token_charge)::float8 AS total,
+      sum(u.estimated_usd)::float8 AS usd
+    FROM page p LEFT JOIN dalecrest.daily_model_usage u ON u.day=p.day
+    GROUP BY p.day,p.model,p.editor_provider,p.published,p.attempts ORDER BY p.day DESC`, [before ?? null]);
+  return { editions: rows.slice(0, 20), next: rows.length > 20 ? rows[19].day : null };
+}
+
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (command === 'daily-costs') return dailyCosts(db, payload.before);
   if (command === 'interactions') return readInteractions(db, payload);
   if (command === 'activity') return readCommodityActivity(db, payload);
   const state = await context(db, command === 'publish');
@@ -134,7 +149,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish', 'interactions'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
     await db.connect();
     await db.query(command === 'publish' ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await runCatalogCommand(db, command, payload, operator);

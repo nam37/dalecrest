@@ -22,4 +22,5 @@ process.env.PORT ||= '4174';
 delete process.env.PLANNER_PROVIDER;
 delete process.env.OLLAMA_MODEL;
 delete process.env.CLAUDE_KEY;
+delete process.env.OPENAI_API_KEY;
 await import('../server.mjs');

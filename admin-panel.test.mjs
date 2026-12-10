@@ -84,6 +84,9 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/status', { headers: agent })).status, 401);
     const proposed = { mode: '2x', expected: '1x', reason: 'Check the queue at a faster pace.' };
     const monitor = await login('monitor');
+    assert.equal((await request('/api/daily-costs')).status, 401);
+    assert.equal((await request('/api/daily-costs?before=21', { cookie: monitor })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), { command: 'daily-costs', payload: { before: '21' }, operator: undefined });
     assert.equal((await request('/api/interactions?view=resident')).status, 401);
     assert.equal((await request('/api/interactions?view=resident', { headers: agent })).status, 401);
     assert.equal((await request('/api/interactions?view=resident&resident=mabel', { cookie: monitor })).status, 200);

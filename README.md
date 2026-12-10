@@ -22,7 +22,9 @@ Local rules work as soon as the village starts. To enable Luna, set `PLANNER_PRO
 
 Robin Marsh works as the village journalist. Follow him on the map or choose **Robin’s notebook** in the Chronicle to read his eyewitness notes. At 06:00 each village morning the press prepares an edition covering the preceding calendar day. Open **Dalecrest Daily** in the header to read the lead story, village briefs and **Since yesterday**. The dateline links to that edition, and the numbered references open its source records.
 
-Set `CLAUDE_KEY` in the server environment to enable the editor. It uses Claude Sonnet 5.5 by default. `DALECREST_DAILY_MODEL` can select another Claude model that supports structured output. Publication has its own model call, separate from resident decision allowances. An existing village starts with the latest eligible edition. A delayed edition stays queued across restarts. The hosted app needs these environment values in its installed Compose configuration. On the server, `deploy/dalecrest-set-claude-key` stores the key and restarts the app, as `deploy/dalecrest-set-openai-key` does for Luna. Preview and stand-in villages leave the editor offline.
+With both server keys configured, GPT-6.1 Terra (`OPENAI_API_KEY`) writes odd-numbered editions and Claude Sonnet 5.5 (`CLAUDE_KEY`) writes even-numbered editions. Both receive Robin’s editorial brief and use the same source checks. With one key, its editor takes new editions. A retry stays with the provider first assigned to that edition, including across restarts. `DALECREST_DAILY_MODEL` can still select another Claude model that supports structured output. An existing village starts with the latest eligible edition. Preview and stand-in villages leave the editor offline.
+
+In the admin panel, **Daily edition costs** shows each edition’s input and output tokens and estimated US dollar cost, including metered retries. The estimate uses the model’s standard API prices at publication time. Historical records preserve the totals that were collected. [Edition cost accounting](docs/admin-control-panel.md#village-trends)
 
 ## Residents' goals
 

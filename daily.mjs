@@ -1,11 +1,11 @@
 import { formatDate } from './engine/calendar.mjs';
 import { chooseDailyIllustration, dailyIllustrationImage, dailyIllustrations } from './engine/daily-illustrations.mjs';
 import { eventRequestKey } from './request-archive.mjs';
+import { requestDailyCopy, terraModel } from './daily-editor.mjs';
 
 const dayLength = 1440;
 const dawn = 360;
 const latestDue = minute => Math.max(0, Math.floor((minute - dawn) / dayLength));
-const outputTokenLimit = 16384;
 export const dailyModel = process.env.DALECREST_DAILY_MODEL?.trim() || 'claude-sonnet-5-5';
 
 export const dailySchema = `
@@ -15,8 +15,23 @@ export const dailySchema = `
   );
   CREATE TABLE IF NOT EXISTS dalecrest.daily_model_usage (
     day integer NOT NULL, attempt integer NOT NULL, requested_at timestamptz NOT NULL,
-    token_charge integer NOT NULL CHECK (token_charge > 0), PRIMARY KEY (day, attempt, requested_at)
+    token_charge integer NOT NULL CONSTRAINT daily_usage_nonnegative CHECK (token_charge >= 0), PRIMARY KEY (day, attempt, requested_at)
   );
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='dalecrest.daily_model_usage'::regclass AND conname='daily_model_usage_token_charge_check') THEN
+      ALTER TABLE dalecrest.daily_model_usage DROP CONSTRAINT daily_model_usage_token_charge_check,
+        ADD CONSTRAINT daily_usage_nonnegative CHECK (token_charge >= 0);
+    END IF;
+  END $$;
+  ALTER TABLE dalecrest.daily_editions ADD COLUMN IF NOT EXISTS editor_provider text;
+  ALTER TABLE dalecrest.daily_model_usage
+    ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'anthropic',
+    ADD COLUMN IF NOT EXISTS model text,
+    ADD COLUMN IF NOT EXISTS input_tokens integer,
+    ADD COLUMN IF NOT EXISTS output_tokens integer,
+    ADD COLUMN IF NOT EXISTS cache_read_tokens integer,
+    ADD COLUMN IF NOT EXISTS cache_write_tokens integer,
+    ADD COLUMN IF NOT EXISTS estimated_usd numeric(18,9);
   CREATE INDEX IF NOT EXISTS events_by_village_minute ON dalecrest.events (minute, id);
 `;
 
@@ -116,31 +131,16 @@ the development. Leave the section empty when the only update would be another t
 Give each paragraph the string event IDs that support its facts. Lead and briefs must cite records from this
 coverage day. If the day has no records, return a headline saying so and leave lead and briefs empty.`;
 
-async function writeCopy({ day, records, prior }, model, key, request, recordUsage) {
+function editorInput({ day, records, prior }) {
   const dated = ({ id, kind, text, requestId, minute, happening, spokenRemark }) =>
     ({ id, kind, text, requestId, when: formatDate(minute, 'day') + ', ' + partOfDay(minute),
       ...(happening && { happening }), ...(spokenRemark && { spokenRemark: true }) });
   const { illustration, ...previousEdition } = prior ?? {};
-  const input = { coverageDate: formatDate((day - 1) * dayLength, 'long'),
+  return { coverageDate: formatDate((day - 1) * dayLength, 'long'),
     robinsNotebook: records.filter(r => r.kind === 'fieldnote').map(dated),
     villageRecords: records.filter(r => r.kind !== 'fieldnote' && !supportingStockCount(r)).map(dated),
     supportingStockCounts: records.filter(supportingStockCount).map(dated),
     previousEdition: prior && { ...previousEdition, sources: prior.sources.map(dated) } };
-  const response = await request('https://api.anthropic.com/v1/messages', {
-    method: 'POST', signal: AbortSignal.timeout(180000),
-    headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': key },
-    body: JSON.stringify({ model, max_tokens: outputTokenLimit, system: editorInstructions,
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-      output_config: { format: { type: 'json_schema', schema: copySchema } } })
-  });
-  if (!response.ok) throw new Error('Daily editor HTTP ' + response.status);
-  const result = await response.json();
-  const usage = result.usage || {};
-  const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0)
-    + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-  if (recordUsage && Number.isSafeInteger(tokens) && tokens > 0) await recordUsage(tokens);
-  if (result.stop_reason !== 'end_turn') throw new Error(`Daily editor did not finish the edition (${result.stop_reason})`);
-  return JSON.parse(result.content.find(block => block.type === 'text')?.text);
 }
 
 function assembleEdition(copy, { records, prior }) {
@@ -173,9 +173,11 @@ function assembleEdition(copy, { records, prior }) {
 }
 
 // Writes one edition from a day's records and the edition before it.
-export async function composeEdition(sources, { key, model = dailyModel, request = fetch, recordUsage }) {
+export async function composeEdition(sources, { key, provider = 'anthropic', model = dailyModel, request = fetch, recordUsage }) {
   const input = { ...sources, records: sources.records.filter(r => !housekeeping(r)), prior: coverable(sources.prior) };
-  return assembleEdition(await writeCopy(input, model, key, request, recordUsage), input);
+  const copy = await requestDailyCopy({ provider, model, key, request, recordUsage, instructions: editorInstructions,
+    input: JSON.stringify(editorInput(input)), schema: copySchema });
+  return assembleEdition(copy, input);
 }
 
 async function selectEditionArtwork(db, day, illustration) {
@@ -190,22 +192,30 @@ async function selectEditionArtwork(db, day, illustration) {
 
 // A lease survives process restarts. Only the oldest unpublished edition can be
 // claimed, so an editor always has the preceding issue when it follows a story.
-export async function publishNextDaily(db, { key = process.env.CLAUDE_KEY?.trim(), model = dailyModel, request = fetch } = {}) {
-  if (!key) return;
+export async function publishNextDaily(db, { key = process.env.CLAUDE_KEY?.trim(), openaiKey = process.env.OPENAI_API_KEY?.trim(),
+  model = dailyModel, request = fetch } = {}) {
+  if (!key && !openaiKey) return;
+  const odd = openaiKey ? 'openai' : 'anthropic', even = key ? 'anthropic' : 'openai';
   const { rows: [claim] } = await db.query(`UPDATE dalecrest.daily_editions
-    SET attempts=attempts+1, retry_at=now()+interval '5 minutes'
+    SET attempts=attempts+1, retry_at=now()+interval '5 minutes',
+      editor_provider=coalesce(editor_provider, CASE WHEN day % 2 = 1 THEN $1::text ELSE $2::text END)
     WHERE day=(SELECT min(day) FROM dalecrest.daily_editions WHERE edition IS NULL)
-      AND edition IS NULL AND retry_at <= now() RETURNING day, attempts, clock_timestamp() AS requested_at`);
+      AND edition IS NULL AND retry_at <= now() AND (editor_provider IS NULL OR editor_provider IN ($1,$2))
+    RETURNING day, attempts, editor_provider AS provider, clock_timestamp() AS requested_at`, [odd, even]);
   if (!claim) return;
-  const { day, attempts } = claim;
+  const { day, attempts, provider } = claim;
+  const editorModel = provider === 'openai' ? terraModel : model;
   try {
-    const edition = await composeEdition(await readSources(db, day), { key, model, request,
-      recordUsage: tokens => db.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge)
-        VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [day, attempts, claim.requested_at, tokens]),
+    const edition = await composeEdition(await readSources(db, day), { provider, key: provider === 'openai' ? openaiKey : key, model: editorModel, request,
+      recordUsage: usage => db.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge,
+        provider,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,estimated_usd)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`,
+      [day, attempts, claim.requested_at, usage.input + usage.output, provider, editorModel,
+        usage.input, usage.output, usage.read, usage.write, usage.usd]),
     });
     if (edition.illustration) edition.illustration = await selectEditionArtwork(db, day, edition.illustration);
     await db.query(`UPDATE dalecrest.daily_editions SET edition=$3, model=$4, published_at=now()
-      WHERE day=$1 AND attempts=$2 AND edition IS NULL`, [day, attempts, edition, model]);
+      WHERE day=$1 AND attempts=$2 AND edition IS NULL`, [day, attempts, edition, editorModel]);
   } catch (error) {
     await db.query(`UPDATE dalecrest.daily_editions SET retry_at=now()+make_interval(secs=>$3)
       WHERE day=$1 AND attempts=$2 AND edition IS NULL`, [day, attempts, Math.min(3600, 60 * 2 ** Math.min(6, attempts - 1))]);
@@ -215,10 +225,12 @@ export async function publishNextDaily(db, { key = process.env.CLAUDE_KEY?.trim(
 
 export async function dailyArchive(db, dayParam, seenDay = null) {
   if (dayParam !== null && (!/^[1-9]\d{0,8}$/.test(dayParam))) return { status: 400, body: { error: 'Invalid edition date.' } };
+  const keys = { openai: Boolean(process.env.OPENAI_API_KEY?.trim()), anthropic: Boolean(process.env.CLAUDE_KEY?.trim()) };
   const { rows: [{ state, publishedDays, day, edition, model }] } = await db.query(`
     WITH archive AS MATERIALIZED (SELECT ARRAY(SELECT day FROM dalecrest.daily_editions WHERE edition IS NOT NULL ORDER BY day DESC) AS days)
-    SELECT (SELECT jsonb_build_object('minute', (state->>'minute')::float8, 'pending',
-        (SELECT min(day) FROM dalecrest.daily_editions WHERE edition IS NULL)) FROM dalecrest.world WHERE id=1) AS state,
+    SELECT (SELECT jsonb_build_object('minute', (state->>'minute')::float8, 'pending', p.day, 'waitingFor', p.editor_provider)
+      FROM dalecrest.world LEFT JOIN (SELECT day, editor_provider FROM dalecrest.daily_editions WHERE edition IS NULL ORDER BY day LIMIT 1) p ON true
+      WHERE id=1) AS state,
       days AS "publishedDays", d.day, d.model, CASE WHEN d.day::text IS DISTINCT FROM $2 THEN d.edition END AS edition
     FROM archive LEFT JOIN dalecrest.daily_editions d
       ON d.day=coalesce($1::int, days[1]) AND d.edition IS NOT NULL`, [dayParam, seenDay]);
@@ -230,7 +242,8 @@ export async function dailyArchive(db, dayParam, seenDay = null) {
     const sources = issue.edition.sources.filter(source => source.minute >= start && source.minute < start + dayLength);
     issue.edition.illustration = chooseDailyIllustration(issue.edition.lead, sources);
   }
-  return { status: 200, body: { issue, ...state, editorConfigured: Boolean(process.env.CLAUDE_KEY?.trim()) } };
+  const { waitingFor, ...clock } = state ?? {};
+  return { status: 200, body: { issue, ...clock, editorConfigured: waitingFor ? keys[waitingFor] : keys.openai || keys.anthropic } };
 }
 
 const searchPageSize = 20;

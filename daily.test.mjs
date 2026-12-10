@@ -6,6 +6,32 @@ import { availableActions, createVillage, stepVillage } from './sim.mjs';
 import { composeEdition, dailyArchive, publishNextDaily, queueEditions, searchDaily } from './daily.mjs';
 import { chooseDailyIllustration, dailyIllustrationImage } from './engine/daily-illustrations.mjs';
 import { readAdminMetrics } from './admin-metrics.mjs';
+import { runCatalogCommand } from './admin-catalog.mjs';
+import { dailyUsage, requestDailyCopy, terraModel } from './daily-editor.mjs';
+
+test('edition prices use provider-specific cache and output accounting', () => {
+  const usage = { input_tokens: 100, output_tokens: 25 };
+  assert.deepEqual(dailyUsage('openai', terraModel, { ...usage, input_tokens_details: { cached_tokens: 20, cache_write_tokens: 10 } }),
+    { input: 100, output: 25, read: 20, write: 10, usd: 0.0002085 });
+  assert.equal(dailyUsage('openai', terraModel, { input_tokens: 300000, output_tokens: 100 }).usd, 0.60075);
+  assert.deepEqual(dailyUsage('anthropic', 'claude-sonnet-5-5', { ...usage, cache_read_input_tokens: 20, cache_creation_input_tokens: 10,
+    cache_creation: { ephemeral_1h_input_tokens: 2 } }), { input: 130, output: 25, read: 20, write: 10, usd: 0.00048 });
+  assert.equal(dailyUsage('anthropic', 'custom-model', usage).usd, null);
+  assert.equal(dailyUsage('openai', terraModel, {}), null);
+});
+
+test('an incomplete or refused Terra edition retains its reported usage', async () => {
+  for (const [status, content, expected] of [
+    ['incomplete', [{ type: 'output_text', text: '{' }], /did not finish/],
+    ['completed', [{ type: 'refusal', refusal: 'No copy' }], /no edition text/],
+  ]) {
+    const billed = [];
+    await assert.rejects(requestDailyCopy({ provider: 'openai', model: terraModel, key: 'fixture',
+      recordUsage: usage => billed.push(usage), request: async () => Response.json({ status,
+        output: [{ type: 'message', role: 'assistant', content }], usage: { input_tokens: 70, output_tokens: 20 } }) }), expected);
+    assert.deepEqual(billed.map(({ input, output }) => [input, output]), [[70, 20]]);
+  }
+});
 
 test('Robin takes the reporting job in a saved village and writes only about people at his beat', () => {
   const village = createVillage(), robin = village.actors.find(a => a.id === 'robin');
@@ -114,8 +140,15 @@ test('the morning press persists one sourced edition per day and follows yesterd
     process.env.PLANNER_PROVIDER = 'openai';
     process.env.VILLAGE_SECONDS_PER_MINUTE = '1';
     db = await import('./db.mjs');
+    // Upgrade a pre-rotation ledger in place, including its historical constraint and data.
+    await db.pool.query(`CREATE SCHEMA dalecrest;
+      CREATE TABLE dalecrest.daily_model_usage(day integer NOT NULL, attempt integer NOT NULL, requested_at timestamptz NOT NULL,
+        token_charge integer NOT NULL CHECK (token_charge > 0), PRIMARY KEY(day, attempt, requested_at));
+      INSERT INTO dalecrest.daily_model_usage VALUES (300,1,now()-interval '1 year',800)`);
     await db.initialize();
     const { pool } = db;
+    const { rows: [oldUsage] } = await pool.query('SELECT provider,token_charge,input_tokens,estimated_usd FROM dalecrest.daily_model_usage WHERE day=300');
+    assert.deepEqual(oldUsage, { provider: 'anthropic', token_charge: 800, input_tokens: null, estimated_usd: null });
     const add = async (minute, kind, text, outcome = null) => (await pool.query(`INSERT INTO dalecrest.events(minute,kind,actor_ids,description,outcome)
       VALUES ($1,$2,'{}',$3,$4) RETURNING id`, [minute, kind, text, outcome])).rows[0].id;
     const note = await add(720, 'fieldnote', 'Robin saw Mabel waiting at the oven.');
@@ -138,9 +171,21 @@ test('the morning press persists one sourced edition per day and follows yesterd
     await db.initialize();
     assert.equal((await dailyArchive(pool, null)).body.pending, 1);
     let calls = 0;
-    const editor = (valid, follow = false) => async (_url, options) => {
+    const keys = { openaiKey: 'terra-fixture', key: 'sonnet-fixture' };
+    const editor = (valid, follow = false) => async (url, options) => {
       calls++;
-      const input = JSON.parse(JSON.parse(options.body).messages[0].content);
+      const body = JSON.parse(options.body);
+      assert.equal(url, follow ? 'https://api.anthropic.com/v1/messages' : 'https://api.openai.com/v1/responses');
+      assert.equal(body.model, follow ? 'claude-sonnet-5-5' : terraModel);
+      if (follow) assert.equal(options.headers['x-api-key'], keys.key);
+      else {
+        assert.equal(options.headers.Authorization, 'Bearer ' + keys.openaiKey);
+        assert.equal(body.text.format.strict, true);
+        assert.equal(body.text.format.schema.additionalProperties, false);
+        assert.match(body.instructions, /Robin Marsh/);
+        assert.equal(body.store, false);
+      }
+      const input = JSON.parse(follow ? body.messages[0].content : body.input);
       if (!follow) {
         const tallies = [tally, oven, relay];
         assert.deepEqual(input.supportingStockCounts.map(r => r.id), tallies);
@@ -167,18 +212,23 @@ test('the morning press persists one sourced edition per day and follows yesterd
       const meeting = input.villageRecords.find(r => r.kind === 'civic');
       const copy = { headline: follow ? 'Work on the well' : 'Mabel at the oven', lead, sinceYesterday,
         briefs: meeting ? [{ text: meeting.text, sources: [meeting.id] }] : [] };
+      if (!follow) return Response.json({ status: 'completed', output: [{ type: 'reasoning' },
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(copy) }] }],
+        usage: { input_tokens: 150, input_tokens_details: { cached_tokens: 20, cache_write_tokens: 10 },
+          output_tokens: 25, output_tokens_details: { reasoning_tokens: 10 } } });
       return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(copy) }],
         usage: { input_tokens: 100, output_tokens: 25, cache_read_input_tokens: 50 } });
     };
-    await assert.rejects(publishNextDaily(pool, { key: 'fixture', request: editor(false) }), /unsourced/);
+    await assert.rejects(publishNextDaily(pool, { ...keys, request: editor(false) }), /unsourced/);
     assert.equal((await dailyArchive(pool, null)).body.issue, null);
-    await publishNextDaily(pool, { key: 'fixture', request: editor(true) });
+    await publishNextDaily(pool, { ...keys, request: editor(true) });
     assert.equal(calls, 1, 'retry cooldown');
     await pool.query('UPDATE dalecrest.daily_editions SET retry_at=now()');
-    await Promise.all([1, 2].map(() => publishNextDaily(pool, { key: 'fixture', request: editor(true) })));
+    await publishNextDaily(pool, { key: keys.key, openaiKey: '', request: () => assert.fail('Retry switched providers') });
+    await Promise.all([1, 2].map(() => publishNextDaily(pool, { ...keys, request: editor(true) })));
     assert.equal(calls, 2, 'one editor claimed the edition');
     await queueEditions(pool, 1802, 3240);
-    await publishNextDaily(pool, { key: 'fixture', request: editor(true, true) });
+    await publishNextDaily(pool, { ...keys, request: editor(true, true) });
     await queueEditions(pool, 3240, 4680);
     const { issue: latest, pending } = (await dailyArchive(pool, null)).body;
     assert.equal(latest.older, 1);
@@ -204,7 +254,8 @@ test('the morning press persists one sourced edition per day and follows yesterd
     assert.equal((await dailyArchive(pool, '3')).status, 404);
     assert.equal((await dailyArchive(pool, 'oops')).status, 400);
     assert.deepEqual((await pool.query('SELECT day, attempt, token_charge FROM dalecrest.daily_model_usage ORDER BY day,attempt')).rows,
-      [{ day: 1, attempt: 1, token_charge: 175 }, { day: 1, attempt: 2, token_charge: 175 }, { day: 2, attempt: 1, token_charge: 175 }]);
+      [{ day: 1, attempt: 1, token_charge: 175 }, { day: 1, attempt: 2, token_charge: 175 },
+        { day: 2, attempt: 1, token_charge: 175 }, { day: 300, attempt: 1, token_charge: 800 }]);
     const { rows: [bucket] } = await pool.query(`SELECT ((now() AT TIME ZONE 'America/New_York')::date - 1)::text AS date,
       ((now() AT TIME ZONE 'America/New_York')::date - 1 + time '12:00') AT TIME ZONE 'America/New_York' AS start`);
     await pool.query(`INSERT INTO dalecrest.activity_log(actor_id, minute, basis, recorded_at)
@@ -216,7 +267,15 @@ test('the morning press persists one sourced edition per day and follows yesterd
     const metrics = await readAdminMetrics(pool);
     assert.equal(metrics.tokens.length, 14);
     assert.equal(metrics.tokens.find(row => row.date === bucket.date).openai, 70);
-    assert.equal(metrics.tokens.reduce((sum, row) => sum + row.anthropic, 0), 525);
+    assert.equal(metrics.tokens.reduce((sum, row) => sum + row.anthropic, 0), 175);
+    assert.equal(metrics.tokens.reduce((sum, row) => sum + row.openai, 0), 420);
+    const costs = async before => runCatalogCommand(pool, 'daily-costs', { before });
+    assert.deepEqual((await costs()).editions, [
+      { day: 2, editor: 'claude-sonnet-5-5', published: true, attempts: 1, measured: 1, priced: 1, recorded: 1,
+        input: 150, output: 25, total: 175, usd: 0.000455 },
+      { day: 1, editor: terraModel, published: true, attempts: 2, measured: 2, priced: 2, recorded: 2,
+        input: 300, output: 50, total: 350, usd: 0.000517 },
+    ]);
     assert.equal(metrics.waits.find(row => row.date === bucket.date).p95, 20);
     assert.deepEqual(metrics.activities.actors.find(actor => actor.id === 'chart-fixture').starts.at(-1), { fresh: 1, standing: 1 });
 
@@ -250,9 +309,22 @@ test('the morning press persists one sourced edition per day and follows yesterd
     const copy = { headline: 'Back at the oven', lead: [{ text: 'Mabel was at the oven again.', sources: [ovenAgain] }],
       briefs: [], sinceYesterday: [] };
     const request = async () => Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(copy) }] });
-    await publishNextDaily(pool, { key: 'fixture', request });
+    await publishNextDaily(pool, { key: 'fixture', openaiKey: '', request });
     const repeated = (await dailyArchive(pool, '3')).body.issue;
     assert.deepEqual(repeated.edition.illustration, { subject: 'oven', sourceId: ovenAgain, asset: '/daily-art/oven-workbench.webp' });
+    assert.equal(repeated.model, 'claude-sonnet-5-5', 'a single-key installation can still publish');
+    await pool.query(`UPDATE dalecrest.daily_editions SET attempts=2 WHERE day=3`);
+    await pool.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge) VALUES(3,1,now(),100)`);
+    const legacy = (await costs(4)).editions[0];
+    assert.deepEqual([legacy.attempts, legacy.recorded, legacy.total, legacy.input, legacy.output, legacy.usd], [2, 1, 100, null, null, null]);
+    await pool.query(`INSERT INTO dalecrest.daily_editions(day,attempts) SELECT d,1 FROM generate_series(10,34) d`);
+    const newestCosts = await costs();
+    const earlierCosts = await costs(newestCosts.next);
+    assert.equal(newestCosts.editions.length, 20);
+    assert.equal(newestCosts.next, 15);
+    assert.equal(earlierCosts.editions[0].day, 14);
+    assert.equal(earlierCosts.next, null);
+    await assert.rejects(costs('invalid'), /Invalid edition/);
   } finally {
     if (db) await db.pool.end();
     if (created) await admin.query('DROP DATABASE ' + name);

@@ -26,6 +26,51 @@ let latestSuppliesReport = null;
 const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
 const interactions = interactionPanel(api);
 
+const dailyCosts = $('daily-costs'), earlierCosts = $('daily-cost-next');
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 6 });
+let costPage = 0, costCursor = null;
+dailyCosts.addEventListener('toggle', () => {
+  if (dailyCosts.open) void showDailyCosts();
+});
+earlierCosts.onclick = () => void showDailyCosts(costCursor);
+
+async function showDailyCosts(before = null) {
+  const page = ++costPage;
+  earlierCosts.disabled = true;
+  if (before == null) {
+    $('daily-cost-rows').replaceChildren();
+    earlierCosts.hidden = true;
+  }
+  say('daily-cost-status', 'Loading edition costs…');
+  try {
+    const data = await api('daily-costs' + (before == null ? '' : '?before=' + before));
+    if (page !== costPage) return;
+    for (const row of data.editions) {
+      const tr = document.createElement('tr'), edition = tr.insertCell();
+      if (row.published) {
+        const link = document.createElement('a');
+        link.href = '/daily.html?day=' + row.day;
+        link.textContent = 'Day ' + row.day;
+        edition.append(link);
+      } else edition.textContent = 'Day ' + row.day + ' (pending)';
+      const amount = (value, known, format) => value == null ? 'Unavailable'
+        : format(value) + (known < row.attempts ? ' (partial)' : '');
+      for (const value of [row.editor ?? 'Unknown', row.attempts, amount(row.input, row.measured, number),
+        amount(row.output, row.measured, number), amount(row.total, row.recorded, number), amount(row.usd, row.priced, dollars.format)]) {
+        tr.insertCell().textContent = value;
+      }
+      $('daily-cost-rows').append(tr);
+    }
+    costCursor = data.next;
+    earlierCosts.hidden = costCursor == null;
+    say('daily-cost-status', data.editions.length ? '' : 'No editions recorded.');
+  } catch {
+    if (page === costPage) say('daily-cost-status', 'Could not load edition costs. Reopen the report to try again.');
+  } finally {
+    if (page === costPage) earlierCosts.disabled = false;
+  }
+}
+
 async function api(path, body) {
   const response = await fetch(new URL('./api/' + path, import.meta.url), body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -47,6 +92,9 @@ function auth(viewer) {
   if (user) say('viewer', user.name + ' · ' + user.role);
   else {
     generation++;
+    costPage++;
+    dailyCosts.open = false;
+    $('daily-cost-rows').replaceChildren();
     clockForm.reset();
     current = null;
     active = null;

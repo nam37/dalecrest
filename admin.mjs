@@ -219,6 +219,10 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         return json(res, 200, { viewer, villageName, preview, health: await health(), active });
       }
       if (req.method === 'GET' && path === '/api/metrics') return json(res, 200, await recentMetrics());
+      if (req.method === 'GET' && path === '/api/daily-costs') {
+        if (!catalog) throw new RequestError(503, 'Daily edition costs are temporarily unavailable.');
+        return json(res, 200, await catalog('daily-costs', { before: url.searchParams.get('before') }));
+      }
       if (req.method === 'GET' && path === '/api/interactions') {
         if (!catalog) throw new RequestError(503, 'Village interactions are temporarily unavailable.');
         return json(res, 200, await catalog('interactions', Object.fromEntries(url.searchParams)));

@@ -30,7 +30,7 @@ export async function readAdminMetrics(db) {
     SELECT requested_at, source, token_charge FROM resident_charges
     UNION ALL SELECT requested_at, 'anthropic', token_charge FROM dalecrest.civic_accounts
       WHERE requested_at ${timeRange}
-    UNION ALL SELECT requested_at, 'anthropic', token_charge FROM dalecrest.daily_model_usage
+    UNION ALL SELECT requested_at, provider, token_charge FROM dalecrest.daily_model_usage
       WHERE requested_at ${timeRange}
   ), totals AS (
     SELECT (requested_at AT TIME ZONE $1)::date AS date,
