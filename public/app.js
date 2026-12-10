@@ -5,6 +5,7 @@ import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
 import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
+import { eventLink, highlights, incidentFor, reportSummary, stockReport, storyText } from './stories.js';
 import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
 import { conditionWords } from '/engine/goals.mjs';
@@ -139,11 +140,11 @@ function narration() {
   const { world, locations } = state;
   if (scene.kind === 'resident') {
     const actor = villagePeople.find(a => a.id === scene.actorId);
-    return actor ? { kicker: scene.kicker, ...residentCaption(actor, locations) } : null;
+    return actor ? { kicker: scene.kicker, ...residentCaption(actor, locations, state.events) } : null;
   }
   if (scene.kind === 'event') {
     const at = locations[scene.event.place.id]?.name, ago = world.minute - scene.event.minute;
-    return { kicker: (at ? 'At ' + at : 'Out of doors') + ' · ' + (ago < 2 ? 'just now' : ago + ' minutes ago'), line: scene.event.text };
+    return { kicker: (at ? 'At ' + at : 'Out of doors') + ' · ' + (ago < 2 ? 'just now' : ago + ' minutes ago'), line: reportSummary(scene.event) };
   }
   const night = light(world.minute).night, all = scene.indoors >= scene.residents;
   if (!scene.residents) return { kicker: 'The village', line: 'No residents are in the parish.' };
@@ -304,14 +305,15 @@ function renderProfile(actor) {
         el('p','reason','Following the choice made '+date(basis.since)+' at '+time(basis.since)+'.'));
     } else {
       if (basis?.kind === 'fresh') now.append(chip('fresh','Fresh choice','A choice the resident just made'));
-      now.append(el('p','reason',choiceExplanation(activity, state.locations)));
+      if (activity.kind !== 'matter') now.append(el('p','reason',choiceExplanation(activity, state.locations)));
     }
     detail.append(now);
     if(actor.plan)detail.append(block(actor.plan.method==='choice'?'Priority · '+actor.plan.focus:'Today’s intention',el('p','goal',actor.plan.reason)));
   }
-  const event = state.events.find(e => e.type !== 'plan' && e.actorIds.includes(actor.id));
-  if (event) detail.append(block('Latest chronicle event', el('p','memory-text',event.text),
-    el('time','goal',date(event.minute)+' · '+time(event.minute))));
+  const incident = incidentFor(activity, state.events);
+  const event = incident || state.events.find(e => e.type !== 'plan' && e.actorIds.includes(actor.id));
+  if (event) detail.append(block(incident ? 'What happened' : 'Latest chronicle event', el('p','memory-text',reportSummary(event)),
+    link(date(event.minute)+' · '+time(event.minute),eventLink(event),'goal')));
   const { barleyStrip, cottages, fields, minute } = state.world;
   if (barleyStrip?.keeper === actor.id) {
     const { site, moisture, weeds } = barleyStrip;
@@ -460,17 +462,16 @@ function locate(event) {
   else map.focus(event);
   document.querySelector('.map-area').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
-function journal(target,events,withDay=false) {
+function journal(target,events,withDay=false,grouped=false) {
   // The list is left alone while it has nothing new to say, so a click on it is never lost to a redraw.
-  const signature=events.map(e=>e.id+(e.account?'*':'')).join(',')+'|'+withDay+'|'+(state?formatDate(state.world.minute):'');
+  const signature=events.map(e=>e.id+(e.account?'*':'')).join(',')+'|'+withDay+'|'+grouped+'|'+(state?formatDate(state.world.minute):'');
   if(target.dataset.signature===signature)return;
   target.dataset.signature=signature;
   const fragment=document.createDocumentFragment();
   let day=null;
-  for (const e of events) {
-    if (withDay && formatDate(e.minute)!==day) { day=formatDate(e.minute); fragment.append(el('h3','journal-day',formatDate(e.minute,'long'))); }
+  function makeRow(e, text) {
     const row=el('div','journal-row'), entry=el('p');
-    entry.append(el('span','kind kind-'+e.type,kinds[e.type]||e.type),document.createTextNode(e.text));
+    entry.append(el('span','kind kind-'+e.type,kinds[e.type]||e.type),document.createTextNode(text));
     if (e.requestId) {
       entry.append(' ', link('Request history', promiseLink(e.requestId)));
     }
@@ -489,6 +490,33 @@ function journal(target,events,withDay=false) {
     stamp.append(link((earlier ? formatDate(e.minute,'short')+' · ' : '')+time(e.minute),
       dayLink(e.minute) + (notableEntry(e) ? '#event-' + e.id : '')));
     row.append(stamp,entry);
+    return row;
+  }
+  const open = new Set([...target.querySelectorAll('details[open]')].map(d => d.dataset.report));
+  let groups = grouped ? highlights(events) : events.map(event => ({event, repeats: [], replies: []}));
+  if (!withDay) {
+    const news = groups.filter(group => !stockReport(group.event));
+    groups = (news.length ? news : groups).slice(0,5);
+  }
+  for (const {event, repeats, replies} of groups) {
+    if (withDay && formatDate(event.minute)!==day) {
+      day=formatDate(event.minute);
+      fragment.append(el('h3','journal-day',formatDate(event.minute,'long')));
+    }
+    const row = makeRow(event, grouped ? reportSummary(event) : storyText(event));
+    if (repeats.length) {
+      const details = el('details','story-reports');
+      details.dataset.report = repeats.at(-1).id;
+      details.open = open.has(details.dataset.report);
+      details.append(el('summary','', (repeats.length+1)+' reports of the same count'));
+      for (const original of [event,...repeats]) details.append(makeRow(original,original.text));
+      row.append(details);
+    }
+    for (const reply of replies) {
+      const words = makeRow(reply,storyText(reply));
+      words.classList.add('story-reply');
+      row.append(words);
+    }
     fragment.append(row);
   }
   if(!events.length)fragment.append(el('p','empty','Nothing of this kind in the latest 100 records.'));
@@ -520,7 +548,11 @@ function roster() {
   const cards=state.actors.map(a=>{
     const card=el('article','resident-card'),btn=el('button','record-button','View in village');
     btn.type='button'; btn.setAttribute('aria-label','View '+a.name+' in the village'); btn.addEventListener('click',()=>choose(a.id));
-    card.append(who(a),el('p','card-doing',doing(a)),el('p','bio',a.backstory),btn);return card;
+    const actions=el('div','resident-links');
+    const profile = link('Read profile',residentLink(a));
+    profile.setAttribute('aria-label','Read profile of '+a.name);
+    actions.append(profile,btn);
+    card.append(who(a),el('p','card-doing',doing(a)),el('p','bio',a.backstory),actions);return card;
   });
   $('roster').replaceChildren(...cards);
 }
@@ -571,14 +603,14 @@ function render() {
         const at=state.locations[held.place.id]?.name;
         caption({kicker:(at?'At '+at:'Out of doors')+' · '+(formatDate(held.minute)===formatDate(world.minute)?'':date(held.minute)+', ')+time(held.minute),
           line:held.text, back:'Back to '+actor.name.split(' ')[0]});
-      } else caption(actor ? {kicker:'Following', ...residentCaption(actor, state.locations)} : null);
+      } else caption(actor ? {kicker:'Following', ...residentCaption(actor, state.locations, events)} : null);
     } else if(!loadingWalk) caption(watching&&scene?narration():null);
     renderProfile(actor);renderAffairs();
     const kids = villagePeople.length - actors.length;
     const part=(className,textContent)=>Object.assign(document.createElement('span'),{className,textContent});
     $('map-count').replaceChildren(part('pop-word','Pop. '),part('pop-part',actors.length+' residents'),...(kids ? [part('pop-sep',' · '),part('pop-part',kids+(kids === 1 ? ' child' : ' children'))] : []));
     const notable=shown(events,'highlights');
-    journal($('recent-events'),(notable.length?notable:events).slice(0,5));
+    journal($('recent-events'),notable.length?notable:events,false,true);
     const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0),
       ...Object.entries(forageNames).filter(([key]) => world.capacity?.[key] != null).map(([key, name]) => [key, name + ' · hall'])];
     if (world.capacity?.willow != null) stocked.push(['willow', 'Willow rods · Storehouse']);
@@ -602,7 +634,7 @@ function render() {
   }else if(route==='residents')roster();
   else {
     const filter=$('event-type').value;
-    if(filter==='highlights') journal($('all-events'),shown(events,'highlights'),true);
+    if(filter==='highlights') journal($('all-events'),shown(events,'highlights'),true,true);
     else { fullChronicle(filter); if(fuller.filter===filter) journal($('all-events'),fuller.events,true); }
   }
 }

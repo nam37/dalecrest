@@ -30,14 +30,17 @@ test('request links, participant history and verified endings survive the latest
     await ask(id);
     for (let i = 0; i < 26; i++) await add('review', { verb: 'retain', requestId: id }, ['mabel']);
     await add('named shift', { commitmentId: id }, ['oswin']);
-    await add('kept', { requestId: id, terms: { ...terms, status: 'kept' } }, ['oswin']);
+    await add('kept', { verb: 'kept', requestId: id, terms: { ...terms, status: 'kept' } }, ['oswin']);
     await add('missed visit', { requestId: id, verb: 'release', delivered: false }, ['mabel']);
     await add('late report', { verb: 'share', fact: { kept: true, requestId: id } }, ['edith', 'mabel']);
+    await db.query("UPDATE dalecrest.events SET minute=90 WHERE description='late report'");
     await add('ordinary shift', { stockDelta: { wood: 3 } }, ['oswin']);
     for (let i = 0; i < 26; i++) await ask('other-' + i);
     await db.query("INSERT INTO dalecrest.events(minute,kind,actor_ids,description) SELECT i,'meal','{}','ate' FROM generate_series(1,110) i");
     const first = (await read('/' + id)).body;
     assert.equal(first.request.status, 'kept');
+    assert.equal(first.request.completed, 50);
+    assert.equal(first.request.lastEvent.minute, 90);
     assert.equal(first.request.lastEvent.description, 'late report');
     assert.deepEqual(first.items.slice(0, 4).map(e => e.description), ['late report', 'missed visit', 'kept', 'named shift']);
     const earlier = (await read('/' + id + '?before=' + first.next)).body;

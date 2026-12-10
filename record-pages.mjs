@@ -6,18 +6,22 @@ import { songManuscript } from './engine/songwriting.mjs';
 import { eventAccount } from './civic-accounts.mjs';
 import { eventRequestKey, validCursor } from './request-archive.mjs';
 import { readRobinEntries } from './robin-journal.mjs';
+import { storyFields } from './story-fields.mjs';
+import { lifeStories, subjectOf, stockReport } from './public/stories.js';
 import { dayLink, housing, householdLink, mootLink, residentLink, validRecordMinute } from './public/record-links.js';
 
 export const eventMootKey = "outcome->>'mootId'";
 export const recordIndexes = `
   CREATE INDEX IF NOT EXISTS events_by_moot ON dalecrest.events ((${eventMootKey}), id)
-    WHERE kind='civic' AND ${eventMootKey} IS NOT NULL;`;
+    WHERE kind='civic' AND ${eventMootKey} IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS events_at_home ON dalecrest.events ((place->>'id'), id DESC)
+    WHERE kind IN ('life','build','village') OR outcome ? 'chore';`;
 const dayMinutes = 1440;
 const activityLimit = 20;
 const result = (record, path) => ({ status: 200, body: { ...record, path } });
 const missing = noun => ({ status: 404, body: { error: 'This ' + noun + ' could not be found.' } });
 
-async function directory(db, mootId = '') {
+async function directory(db, mootId = '', residentId = '') {
   const { rows: [row] } = await db.query(`
     SELECT (w.state->>'minute')::float8 AS minute, w.state->'departed' AS departed,
       coalesce((SELECT max(id)::text FROM dalecrest.events), '0') AS cursor,
@@ -26,6 +30,12 @@ async function directory(db, mootId = '') {
       (SELECT sitting FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.state->'mootHistory')='array'
         THEN w.state->'mootHistory' ELSE '[]'::jsonb END) sitting WHERE sitting->>'id'=$1) AS "closedMoot",
       m.state->'places' AS places,
+      (SELECT jsonb_build_object('sex', a.state->'sex', 'appearance', a.state->'appearance',
+        'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
+        'goals', coalesce(a.state->'goalBook', p.value),
+        'keepsakes', CASE WHEN w.state->>'happenings'='true' THEN a.state->'keepsakes' END)
+        FROM dalecrest.actors a LEFT JOIN dalecrest.resident_parts p ON p.actor_id=a.id AND p.part='goalBook'
+        WHERE a.id=$2) AS profile,
       coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', state->'name', 'role', state->'role',
         'home', state->'home', 'arrived', state->'arrived', 'born', state->'born', 'backstory', state->'backstory',
         'action', jsonb_build_object('label', state->'action'->'label', 'phase', state->'action'->'phase',
@@ -33,7 +43,7 @@ async function directory(db, mootId = '') {
       coalesce((SELECT jsonb_agg(jsonb_build_object('minute', minute, 'text', description,
         'actorIds', actor_ids, 'outcome', outcome, 'account', ${eventAccount}) ORDER BY id)
         FROM dalecrest.events WHERE kind='civic' AND ${eventMootKey}=$1 AND $1<>''), '[]'::jsonb) AS "mootEvents"
-    FROM dalecrest.world w JOIN dalecrest.map m ON m.id=w.id WHERE w.id=1`, [mootId]);
+    FROM dalecrest.world w JOIN dalecrest.map m ON m.id=w.id WHERE w.id=1`, [mootId, residentId]);
   return row;
 }
 
@@ -67,6 +77,20 @@ function residentRecord(village, ref, params) {
   const person = residentOf(village, ref.id, { lifetime: ref.lifetime, at: at === null ? null : Number(at),
     latest: !ref.lifetime && params.get('latest') === '1' });
   if (!person) return missing('resident');
+  if (person.left == null && village.profile) {
+    const { sex, appearance, goals, keepsakes, neighbour } = village.profile;
+    person.sex = sex;
+    person.appearance = appearance;
+    if (neighbour && person.action?.label) {
+      const other = participant(village, neighbour, village.minute);
+      if (other.path && person.action.label.includes(other.name)) person.action.neighbour = other;
+    }
+    const active = (goals ?? []).filter(g => g.status === 'active' && g.text);
+    const goal = active.find(g => g.about) ?? active[0];
+    if (goal) person.goal = { text: goal.text, about: goal.about && participant(village, goal.about, goal.since ?? village.minute) };
+    const item = keepsakes?.findLast(k => k.from) ?? keepsakes?.at(-1);
+    if (item) person.keepsake = { name: item.name, note: item.note, from: item.from && participant(village, item.from, item.since) };
+  }
   return result({ person, minute: village.minute, household: house(village, person.home) }, residentLink(person));
 }
 
@@ -165,12 +189,37 @@ function mootRecord(village, id) {
     closedAt == null ? 'recorded' : postponed ? 'postponed' : 'resolved');
   return result({ at, closedAt, quorum, status, items,
     attendees: attendees.map(actorId => participant(village, actorId, closedAt ?? village.minute)),
-    notes: records.filter(r => !['ballot', 'resolution'].includes(r.outcome?.civic)).map(r => r.text) }, mootLink(id));
+    notes: records.filter(r => !['ballot', 'resolution'].includes(r.outcome?.civic)).map(r => ({
+      text: r.text, minute: r.minute, followUp: Boolean(r.outcome?.alehouse || (closedAt != null && r.minute > closedAt)),
+    })) }, mootLink(id));
 }
 
 function participant(village, id, at) {
   const person = residentOf(village, id, { at });
   return { id, name: person?.name ?? id, path: person ? residentLink(person) : null };
+}
+
+// Resolve each name as of the cited event, including in old editions. An
+// attendee on a cited roll call need not be a subject of the lead.
+export async function leadResidents(db, edition) {
+  const ids = [...new Set(edition.lead.flatMap(p => p.sources))].filter(validCursor);
+  if (!ids.length) return [];
+  const { rows: [row] } = await db.query(`
+    SELECT state->'departed' AS departed,
+      (SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', state->'name', 'arrived', state->'arrived')), '[]'::jsonb)
+        FROM dalecrest.actors) AS actors,
+      (SELECT jsonb_agg(jsonb_build_object('minute', minute, 'ids', actor_ids) ORDER BY id)
+        FROM dalecrest.events WHERE id=ANY($1::bigint[])) AS sources
+    FROM dalecrest.world WHERE id=1`, [ids]);
+  const copy = [edition.headline, ...edition.lead.map(p => p.text)].join(' ');
+  const people = new Map();
+  for (const event of row.sources ?? []) {
+    for (const id of event.ids) {
+      const person = participant(row, id, event.minute);
+      if (person.path && copy.includes(person.name)) people.set(person.path, person);
+    }
+  }
+  return [...people.values()].sort((a, b) => copy.indexOf(a.name) - copy.indexOf(b.name)).slice(0, 3);
 }
 
 async function villageDay(db, day) {
@@ -183,15 +232,47 @@ async function villageDay(db, day) {
       EXISTS(SELECT FROM dalecrest.daily_editions WHERE day=$1 AND edition IS NOT NULL) AS edition,
       coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.minute, e.id::bigint) FROM (
         SELECT id::text, minute, kind AS type, description AS text, actor_ids AS "actorIds", ${eventRequestKey} AS "requestId",
-          ${eventMootKey} AS "mootId", ${eventAccount} AS account FROM dalecrest.events
+          ${eventMootKey} AS "mootId", ${eventAccount} AS account, ${storyFields} FROM dalecrest.events
         WHERE minute >= $2 AND minute < $3 AND (salience >= ${PUBLIC} OR outcome ? 'lesson' OR outcome ? 'chore')
       ) e), '[]'::jsonb) AS events
     FROM dalecrest.world w WHERE w.id=1 AND (w.state->>'minute')::bigint >= $2`, [day, from, from + dayMinutes]);
   if (!row) return missing('village day');
-  const events = row.events.map(({ actorIds, ...event }) => ({
-    ...event, people: actorIds.map(id => participant(row, id, event.minute)).filter(person => person.path),
-  }));
+  const events = row.events.map(({ actorIds, story, ...event }) => {
+    const subject = subjectOf({ actorIds, story }, row.events);
+    return { ...event, people: actorIds.map(id => participant(row, id, event.minute)).filter(person => person.path),
+      ...(subject && { subject: { id: subject.id, minute: subject.minute } }) };
+  });
   return result({ day, current: row.current, edition: row.edition, events }, dayLink(from));
+}
+
+// A first visit should have a story too. This read never advances the follow cursor.
+async function recentLife(db, village, { person, household, cursor }) {
+  const scope = person
+    ? 'actor_ids @> ARRAY[$2::text] AND minute >= $3 AND ($4::bigint IS NULL OR minute <= $4)'
+    : "place->>'id'=$2 AND (kind IN ('life','build','village') OR outcome ? 'chore')";
+  const bounds = person ? [person.id, person.arrived ?? 0, person.left ?? null] : [household.id];
+  const { rows } = await db.query(`
+    SELECT id::text, minute::float8, kind AS type, description AS text, actor_ids AS "actorIds", ${storyFields}
+    FROM dalecrest.events WHERE id <= $1 AND ${scope}
+      AND (salience >= ${PUBLIC} OR outcome ? 'lesson' OR outcome ? 'chore')
+    ORDER BY dalecrest.events.id DESC LIMIT 32`, [cursor, ...bounds]);
+  const news = rows.filter(e => !e.story.report && e.type !== 'goal' && (e.type !== 'intention' || e.story.about != null));
+  const selected = (news.length ? news : rows.filter(e => !stockReport(e))).slice(0, person ? 12 : 2);
+  if (!person) {
+    const built = village.places.find(p => p.id === household.id)?.built;
+    if (built != null) {
+      const { rows: [origin] } = await db.query(`
+        SELECT id::text, minute::float8, kind AS type, description AS text, actor_ids AS "actorIds"
+        FROM dalecrest.events WHERE id <= $1 AND place->>'id'=$2 AND minute=$3 AND kind='build'
+          AND salience >= ${PUBLIC} ORDER BY dalecrest.events.id DESC LIMIT 1`, [cursor, household.id, built]);
+      if (origin && !selected.some(e => e.id === origin.id)) selected.push(origin);
+    }
+  }
+  const events = selected.map(event => ({
+    ...event, people: event.actorIds.filter(id => id !== person?.id && event.actorIds.length <= 4)
+      .map(id => participant(village, id, event.minute)).filter(p => p.path),
+  }));
+  return person ? lifeStories(events) : events.map(({ text, id, minute, people }) => ({ text, sources: [{ id, minute }], people }));
 }
 
 async function activitySince(db, record, { after, before }) {
@@ -213,7 +294,7 @@ async function activitySince(db, record, { after, before }) {
 
 export async function recordPage(db, ref, params) {
   if (ref.kind === 'days') return villageDay(db, Number(ref.id));
-  const village = await directory(db, ref.kind === 'moots' ? ref.id : '');
+  const village = await directory(db, ref.kind === 'moots' ? ref.id : '', ref.kind === 'residents' ? ref.id : '');
   if (ref.kind === 'moots') return mootRecord(village, ref.id);
   const after = params.get('after'), before = params.get('before');
   if ((after !== null && after !== '0' && !validCursor(after)) ||
@@ -229,6 +310,7 @@ export async function recordPage(db, ref, params) {
     if (journal) record.body.journal = journal;
   }
   record.body.cursor = village.cursor;
+  if (village.cursor && !before && !params.has('journalBefore')) record.body.recent = await recentLife(db, village, record.body);
   if (after !== null) record.body.activity = await activitySince(db, record.body, { after, before });
   return record;
 }

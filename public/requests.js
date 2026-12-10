@@ -1,6 +1,6 @@
 import { formatDate } from '/engine/calendar.mjs';
 import { copyLink, dayLink, promiseLink, recordPath, residentAtLink } from './record-links.js';
-import { newer, promiseFollows, promiseTitle as titleOf, readFollows, writeFollows } from './follows.js';
+import { completionLine, requestHeadline, newer, promiseFollows, promiseTitle as titleOf, readFollows, writeFollows } from './follows.js';
 
 const url = new URL(location.href);
 const direct = recordPath(url.pathname);
@@ -62,10 +62,11 @@ function parties(r) {
   return p;
 }
 function renderDetail({ request: r, items }) {
-  document.getElementById('title').textContent = titleOf(r);
-  document.title = titleOf(r) + ' · Dalecrest';
+  document.getElementById('title').textContent = requestHeadline(r);
+  document.title = requestHeadline(r) + ' · Dalecrest';
   copyLink(document.getElementById('copy-promise'), document.getElementById('copied-promise'), promiseLink(r.id));
-  summary.replaceChildren(parties(r), node('span', (label[r.status] || 'Recorded') + (r.due != null ? ' · Due ' + date(r.due) : '')));
+  summary.replaceChildren(node('strong', titleOf(r)), parties(r), node('span', completionLine(r) || (label[r.status] || 'Recorded')));
+  if (r.due != null) summary.append(' · Due ' + date(r.due));
   followButton(r);
   records.append(node('h2', 'Recorded events'));
   const all = follows(), entry = all.get(r.id);
@@ -96,10 +97,15 @@ function renderList({ items }) {
   records.append(node('h2', before ? 'Earlier requests' : 'Requests by date'));
   for (const r of items) {
     const row = node('article', '', 'request-entry'), heading = node('h3');
-    heading.append(link(titleOf(r), promiseLink(r.id)));
-    row.append(heading, parties(r), node('strong', label[r.status] || 'Recorded'));
+    heading.append(link(requestHeadline(r), promiseLink(r.id)));
+    row.append(heading, node('p', titleOf(r)));
+    const outcome = completionLine(r);
+    if (outcome) row.append(node('p', outcome, 'reason'));
+    else if (r.due != null && ['asked','accepted'].includes(r.status)) row.append(node('p', 'Due ' + date(r.due), 'reason'));
     if (all.has(r.id) && newer(r.lastEvent.id, all.get(r.id).seen)) row.append(node('strong', 'New since your last visit', 'request-new'));
-    row.append(node('p', r.lastEvent.description), node('time', date(r.lastEvent.minute), 'journal-time'));
+    const more = node('details', null, 'request-note');
+    more.append(node('summary', 'Latest word · ' + date(r.lastEvent.minute)), parties(r), node('p', r.lastEvent.description));
+    row.append(more);
     records.append(row);
   }
   if (!items.length) records.append(node('p', resident ? 'No requests recorded for this resident on this page.' : 'No requests recorded on this page.', 'empty'));

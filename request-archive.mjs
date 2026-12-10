@@ -42,6 +42,8 @@ export async function requestArchive(db, url) {
     SELECT a.id::text AS cursor, a.request AS id, a.terms->>'askerId' AS "askerId", a.terms->>'asker' AS asker,
       a.terms->>'helperId' AS "helperId", a.terms->>'helper' AS helper, a.terms->>'terms' AS terms,
       a.description AS opening, (a.terms->>'due')::bigint AS due, a.minute AS opened,
+      (SELECT minute::float8 FROM dalecrest.events WHERE ${requestKey}=a.request
+        AND outcome->>'verb'='kept' ORDER BY id LIMIT 1) AS completed,
       (SELECT outcome->'terms'->>'status' FROM dalecrest.events WHERE ${requestKey}=a.request
         AND outcome->'terms'->>'status' IS NOT NULL ORDER BY id DESC LIMIT 1) AS status,
       (SELECT jsonb_build_object('id',id::text, 'minute',minute, 'description',description)

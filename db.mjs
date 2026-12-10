@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { storyFields } from './story-fields.mjs';
 import { eventRequestKey, requestIndexes } from './request-archive.mjs';
 import { dailySchema, queueEditions } from './daily.mjs';
 import { civicAccountSchema, eventAccount, claimCivicAccount, writeCivicAccount } from './civic-accounts.mjs';
@@ -346,7 +347,7 @@ export async function snapshot({ withMap = false, parts = null } = {}) {
       COALESCE((SELECT jsonb_agg(${residentJson('a', parts && '$' + params.length)} ORDER BY a.ordinal) FROM dalecrest.actors a), '[]'::jsonb) AS actors,
       COALESCE((SELECT jsonb_agg(to_jsonb(recent) ORDER BY recent.id DESC) FROM
         (SELECT id, minute, kind AS type, actor_ids AS "actorIds", description AS text, place, salience,
-          ${eventRequestKey} AS "requestId", ${eventMootKey} AS "mootId", ${eventAccount} AS account
+          ${eventRequestKey} AS "requestId", ${eventMootKey} AS "mootId", ${eventAccount} AS account, ${storyFields}
          FROM dalecrest.events WHERE salience >= ${PUBLIC} ORDER BY id DESC LIMIT 100) recent),'[]'::jsonb) AS events
     FROM dalecrest.world w WHERE w.id=1`, params);
   const state = result.rows[0];

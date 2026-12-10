@@ -2,6 +2,8 @@ import { formatDate } from '../engine/calendar.mjs';
 import { ageOf } from '../engine/lives.mjs';
 import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
+import { portrait } from './portrait.js';
+import { eventLink, storyText } from './stories.js';
 import { copyLink, dayLink, mootLink, promiseLink, recordPath } from './record-links.js';
 import { fetchRecord, followedTitle, followSnapshot, readFollows, recordFollows, recordKinds, updatesFor, writeFollows } from './follows.js';
 
@@ -176,10 +178,38 @@ function songJournal(journal, path) {
   area.append(journalEntries(journal, path), journalSongs(journal));
 }
 
-function resident({ person, household, minute, journal, path }) {
+function linkedDetail(text, person) {
+  const line = el('p');
+  const index = person?.path ? text.indexOf(person.name) : -1;
+  if (index < 0) line.textContent = text;
+  else line.append(text.slice(0, index), link(person.name, person.path), text.slice(index + person.name.length));
+  return line;
+}
+
+function historySection(heading, events) {
+  if (!events?.length) return;
+  const area = section(heading);
+  for (const event of events) {
+    const row = el('div', null, 'life-event');
+    const byline = el('p', null, 'record-people');
+    event.sources.forEach((source, i) => {
+      if (i) byline.append(' · ');
+      const date = i && dayLink(event.sources[i-1].minute) === dayLink(source.minute) ? '' : formatDate(source.minute, 'day') + ' · ';
+      byline.append(link(date + time(source.minute), eventLink(source)));
+    });
+    for (const other of event.people) byline.append(' · ', link(other.name, other.path));
+    row.append(el('p', event.text), byline);
+    area.append(row);
+  }
+}
+
+function resident({ person, household, minute, journal, path, recent }) {
   const living = person.left == null;
   title('Resident', person.name, person.role || (living ? 'Lives in Dalecrest' : 'Former resident'));
   if (living) {
+    const heading = $('title').parentElement;
+    heading.classList.add('resident-heading');
+    heading.prepend(portrait(person));
     actions.append(link('View in the village', '/#village/' + encodeURIComponent(person.id)),
       link('Heat map', '/#village/' + encodeURIComponent(person.id) + '/heat'));
   }
@@ -201,13 +231,23 @@ function resident({ person, household, minute, journal, path }) {
     home.append(link(household.name, household.path));
     life.push(home);
   }
+  if (living && person.action?.label) {
+    const activity = linkedDetail(person.action.label, person.action.neighbour);
+    activity.className = 'card-doing';
+    life.push(activity);
+  }
   if (life.length) section('Life in Dalecrest', ...life);
+  historySection(living ? 'Lately' : 'From the village records', recent);
+  if (person.goal) section('On their mind', linkedDetail(person.goal.text, person.goal.about));
+  if (person.keepsake) {
+    const { name, note, from } = person.keepsake;
+    section('Keepsake', linkedDetail(name[0].toUpperCase() + name.slice(1) + (note ? ' · ' + note : ''), from));
+  }
   if (person.backstory) section('Background', el('p', person.backstory));
-  if (living && person.action?.label) section('Current activity', el('p', person.action.label));
   if (journal) songJournal(journal, path);
 }
 
-function household({ household, residents, children, stores, stage, cold, minute }) {
+function household({ household, residents, children, stores, stage, cold, minute, recent }) {
   title('Household', household.name, stage < 2 ? 'Under construction' : household.kind === 'cottage' ? 'Cottage' : 'Lodgings');
   const list = el('ul');
   for (const person of residents) {
@@ -224,6 +264,7 @@ function household({ household, residents, children, stores, stage, cold, minute
     list.append(item);
   }
   section('Who lives here', list.children.length ? list : el('p', 'Nobody lives here at present.', 'empty'));
+  historySection('Under this roof', recent);
   const provisions = [];
   if (Number.isFinite(stores?.wood)) provisions.push(el('p', Math.floor(stores.wood) + ' bundles of firewood'));
   if (Number.isFinite(stores?.bread)) provisions.push(el('p', stores.bread + (stores.bread === 1 ? ' loaf in the larder' : ' loaves in the larder')));
@@ -238,21 +279,28 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
   const name = 'Moot of ' + formatDate(at);
   title('Village moot', name, (label[status] ?? label.recorded) + ' · Village hall · ' + time(at));
   actions.append(link('Village day', dayLink(at)));
-  if (closedAt != null) {
-    const closed = el('p', 'Closed ');
-    closed.append(dated(closedAt));
-    content.append(closed);
-  }
-  for (const note of notes) content.append(el('p', note, 'reason'));
-  const agenda = section('Business of the moot');
+  const concluded = closedAt != null || ['resolved','postponed'].includes(status);
+  const notice = note => {
+    const line = el('p', null, 'moot-note');
+    line.append(dated(note.minute), ' · ', note.text);
+    return line;
+  };
+  if (!concluded) content.append(...notes.map(notice));
+  const agenda = section(concluded ? 'What the moot decided' : 'Business of the moot');
   if (!items.length) agenda.append(el('p', status === 'scheduled' ? 'The agenda will be set when the moot opens.' : 'No motions are recorded for this moot.', 'empty'));
   for (const item of items) {
     const motion = el('div', null, 'request-entry');
-    motion.append(el('h3', item.title));
-    if (item.status) motion.append(el('p', (label[item.status] ?? item.status) + (item.reason ? ' · ' + item.reason : '')));
+    const result = { enacted: 'The moot approved ', agreed: 'The moot agreed to ', rejected: 'The moot rejected ', postponed: 'The moot postponed ' }[item.status];
+    motion.append(el('h3', result ? result + item.title + '.' : item.title));
+    if (item.status && !result) motion.append(el('p', label[item.status] ?? item.status));
+    if (item.reason) motion.append(el('p', item.reason));
     if (item.support != null) motion.append(el('p', item.support + ' for, ' + item.oppose + ' against, ' + item.abstain +
       ' abstained' + (item.missing ? ', ' + item.missing + ' unreturned' : '') + '.'));
-    if (item.account) motion.append(el('p', 'Model-written account · ' + item.account, 'civic-account'));
+    if (item.account) {
+      const account = el('details', null, 'moot-roll');
+      account.append(el('summary', 'Model-written account'), el('p', item.account, 'civic-account'));
+      motion.append(account);
+    }
     if (attendees.length) {
       const roll = el('details', null, 'moot-roll'), votes = new Map(item.votes.map(v => [v.id, v.choice]));
       roll.append(el('summary', 'Roll call'));
@@ -264,6 +312,14 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
       motion.append(roll);
     }
     agenda.append(motion);
+  }
+  if (concluded) {
+    const later = notes.filter(n => n.followUp), earlier = notes.filter(n => !n.followUp);
+    if (later.length) section('What followed', ...later.map(notice));
+    const past = el('details', null, 'moot-roll');
+    past.append(el('summary', 'Notices and meeting record'), ...earlier.map(notice));
+    if (closedAt != null) past.append('Closed ', dated(closedAt));
+    if (earlier.length || closedAt != null) content.append(past);
   }
   if (attendees.length || Number.isFinite(quorum)) {
     const names = el('ul');
@@ -287,7 +343,8 @@ function day({ day, current, edition, events }) {
     const row = el('div', null, 'request-entry');
     row.id = 'event-' + event.id;
     row.append(el('time', time(Number(event.minute)), 'journal-time'),
-      el('span', kinds[event.type] || event.type, 'kind kind-' + event.type), el('p', event.text));
+      el('span', kinds[event.type] || event.type, 'kind kind-' + event.type), el('p', storyText(event)));
+    if (event.subject) row.append(link('What prompted this · ' + time(event.subject.minute), eventLink(event.subject)));
     if (event.requestId) row.append(link('Read the promise', promiseLink(event.requestId)));
     if (event.mootId) row.append(link('Read the moot', mootLink(event.mootId)));
     if (event.people.length) {

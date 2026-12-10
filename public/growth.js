@@ -1,6 +1,7 @@
 import { formatDate } from '../engine/calendar.mjs';
 import { createSurvey, surveyBounds } from './map.js';
 import { dayLink } from './record-links.js';
+import { buildingChanges, eventLink } from './stories.js';
 
 const $ = id => document.getElementById('growth-' + id);
 const canvas = $('map'), draw = createSurvey(canvas), cache = new Map();
@@ -65,6 +66,14 @@ async function show(index) {
     const [frame, before] = await Promise.all([load(index), index ? load(index - 1) : null]);
     if (token !== request) return;
     const changes = changedPlaces(frame.map, before?.map);
+    const captions = buildingChanges(changes, before?.map, frame.builds);
+    const story = $('story');
+    story.replaceChildren();
+    story.hidden = !captions.length;
+    for (const item of captions) {
+      if (story.childNodes.length) story.append(' ');
+      story.append(item.id ? Object.assign(document.createElement('a'), { href: eventLink(item), textContent: item.text }) : item.text);
+    }
     shown = { ...frame, changes };
     Object.assign($('date'), { textContent: printDate(frame.minute), href: dayLink(frame.minute) });
     $('count').textContent = (index + 1) + ' of ' + frames.length;
@@ -75,9 +84,9 @@ async function show(index) {
       cottages + (cottages === 1 ? ' cottage' : ' cottages'), fields + (fields === 1 ? ' field' : ' fields'),
       ways + (ways === 1 ? ' named way' : ' named ways'), changes.length ? 'Changed sites outlined' : '',
     ].filter(Boolean).join(' · ');
-    canvas.setAttribute('aria-label', 'Map of Dalecrest on ' + formatDate(frame.minute) + '. ' + $('details').textContent);
+    canvas.setAttribute('aria-label', 'Map of Dalecrest on ' + formatDate(frame.minute) + '. ' + story.textContent + ' ' + $('details').textContent);
     redraw();
-    if (playing && index < frames.length - 1) timer = setTimeout(() => show(index + 1), 1000);
+    if (playing && index < frames.length - 1) timer = setTimeout(() => show(index + 1), captions.length ? 3500 : 1000);
     else stop();
   } catch {
     if (token !== request) return;

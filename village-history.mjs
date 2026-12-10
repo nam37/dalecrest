@@ -1,3 +1,5 @@
+import { PUBLIC } from './engine/chronicle.mjs';
+
 const cellSize = 2;
 const dayMinutes = 1440;
 
@@ -58,8 +60,15 @@ export async function mapRevisions(db) {
 }
 
 export async function mapRevision(db, revision) {
-  const { rows } = await db.query(`SELECT jsonb_build_object('revision', revision, 'minute', minute, 'map', state) AS frame
-    FROM dalecrest.map_revisions WHERE revision=$1`, [revision]);
+  // A revision can span several village minutes. Return the public building
+  // records since the previous frame, so the viewer can match the changed sites.
+  const { rows } = await db.query(`SELECT jsonb_build_object('revision', revision, 'minute', minute, 'map', state,
+    'builds', coalesce((SELECT jsonb_agg(jsonb_build_object('id', e.id::text, 'minute', e.minute,
+      'site', e.place->>'id', 'text', e.description) ORDER BY e.id)
+      FROM dalecrest.events e WHERE e.kind='build' AND e.salience >= ${PUBLIC}
+        AND e.minute <= r.minute AND e.minute > coalesce((SELECT prev.minute FROM dalecrest.map_revisions prev
+          WHERE prev.revision < r.revision ORDER BY prev.revision DESC LIMIT 1), -1)), '[]'::jsonb)) AS frame
+    FROM dalecrest.map_revisions r WHERE revision=$1`, [revision]);
   return rows[0]?.frame;
 }
 

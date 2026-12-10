@@ -45,7 +45,7 @@ function showEditionNavigation(issue) {
   $('edition-jump').hidden = publishedDays.length < 2;
 }
 
-function showIssue({ day, edition, older }) {
+function showIssue({ day, edition, older, people = [] }) {
   if (displayedDay === day) return;
   displayedDay = day;
   const issueDate = editionDate(day);
@@ -93,6 +93,10 @@ function showIssue({ day, edition, older }) {
     }));
   }
   paragraphs('lead', edition.lead);
+  const subjects = $('lead-people');
+  subjects.hidden = !people.length;
+  subjects.replaceChildren('In this story');
+  for (const person of people) subjects.append(' · ', link(person.name, person.path));
   paragraphs('briefs', edition.briefs);
   $('briefs-section').hidden = !edition.briefs.length;
   paragraphs('since-yesterday', edition.sinceYesterday);

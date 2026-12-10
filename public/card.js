@@ -2,6 +2,7 @@
 // village records say about why. It reports what is stored and does not guess at motives.
 import { dateOf, formatDate } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
+import { incidentFor } from './stories.js';
 import { mootLink, residentLink } from './record-links.js';
 import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
 import { adultAllowance } from '../engine/storehouse.mjs';
@@ -90,10 +91,11 @@ function previousLabel(action) {
   return recorded?.[1];
 }
 
-export function residentCaption(actor, names = {}) {
+export function residentCaption(actor, names = {}, events = []) {
   const a = actor.action, recorded = previousLabel(a);
   const current = activityPhrase(a.label), previous = activityPhrase(recorded);
-  const after = previous && previous !== current ? 'After ' + previous + ', ' : '';
+  const transition = a.kind !== 'matter' && !/^(eating|sleeping|resting)\b/.test(previous);
+  const after = transition && previous && previous !== current ? 'After ' + previous + ', ' : '';
   const travelling = a.phase === 'travelling';
   const friend = a.kind === 'social' && /^(?:visiting|stopping by to see) (.+)$/.exec(current)?.[1];
   let what;
@@ -107,6 +109,10 @@ export function residentCaption(actor, names = {}) {
     what = a.target === actor.home ? 'is walking home' : to?.name ? 'is walking to ' + placeReference(to) : 'is on the way';
   } else if (current) what = 'is ' + current;
   const line = what ? after + actor.name + ' ' + what + '.' : [actor.name, a.label].filter(Boolean).join(' · ');
+  if (a.kind === 'matter') {
+    const incident = incidentFor(a, events);
+    return { line, why: incident ? formatDate(incident.minute, 'day') + ' · ' + incident.text : '' };
+  }
 
   let why = visitChangeText(a.blockedVisit || a.basis?.visitChange, names);
   if (!why && a.kind === 'waiting' && a.why !== 'no instruction applies') why = whyText(a.why);

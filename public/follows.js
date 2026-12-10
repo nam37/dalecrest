@@ -6,6 +6,27 @@ export const recordFollows = 'dalecrest.followedRecords.v1';
 export const recordKinds = { residents: 'resident', households: 'household', moots: 'moot' };
 export const promiseTitle = request => request.terms ? request.terms[0].toUpperCase() + request.terms.slice(1) : request.opening;
 
+export function requestHeadline({ status, asker, helper, terms }) {
+  return {
+    kept: helper + ' kept a promise to ' + asker,
+    asked: asker + ' is waiting to hear from ' + helper,
+    accepted: helper + ' made a promise to ' + asker,
+    broken: helper + ' missed the deadline for ' + asker,
+    declined: helper + ' declined ' + asker + '’s request',
+    unanswered: asker + ' heard nothing back from ' + helper,
+    released: asker + ' no longer needed help from ' + helper,
+  }[status] || terms;
+}
+
+export function completionLine({ status, completed, due }) {
+  if (status !== 'kept' || completed == null) return '';
+  const lead = due == null ? 0 : Number(due) - completed;
+  const hours = Math.floor(lead / 60), minutes = lead % 60;
+  const early = [hours && hours + (hours === 1 ? ' hour' : ' hours'), minutes && minutes + (minutes === 1 ? ' minute' : ' minutes')].filter(Boolean).join(' and ');
+  const clock = [Math.floor(completed / 60) % 24, completed % 60].map(n => String(n).padStart(2, '0')).join(':');
+  return 'Finished on ' + formatDate(completed, 'day') + ' at ' + clock + (lead > 0 ? ', ' + early + ' early.' : '.');
+}
+
 export function readFollows(key) {
   try { return new Map(JSON.parse(localStorage.getItem(key) || '[]')); }
   catch { return new Map(); }

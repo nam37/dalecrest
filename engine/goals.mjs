@@ -111,7 +111,7 @@ export function settleGoals(state, emit) {
       let status = null, why = null;
       if (c.type === 'store' && world.supplies[c.item] >= c.atLeast) [status, why] = ['met', 'The ' + c.item + ' store held ' + world.supplies[c.item] + '.'];
       else if (c.type === 'reach' && actor.action.target === c.place && actor.action.phase === 'working') [status, why] = ['met', actor.name + ' was there.'];
-      else if (c.type === 'work' && c.done >= c.count) [status, why] = ['met', c.done + ' shifts were finished.'];
+      else if (c.type === 'work' && c.done >= c.count) [status, why] = ['met', c.done === 1 ? 'One shift was finished.' : c.done + ' shifts were finished.'];
       else if (c.type === 'commitment') {
         const s = requestStatus(actor, c.requestId);
         if (s === 'kept') [status, why] = ['met', 'The promise was kept.'];

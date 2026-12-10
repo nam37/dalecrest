@@ -11,7 +11,7 @@ import { dailyArchive, publishNextDaily, searchDaily } from './daily.mjs';
 import { dailyIllustrations } from './engine/daily-illustrations.mjs';
 import { createVillageStream } from './village-stream.mjs';
 import { mapRevisions, mapRevision, residentHeat } from './village-history.mjs';
-import { recordPage } from './record-pages.mjs';
+import { leadResidents, recordPage } from './record-pages.mjs';
 import { recordPath } from './public/record-links.js';
 import { FEED_PARTS, publicVillage } from './village-feed.mjs';
 import { readResident } from './resident-store.mjs';
@@ -102,6 +102,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     } else if (path === '/api/daily') {
       const { status, body } = await dailyArchive(pool, url.searchParams.get('day'));
+      if (body.issue) body.issue.people = await leadResidents(pool, body.issue.edition);
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     } else if (path === '/api/daily/search') {
       const { status, body } = await searchDaily(pool, url.searchParams.get('q'), url.searchParams.get('page'));
