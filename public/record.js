@@ -68,7 +68,12 @@ function songVerses(verses) {
 function journalDay(day, open = false) {
   const entry = el('details', null, 'journal-entry');
   entry.open = open;
-  entry.append(el('summary', formatDate(day.minute)));
+  const heading = el('summary', formatDate(day.minute));
+  const opening = day.lines[0];
+  const quoted = opening.kind === 'words' || opening.kind === 'eveningPlan';
+  const preview = quoted ? '“' + opening.text + '”' : opening.text.split(/(?<=[.!?]) /)[0];
+  heading.append(el(quoted ? 'i' : 'span', preview, 'journal-opening'));
+  entry.append(heading);
   const body = el('div', null, 'journal-entry-body');
   const list = el('ul', null, 'journal-entry-sources');
   for (const line of day.lines) {
@@ -78,9 +83,12 @@ function journalDay(day, open = false) {
       quote.append(el('figcaption', caption), el('blockquote', line.text));
       body.append(quote);
     } else body.append(el('p', line.text));
-    const item = el('li');
-    item.append(line.source.href ? link(line.source.label, line.source.href) : line.source.label, ' · ', line.source.text);
-    list.append(item);
+    for (const source of [line.source, ...(line.additionalSources ?? [])]) {
+      const item = el('li');
+      const label = source.minute < day.minute ? source.label + ', ' + formatDate(source.minute, 'day') : source.label;
+      item.append(source.href ? link(label, source.href) : label, ' · ', source.text);
+      list.append(item);
+    }
   }
   const evidence = el('details', null, 'journal-disclosure');
   evidence.append(el('summary', 'Entry sources'), list);
@@ -91,7 +99,7 @@ function journalDay(day, open = false) {
 
 function journalEntries(journal, path) {
   const area = el('section', null, 'journal-daily');
-  area.append(el('h3', 'Daily Journal Entries'), el('p', 'From Robin’s recorded choices, field notes and statements.', 'journal-meta'));
+  area.append(el('h3', 'Daily Journal Entries'), el('p', 'From Robin’s notebook and the village record. His own words are in italics.', 'journal-meta'));
   const days = el('div', null, 'journal-days');
   const empty = el('p', 'No entries were recorded for these days.', 'empty');
   if (!journal.days.length) days.append(empty);

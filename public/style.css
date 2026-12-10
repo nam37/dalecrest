@@ -449,11 +449,15 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 .journal-daily { margin-block-start: 1.05rem; }
 .journal-songs { margin-block-start: 1.7rem; padding-block-start: 1.1rem; border-block-start: 1px solid var(--rule); }
 .journal-days { margin-block: .65rem; }
-.journal-entry { padding-block: .55rem; border-block-end: 1px solid var(--rule-soft); }
+.journal-entry { padding-block: .8rem; border-block-end: 1px solid var(--rule-soft); }
 .journal-entry > summary, .journal-catalog-song > summary { width: fit-content; font-family: var(--display); font-size: 1.1rem; cursor: pointer; }
-.journal-entry-body { margin-block-start: .55rem; }
-.journal-entry-body > p + p { margin-block-start: .35rem; }
-.journal-quote { margin: .65rem 0; padding-inline-start: .75rem; border-inline-start: 1px solid var(--rule); }
+.journal-entry > summary { width: auto; color: var(--rust); }
+.journal-opening { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block-start: .25rem; font: 1rem/1.4 var(--body); color: var(--ink-soft); }
+i.journal-opening { font-style: italic; }
+.journal-entry[open] .journal-opening { display: none; }
+.journal-entry-body { margin-block-start: .55rem; font-size: 1.12rem; line-height: 1.5; overflow-wrap: anywhere; }
+.journal-entry-body > p + p { margin-block-start: .7rem; }
+.journal-quote { margin: .85rem 0; padding-inline-start: .95rem; border-inline-start: 2px solid var(--rust); }
 .journal-quote figcaption { color: var(--muted); font-family: var(--caps); font-size: .9rem; }
 .journal-quote blockquote { margin: .2rem 0 0; font-style: italic; }
 .journal-entry-body > .journal-disclosure { margin-block-start: .6rem; border: 0; }
