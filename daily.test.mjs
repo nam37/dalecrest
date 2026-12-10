@@ -185,6 +185,12 @@ test('the morning press persists one sourced edition per day and follows yesterd
     assert.equal(latest.day, 2);
     assert.deepEqual(latest.publishedDays, [2, 1]);
     assert.equal(pending, 3);
+    let polls = 0;
+    const unchanged = (await dailyArchive({ query: (...args) => { polls++; return pool.query(...args); } }, null, '2')).body;
+    assert.equal(polls, 1);
+    assert.deepEqual(unchanged.issue, { ...latest, edition: null });
+    assert.equal(unchanged.pending, pending);
+    assert.deepEqual((await dailyArchive(pool, null, '1')).body.issue, latest);
     assert.equal(latest.edition.sinceYesterday[0].sources.length, 2);
     assert.deepEqual(latest.edition.illustration, { subject: 'well', sourceId: update, asset: '/daily-art/well-buckets.webp' });
     const { rows: [stored] } = await pool.query('SELECT edition FROM dalecrest.daily_editions WHERE day=1');

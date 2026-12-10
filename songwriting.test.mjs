@@ -8,6 +8,7 @@ import { place } from './engine/roads.mjs';
 import { readSongDraft } from './song-drafts.mjs';
 import { readResident } from './resident-store.mjs';
 import { recordPage } from './record-pages.mjs';
+import { followedTitle, updatesFor } from './public/follows.js';
 import { journalEntries } from './robin-journal.mjs';
 import { acceptEveningPlan, eveningPlanAudit, offerEveningPlan } from './engine/songwriting.mjs';
 
@@ -245,7 +246,18 @@ test('PostgreSQL applies Robin’s choice and publishes a sourced verse while th
     assert.equal(await drafting, 'applied');
     await db.initialize();
     assert.equal(await db.draftSongOnce({ key: 'test-key', request: () => assert.fail('Duplicate draft') }), undefined);
-    const { body: { journal } } = await recordPage(pool, { kind: 'residents', id: 'robin' }, new URLSearchParams());
+    const ref = { kind: 'residents', id: 'robin' };
+    const full = (await recordPage(pool, ref, new URLSearchParams({ after: '0' }))).body;
+    const { journal } = full;
+    let queries = 0;
+    const counted = { query: (...args) => { queries++; return pool.query(...args); } };
+    const updates = (await recordPage(counted, ref, new URLSearchParams({ after: '0', view: 'updates' }))).body;
+    assert.equal(queries, 2, 'only the directory and activity page are read');
+    assert.deepEqual([updates.path, updates.cursor, updates.activity], [full.path, full.cursor, full.activity]);
+    assert.equal(followedTitle(ref.kind, updates), followedTitle(ref.kind, full));
+    assert.deepEqual(updatesFor(ref.kind, updates, { cursor: '0' }), updatesFor(ref.kind, full, { cursor: '0' }));
+    assert.equal(updates.journal, undefined);
+    assert.equal(updates.recent, undefined);
     assert.equal(journal.title, title);
     assert.equal(journal.composingDays, 1);
     assert.equal(journal.verses.length, 1);

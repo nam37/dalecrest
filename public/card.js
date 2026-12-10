@@ -1,6 +1,6 @@
 // The card that opens over a resident on the map: who they are, what they are doing, and what the
 // village records say about why. It reports what is stored and does not guess at motives.
-import { dateOf, formatDate } from '../engine/calendar.mjs';
+import { dateOf, formatDate, formatTime } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
 import { incidentFor } from './stories.js';
 import { mootLink, residentLink } from './record-links.js';
@@ -66,8 +66,7 @@ export function doing(actor, names = {}) {
   return activity.phase === 'travelling' ? 'Walking to ' + at : activity.label;
 }
 
-const hour = minute => { const h = Math.floor(minute / 60) % 24; return (h % 12 || 12) + ':' + String(minute % 60).padStart(2, '0') + (h < 12 ? ' am' : ' pm'); };
-const when = (minute, now) => formatDate(minute, dateOf(minute).year !== dateOf(now).year ? 'full' : 'day') + ' at ' + hour(minute);
+const when = (minute, now) => formatDate(minute, dateOf(minute).year !== dateOf(now).year ? 'full' : 'day') + ' at ' + formatTime(minute, '12h');
 const chip = (kind, text) => el('span', 'basis basis-' + kind, text);
 
 // Most activity labels already begin with a participle. Requests and ballots are worded as menu commands.

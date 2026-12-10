@@ -31,6 +31,9 @@ test('a remark stays with its public subject and ambiguous or unrelated events s
   assert.equal(subjectOf(words, [light, { ...light, id: '2' }]), undefined);
   assert.equal(subjectOf(words, [{ ...light, actorIds: ['agnes'] }]), undefined);
   assert.equal(subjectOf(words, [{ ...light, story: { ...light.story, thread: 9 } }]), undefined);
+  const earlier = { ...words, id: '2', minute: 620 };
+  assert.deepEqual(highlights([words, earlier, light])[0].replies, [earlier, words]);
+  assert.equal(highlights([{ ...words, minute: 1440 }, light]).length, 2);
   assert.equal(storyText({ type: 'goal', text: '“Bake” 1 shifts were finished.' }), '“Bake” One shift was finished.');
   assert.equal(storyText({ type: 'intention', text: 'Elena, in their own words: “I will try.”' }), 'Elena: “I will try.”');
 });

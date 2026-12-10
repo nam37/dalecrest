@@ -101,9 +101,9 @@ const server = http.createServer(async (req, res) => {
       const { status, body } = await requestArchive(pool, url);
       res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     } else if (path === '/api/daily') {
-      const { status, body } = await dailyArchive(pool, url.searchParams.get('day'));
-      if (body.issue) body.issue.people = await leadResidents(pool, body.issue.edition);
-      res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      const { status, body } = await dailyArchive(pool, url.searchParams.get('day'), url.searchParams.get('seenDay'));
+      if (body.issue?.edition) body.issue.people = await leadResidents(pool, body.issue.edition);
+      json(res, status, body);
     } else if (path === '/api/daily/search') {
       const { status, body } = await searchDaily(pool, url.searchParams.get('q'), url.searchParams.get('page'));
       json(res, status, body);

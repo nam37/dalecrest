@@ -26,31 +26,40 @@ export function stockReport(event) {
   return !event.requestId && report?.text && ['oven', 'store'].includes(report.topic) ? report : null;
 }
 
-// A remark refers to an incident, not necessarily the previous row. If there
-// were two plausible subjects at that minute, leave the remark independent.
-export function subjectOf(remark, events) {
-  const { about, subject, subjectThread } = remark.story ?? {};
-  if (about == null || !subject) return;
-  const matches = events.filter(e => Number(e.minute) === about && e.story?.happening === subject &&
-    (subjectThread == null || e.story.thread === subjectThread) &&
-    e.actorIds.some(id => remark.actorIds.includes(id)));
+// Keep ambiguous remarks independent even when they share a minute and a speaker.
+export function subjectOf({ actorIds, story }, events) {
+  if (story?.about == null || !story.subject) return;
+  const matches = events.filter(e => Number(e.minute) === story.about && e.story?.happening === story.subject &&
+    (story.subjectThread == null || e.story.thread === story.subjectThread) && e.actorIds.some(id => actorIds.includes(id)));
   if (matches.length === 1) return matches[0];
+}
+
+export function remarkLookup(events) {
+  const byMinute = new Map();
+  for (const event of events) {
+    if (!event.story?.happening) continue;
+    const minute = Number(event.minute);
+    if (!byMinute.has(minute)) byMinute.set(minute, []);
+    byMinute.get(minute).push(event);
+  }
+  return remark => {
+    const candidates = byMinute.get(remark.story?.about);
+    return candidates && subjectOf(remark, candidates);
+  };
 }
 
 // Feed order is newest first. Only fold unchanged reports from the same
 // conversation. A different reading, a new day or an hour's gap starts afresh.
 export function highlights(events) {
   const groups = [], counts = new Map(), replies = new Map();
+  const findSubject = remarkLookup(events);
   for (const event of events) {
-    const subject = subjectOf(event, events);
+    const subject = findSubject(event);
     if (subject && dayLink(subject.minute) === dayLink(event.minute)) {
       if (!replies.has(subject)) replies.set(subject, []);
       replies.get(subject).push(event);
+      continue;
     }
-  }
-  const paired = new Set([...replies.values()].flat());
-  for (const event of events) {
-    if (paired.has(event)) continue;
     const report = stockReport(event);
     const key = report && JSON.stringify([dayLink(event.minute), event.actorIds, report.topic, report.site]);
     const last = counts.get(key);
@@ -58,10 +67,11 @@ export function highlights(events) {
       last.repeats.push(event);
       continue;
     }
-    const group = { event, repeats: [], replies: replies.get(event)?.slice().reverse() ?? [] };
+    const group = { event, repeats: [] };
     if (report) counts.set(key, group);
     groups.push(group);
   }
+  for (const group of groups) group.replies = replies.get(group.event)?.reverse() ?? [];
   // A late remark brings the incident back into the five-item village preview.
   const latest = group => group.replies.at(-1)?.minute ?? group.event.minute;
   return groups.sort((a, b) => latest(b) - latest(a));

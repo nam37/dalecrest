@@ -1,4 +1,4 @@
-import { formatDate } from '/engine/calendar.mjs';
+import { villageTime as date } from '/engine/calendar.mjs';
 import { copyLink, dayLink, promiseLink, recordPath, residentAtLink } from './record-links.js';
 import { completionLine, requestHeadline, newer, promiseFollows, promiseTitle as titleOf, readFollows, writeFollows } from './follows.js';
 
@@ -19,10 +19,6 @@ function link(text, href) {
   const a = node('a', text);
   a.href = href;
   return a;
-}
-function date(minute) {
-  const clock = [Math.floor(minute / 60) % 24, minute % 60].map(n => String(n).padStart(2, '0')).join(':');
-  return formatDate(Number(minute)) + ' at ' + clock;
 }
 const follows = () => readFollows(promiseFollows);
 function renderSaved() {
@@ -62,8 +58,9 @@ function parties(r) {
   return p;
 }
 function renderDetail({ request: r, items }) {
-  document.getElementById('title').textContent = requestHeadline(r);
-  document.title = requestHeadline(r) + ' · Dalecrest';
+  const headline = requestHeadline(r);
+  document.getElementById('title').textContent = headline;
+  document.title = headline + ' · Dalecrest';
   copyLink(document.getElementById('copy-promise'), document.getElementById('copied-promise'), promiseLink(r.id));
   summary.replaceChildren(node('strong', titleOf(r)), parties(r), node('span', completionLine(r) || (label[r.status] || 'Recorded')));
   if (r.due != null) summary.append(' · Due ' + date(r.due));

@@ -1,4 +1,4 @@
-import { formatDate } from '../engine/calendar.mjs';
+import { formatDate, formatTime as time } from '../engine/calendar.mjs';
 import { ageOf } from '../engine/lives.mjs';
 import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
@@ -19,7 +19,6 @@ const el = (tag, text, cls) => {
   return node;
 };
 const link = (text, href) => Object.assign(el('a', text), { href });
-const time = minute => [Math.floor(minute / 60) % 24, minute % 60].map(n => String(n).padStart(2, '0')).join(':');
 const dated = minute => link(formatDate(minute) + ' at ' + time(minute), dayLink(minute));
 
 function title(kind, name, summary) {
@@ -390,7 +389,7 @@ function showUpdates(kind, data, entry) {
     for (const event of batch) {
       const row = el('li');
       row.append(link(formatDate(Number(event.minute), 'short') + ' · ' + time(Number(event.minute)),
-        dayLink(event.minute) + '#event-' + event.id), ' · ', event.text);
+        eventLink(event)), ' · ', event.text);
       items.append(row);
     }
   }
@@ -406,7 +405,7 @@ function showUpdates(kind, data, entry) {
       more.disabled = true;
       status.textContent = '';
       try {
-        const { activity } = await fetchRecord(data.path, new URLSearchParams({ after: entry.cursor, before }));
+        const { activity } = await fetchRecord(data.path, new URLSearchParams({ view: 'updates', after: entry.cursor, before }));
         appendEvents(activity.items);
         before = activity.next;
         if (!before) status.textContent = 'All updates from this visit are shown.';
@@ -456,6 +455,7 @@ function setupFollow(kind, data, entry) {
 async function load() {
   const path = location.pathname.replace(/\/$/, '');
   const address = recordPath(path), params = new URLSearchParams(location.search), follows = readFollows(recordFollows);
+  params.delete('view'); // A direct visit always renders the full record.
   const alias = params.has('at') || params.has('latest');
   const entryAtPath = !alias && follows.get(path);
   if (entryAtPath?.cursor != null) params.set('after', entryAtPath.cursor);

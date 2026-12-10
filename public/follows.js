@@ -1,4 +1,4 @@
-import { formatDate } from '../engine/calendar.mjs';
+import { formatDate, formatTime } from '../engine/calendar.mjs';
 import { promiseLink } from './record-links.js';
 
 export const promiseFollows = 'dalecrest.followedRequests.v1';
@@ -23,8 +23,7 @@ export function completionLine({ status, completed, due }) {
   const lead = due == null ? 0 : Number(due) - completed;
   const hours = Math.floor(lead / 60), minutes = lead % 60;
   const early = [hours && hours + (hours === 1 ? ' hour' : ' hours'), minutes && minutes + (minutes === 1 ? ' minute' : ' minutes')].filter(Boolean).join(' and ');
-  const clock = [Math.floor(completed / 60) % 24, completed % 60].map(n => String(n).padStart(2, '0')).join(':');
-  return 'Finished on ' + formatDate(completed, 'day') + ' at ' + clock + (lead > 0 ? ', ' + early + ' early.' : '.');
+  return 'Finished on ' + formatDate(completed, 'day') + ' at ' + formatTime(completed) + (lead > 0 ? ', ' + early + ' early.' : '.');
 }
 
 export function readFollows(key) {

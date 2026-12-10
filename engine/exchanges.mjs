@@ -1,5 +1,5 @@
 import { remember } from './civic.mjs';
-import { formatDate } from './calendar.mjs';
+import { villageTime } from './calendar.mjs';
 import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen } from './request-review.mjs';
 import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
@@ -25,10 +25,7 @@ function supplyTerms(spec, item) {
   return { quantity, terms: spec.terms(quantity) };
 }
 
-export function villageTime(minute) {
-  const clock = [Math.floor(minute / 60) % 24, minute % 60].map(n => String(n).padStart(2, '0')).join(':');
-  return formatDate(minute) + ' at ' + clock;
-}
+export { villageTime };
 
 function firsthand(actor, topic, minute, text, extra = {}) {
   return { id: [topic, actor.id, minute].join('-'), topic, observer: actor.name, observerId: actor.id, minute, text, ...extra };

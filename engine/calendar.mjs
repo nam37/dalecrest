@@ -7,6 +7,14 @@ export const FOUNDED = { year: 1312, month: 8, day: 1 };
 export const YEAR = 365.25 * 1440;
 export const ageOf = (actor, minute) => Math.floor((minute - actor.born) / YEAR);
 
+export function formatTime(minute, style = '24h') {
+  const hour = Math.floor(minute / 60) % 24, minutes = String(minute % 60).padStart(2, '0');
+  if (style === '12h') return (hour % 12 || 12) + ':' + minutes + (hour < 12 ? ' am' : ' pm');
+  return String(hour).padStart(2, '0') + ':' + minutes;
+}
+
+export const villageTime = minute => formatDate(minute) + ' at ' + formatTime(minute);
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

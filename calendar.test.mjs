@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateOf, formatDate, FOUNDED } from './engine/calendar.mjs';
+import { dateOf, formatDate, formatTime, FOUNDED } from './engine/calendar.mjs';
+
+test('record and village clocks keep their time formats through noon and midnight', () => {
+  for (const [minute, clock, spoken] of [[0, '00:00', '12:00 am'], ['725', '12:05', '12:05 pm'], [1441, '00:01', '12:01 am']]) {
+    assert.equal(formatTime(minute), clock);
+    assert.equal(formatTime(minute, '12h'), spoken);
+  }
+});
 
 test('the village calendar is the Julian one, with real weekdays', () => {
   // Counting days from known dates: Magna Carta was sealed on a Monday, Hastings fought on a Saturday.

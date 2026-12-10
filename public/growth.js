@@ -1,4 +1,4 @@
-import { formatDate } from '../engine/calendar.mjs';
+import { formatDate, formatTime } from '../engine/calendar.mjs';
 import { createSurvey, surveyBounds } from './map.js';
 import { dayLink } from './record-links.js';
 import { buildingChanges, eventLink } from './stories.js';
@@ -27,10 +27,7 @@ function load(index) {
   return cache.get(revision);
 }
 
-function printDate(minute) {
-  const hour = Math.floor(minute / 60) % 24;
-  return formatDate(minute) + ' · ' + (hour % 12 || 12) + ':' + String(minute % 60).padStart(2, '0') + (hour < 12 ? ' am' : ' pm');
-}
+const printDate = minute => formatDate(minute) + ' · ' + formatTime(minute, '12h');
 
 function changedPlaces(map, before) {
   if (!before) return [];

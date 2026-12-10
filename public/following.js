@@ -22,7 +22,7 @@ function lists() {
 
 async function check(follow) {
   if (follow.kind === 'promises') return followedPromise(follow.key, follow.entry);
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ view: 'updates' });
   if (follow.entry.cursor != null) params.set('after', follow.entry.cursor);
   const data = await fetchRecord(follow.path, params);
   const { changes, events } = updatesFor(follow.kind, data, follow.entry);

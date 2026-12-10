@@ -1,6 +1,6 @@
 import { createMap } from './map.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
-import { dateOf, formatDate } from '/engine/calendar.mjs';
+import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
 import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
 import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
@@ -157,10 +157,7 @@ function chip(kind, text, title) {
   return node;
 }
 
-function time(minute) {
-  const hour = Math.floor(minute / 60) % 24;
-  return (hour % 12 || 12) + ':' + String(minute % 60).padStart(2,'0') + (hour < 12 ? ' am' : ' pm');
-}
+const time = minute => formatTime(minute, '12h');
 // A date as a neighbour would say it: "2 August", with the year only when it is not this one.
 function date(minute) {
   const other = state && dateOf(minute).year !== dateOf(state.world.minute).year;
@@ -488,7 +485,7 @@ function journal(target,events,withDay=false,grouped=false) {
     const earlier = !withDay && state && formatDate(e.minute) !== formatDate(state.world.minute);
     const stamp = el('time','journal-time');
     stamp.append(link((earlier ? formatDate(e.minute,'short')+' · ' : '')+time(e.minute),
-      dayLink(e.minute) + (notableEntry(e) ? '#event-' + e.id : '')));
+      notableEntry(e) ? eventLink(e) : dayLink(e.minute)));
     row.append(stamp,entry);
     return row;
   }
@@ -583,11 +580,12 @@ function render() {
   $('clock').classList.toggle('night',night); (dial ??= createDial($('dial')))(world.minute, sky);
   $('weather').textContent=sky?sky.label:'';
   $('weather').title=sky?'About '+Math.round(sky.temp)+'°C as we would measure it':'';
-  // What happened in the last hour and a half is pinned to the map where it happened.
-  const extras = { world, coldHearths:world.coldHearths||[], events:shown(events,'highlights').filter(e=>e.place&&world.minute-e.minute<=90).slice(0,12)};
   // In the village the map is the page. Its title gives way and the clock moves onto the plate.
   $('page-title').hidden=route==='village';
   if(route==='village'){
+    // The map pins public events from the last hour and a half.
+    const notable=shown(events,'highlights');
+    const extras = { world, coldHearths:world.coldHearths||[], events:notable.filter(e=>e.place&&world.minute-e.minute<=90).slice(0,12)};
     const actor=villagePeople.find(a=>a.id===selected)||villagePeople[0]; selected=actor?.id;
     $('watch').setAttribute('aria-pressed',String(watching)); $('watch').textContent=watching?'Watching':'Watch';
     extras.watchCards = fullscreenMap && viewMode === 'plan' && watching && watchCards && scene?.kind === 'resident';
@@ -609,7 +607,6 @@ function render() {
     const kids = villagePeople.length - actors.length;
     const part=(className,textContent)=>Object.assign(document.createElement('span'),{className,textContent});
     $('map-count').replaceChildren(part('pop-word','Pop. '),part('pop-part',actors.length+' residents'),...(kids ? [part('pop-sep',' · '),part('pop-part',kids+(kids === 1 ? ' child' : ' children'))] : []));
-    const notable=shown(events,'highlights');
     journal($('recent-events'),notable.length?notable:events,false,true);
     const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0),
       ...Object.entries(forageNames).filter(([key]) => world.capacity?.[key] != null).map(([key, name]) => [key, name + ' · hall'])];

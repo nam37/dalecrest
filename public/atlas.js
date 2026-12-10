@@ -2,7 +2,7 @@
 import { createVillage, stepVillage, locationsOf } from '/sim.mjs';
 import { createMap } from '/map.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
-import { formatDate } from '/engine/calendar.mjs';
+import { formatDate, formatTime } from '/engine/calendar.mjs';
 import { childResidents } from '/engine/children.mjs';
 import { addPlace, extendLane, pickLot } from '/engine/sites.mjs';
 import { skyOver } from '/ambient.js';
@@ -18,10 +18,7 @@ const map = createMap($('map'), id => { selected = id; show(); }, { resident: (a
 let village, selected, walk = null, mode = 'plan', revision = -1, log = [], running = 0;
 let people = [], dial = null;
 
-function time(minute) {
-  const hour = Math.floor(minute / 60) % 24;
-  return formatDate(minute) + ' · ' + (hour % 12 || 12) + ':' + String(minute % 60).padStart(2, '0') + (hour < 12 ? ' am' : ' pm');
-}
+const time = minute => formatDate(minute) + ' · ' + formatTime(minute, '12h');
 function show() {
   const { world, actors } = village, names = locationsOf(village.map, actors);
   const children = childResidents(world);

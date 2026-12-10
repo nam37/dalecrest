@@ -213,23 +213,24 @@ export async function publishNextDaily(db, { key = process.env.CLAUDE_KEY?.trim(
   }
 }
 
-export async function dailyArchive(db, dayParam) {
+export async function dailyArchive(db, dayParam, seenDay = null) {
   if (dayParam !== null && (!/^[1-9]\d{0,8}$/.test(dayParam))) return { status: 400, body: { error: 'Invalid edition date.' } };
-  const { rows: [issue] } = await db.query(`SELECT d.day, d.edition, d.model,
-    (SELECT max(day) FROM dalecrest.daily_editions WHERE day<d.day AND edition IS NOT NULL) AS older,
-    (SELECT min(day) FROM dalecrest.daily_editions WHERE day>d.day AND edition IS NOT NULL) AS newer,
-    ARRAY(SELECT day FROM dalecrest.daily_editions WHERE edition IS NOT NULL ORDER BY day DESC) AS "publishedDays"
-    FROM dalecrest.daily_editions d WHERE edition IS NOT NULL AND ($1::integer IS NULL OR d.day=$1)
-    ORDER BY d.day DESC LIMIT 1`, [dayParam]);
+  const { rows: [{ state, publishedDays, day, edition, model }] } = await db.query(`
+    WITH archive AS MATERIALIZED (SELECT ARRAY(SELECT day FROM dalecrest.daily_editions WHERE edition IS NOT NULL ORDER BY day DESC) AS days)
+    SELECT (SELECT jsonb_build_object('minute', (state->>'minute')::float8, 'pending',
+        (SELECT min(day) FROM dalecrest.daily_editions WHERE edition IS NULL)) FROM dalecrest.world WHERE id=1) AS state,
+      days AS "publishedDays", d.day, d.model, CASE WHEN d.day::text IS DISTINCT FROM $2 THEN d.edition END AS edition
+    FROM archive LEFT JOIN dalecrest.daily_editions d
+      ON d.day=coalesce($1::int, days[1]) AND d.edition IS NOT NULL`, [dayParam, seenDay]);
+  const i = publishedDays.indexOf(day);
+  const issue = day == null ? null : { day, edition, model, publishedDays, older: publishedDays[i + 1] ?? null, newer: publishedDays[i - 1] ?? null };
   if (dayParam !== null && !issue) return { status: 404, body: { error: 'This edition has not been published.' } };
-  if (issue && !Object.hasOwn(issue.edition, 'illustration')) {
+  if (issue?.edition && !Object.hasOwn(issue.edition, 'illustration')) {
     const start = (issue.day - 1) * dayLength;
     const sources = issue.edition.sources.filter(source => source.minute >= start && source.minute < start + dayLength);
     issue.edition.illustration = chooseDailyIllustration(issue.edition.lead, sources);
   }
-  const { rows: [state] } = await db.query(`SELECT (state->>'minute')::float8 AS minute,
-    (SELECT min(day) FROM dalecrest.daily_editions WHERE edition IS NULL) AS pending FROM dalecrest.world WHERE id=1`);
-  return { status: 200, body: { issue: issue ?? null, ...state, editorConfigured: Boolean(process.env.CLAUDE_KEY?.trim()) } };
+  return { status: 200, body: { issue, ...state, editorConfigured: Boolean(process.env.CLAUDE_KEY?.trim()) } };
 }
 
 const searchPageSize = 20;

@@ -1,4 +1,4 @@
-import { formatDate } from '/engine/calendar.mjs';
+import { formatDate, formatTime } from '/engine/calendar.mjs';
 import { dailyIllustrationImage } from '/engine/daily-illustrations.mjs';
 import { dayLink, promiseLink } from './record-links.js';
 
@@ -47,7 +47,6 @@ function showEditionNavigation(issue) {
 
 function showIssue({ day, edition, older, people = [] }) {
   if (displayedDay === day) return;
-  displayedDay = day;
   const issueDate = editionDate(day);
   document.title = 'Dalecrest Daily · ' + issueDate;
   Object.assign($('edition-date'), { textContent: issueDate, href: address(day), hidden: false });
@@ -106,14 +105,14 @@ function showIssue({ day, edition, older, people = [] }) {
     const li = document.createElement('li');
     li.id = 'record-' + source.id;
     const stamp = document.createElement('strong');
-    const clock = [Math.floor(source.minute / 60) % 24, source.minute % 60].map(n => String(n).padStart(2, '0')).join(':');
-    stamp.textContent = (source.kind === 'fieldnote' ? 'Robin’s notebook' : 'Village record') + ' · ' + formatDate(source.minute, 'short') + ', ' + clock;
+    stamp.textContent = (source.kind === 'fieldnote' ? 'Robin’s notebook' : 'Village record') + ' · ' + formatDate(source.minute, 'short') + ', ' + formatTime(source.minute);
     li.append(stamp, ' ' + source.text);
     if (source.requestId) li.append(' ', link('Request history', promiseLink(source.requestId)));
     return li;
   }));
   $('records').hidden = !edition.sources.length;
   $('edition').hidden = false;
+  displayedDay = day;
   showEditionLocation();
 }
 
@@ -178,7 +177,10 @@ async function searchArchive(query) {
 
 async function refresh() {
   try {
-    const response = await fetch('/api/daily' + (day === null ? '' : '?day=' + encodeURIComponent(day)));
+    const query = new URLSearchParams();
+    if (day !== null) query.set('day', day);
+    else if (displayedDay) query.set('seenDay', displayedDay);
+    const response = await fetch('/api/daily' + (query.size ? '?' + query : ''));
     if (response.status === 400 || response.status === 404) {
       $('press-status').textContent = 'This edition is unavailable.';
       showEditionNavigation(null);
