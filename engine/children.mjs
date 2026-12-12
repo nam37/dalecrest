@@ -1,4 +1,5 @@
 import { dateOf } from './calendar.mjs';
+import { daylight } from './seasons.mjs';
 import { ageOf, COMES_OF_AGE, tooIll } from './lives.mjs';
 import { sweepCottage, WOODPILE_HOLDS } from './households.mjs';
 import { place, route, walkingSegment, walkingSpeed } from './roads.mjs';
@@ -8,6 +9,8 @@ import { cobblerJob, cobblerOf, cobblerPracticeJob } from './footwear.mjs';
 
 const DAY = 1440;
 const LESSON_MINUTES = 75;
+const BOARD_TIME = 13 * 60 + 15;
+export const BOARD_MINUTES = 30;
 const PRACTICE_MINUTES = 10;
 const PRACTICE_INTERVAL = 7 * DAY;
 const LESSON_DAYS = new Set(['Monday', 'Wednesday', 'Saturday']);
@@ -18,7 +21,9 @@ const fullName = child => [child.name, child.surname].filter(Boolean).join(' ');
 
 export function childView(child, home, minute) {
   return { id: child.id, name: fullName(child), child: true, age: ageOf(child, minute), born: child.born,
-    appearance: appearanceOf(child), role: 'Child', home, action: child.action, position: child.position };
+    appearance: appearanceOf(child), role: 'Child', home, action: child.action, position: child.position,
+    ...(child.lastLessonAt != null && { lastLessonAt: child.lastLessonAt }),
+    ...(child.writing && { writing: child.writing }) };
 }
 
 export function childResidents(world) {
@@ -97,6 +102,7 @@ const actionFor = {
   outing: { label: 'Exploring the parish' },
   play: { label: 'Playing on the green' },
   lesson: { label: 'Learning letters at the hall', indoors: true },
+  practice: { label: 'Practising letters at the hall', indoors: true },
   sweep: { kind: 'chore', job: 'sweep', label: 'Sweeping the cottage', remaining: 19, indoors: true, reason: 'The cottage floor is due for a sweep.' },
   draw: { kind: 'chore', job: 'draw', label: 'Drawing a pail of water', remaining: 12, reason: 'The common water reserve is low.' },
   kindling: { label: 'Gathering kindling', remaining: 12, reason: 'The woodpile at home is running low.' },
@@ -145,6 +151,10 @@ function chooseChore(child, home, cottage, { world, map }, age, day, time, outdo
   if (available('sweep') && world.minute >= cottage.sweepDue) return ['sweep', home];
 }
 
+const childOffset = child => Number(child.id.split('-').at(-1)) % 8 * 8;
+const playAt = child => 720 + childOffset(child);
+const playEnds = (child, age) => playAt(child) + (age < 8 ? 120 : 180);
+
 function chooseChild(child, home, cottage, state, age, lesson, weather, workshop) {
   const { world } = state;
   const { minute } = world, time = sunTime(minute);
@@ -159,15 +169,91 @@ function chooseChild(child, home, cottage, state, age, lesson, weather, workshop
   if (lesson && age >= 6 && age < COMES_OF_AGE && !cottage.hungry) return ['lesson', 'hall'];
   if (cottage.hungry && time < 680) return ['rest', home];
   if (workshop?.child === child) return ['apprentice', workshop.mentor.home];
-  const day = dayOf(minute), offset = Number(child.id.split('-').at(-1)) % 8 * 8;
+  const day = dayOf(minute), offset = childOffset(child);
   const outdoors = !(weather.rain > 0.7 || weather.snow > 0.5);
   if (age >= 6 && time >= 540 + offset && child.lastChoreDay !== day && !restDay(minute)) {
     const chore = chooseChore(child, home, cottage, state, age, day, time, outdoors);
     if (chore) return chore;
   }
-  const playAt = 720 + offset, playFor = age < 8 ? 120 : 180;
-  if (outdoors && time >= playAt && time < playAt + playFor) return ['play', 'green'];
+  if (outdoors && time >= playAt(child) && time < playEnds(child, age)) return ['play', 'green'];
   return ['rest', home];
+}
+
+// A short detour from play, chosen once. Use the ordinary child routine to check
+// both pupils before either moves, so a chore or a change of weather releases both.
+const nameLetters = child => Array.from(child.name).filter(letter => /\p{L}/u.test(letter));
+const lastTurn = child => child.writing ? dayOf(child.writing.at) : -2;
+const atDoor = (child, site) => child.action.phase === 'working' && child.action.target === site.id
+  && Math.hypot(child.position.x - site.at[0], child.position.y - site.at[1]) <= 0.1;
+
+function choosePair({ world, map, actors }, free) {
+  const green = place(map, 'green'), hall = place(map, 'hall'), day = dayOf(world.minute);
+  if (!green || actors.filter(a => a.action.target === 'hall' && a.action.remaining > 0).length > 3) return;
+  const outward = route(map, green.at, 'hall'), back = route(map, hall.at, 'green');
+  if (!outward || !back) return;
+  const pupils = free.filter(({ child }) => day - lastTurn(child) >= 2 && child.action.kind === 'play' && atDoor(child, green));
+  const sunset = daylight(world.minute).sunset, pairs = [];
+  for (const older of pupils) for (const younger of pupils) {
+    if (older.age < 9 || older.age <= younger.age) continue;
+    const both = [older, younger];
+    if (both.every(({ child }) => child.writing?.complete)) continue;
+    const speed = walkingSpeed({ child: true, age: younger.age });
+    const walk = Math.ceil(outward.length / speed);
+    const end = BOARD_TIME + walk + BOARD_MINUTES + Math.ceil(back.length / speed) + 2;
+    if (end >= sunset || both.some(({ child, age }) => end >= playEnds(child, age))) continue;
+    pairs.push({ older: older.child, younger: younger.child, walk,
+      sameHome: older.home === younger.home, last: Math.max(lastTurn(older.child), lastTurn(younger.child)),
+      repeat: older.child.writing?.partner === younger.child.id });
+  }
+  // Prefer mixing households, then the pair that has waited longest. Stable
+  // tie-breaks keep the same pair across saves without using the village's dice.
+  const order = (a, b) => lastTurn(a) - lastTurn(b) || a.id.localeCompare(b.id);
+  pairs.sort((a, b) => a.sameHome - b.sameHome || a.last - b.last || a.repeat - b.repeat
+    || order(a.younger, b.younger) || order(a.older, b.older));
+  const pair = pairs[0];
+  if (pair) return { pupils: [pair.older.id, pair.younger.id], until: world.minute + pair.walk + BOARD_MINUTES + 1, together: 0 };
+}
+
+function practicePair(state, weather, workshop) {
+  const { world, actors } = state, { minute, school } = world;
+  if (!school || (!school.practice && sunTime(minute) !== BOARD_TIME)) return;
+  const stop = () => { delete school.practice; };
+  if (school.lesson || school.lastDay === dayOf(minute) || restDay(minute) || !hallFree(state)
+      || repairLoss(world, 'hall') === Infinity || actors.some(a => a.action.kind === 'teach')
+      || (world.moot && world.moot.at >= minute && world.moot.at <= minute + 120)
+      || (school.practice && minute >= school.practice.until)) return stop();
+  const free = [];
+  for (const [home, cottage] of Object.entries(world.cottages || {})) {
+    if (cottage.hungry) continue;
+    for (const child of cottage.children || []) {
+      if (!child.action || !child.position || child.illness || child.privateOuting != null || !schoolAge(child, minute)
+          || child.lastLessonAt == null || minute <= child.lastLessonAt || minute - child.lastLessonAt > 7 * DAY) continue;
+      const age = ageOf(child, minute);
+      if (chooseChild(child, home, cottage, state, age, null, weather, workshop)[0] === 'play') free.push({ child, age, home });
+    }
+  }
+  if (!school.practice) {
+    const pair = choosePair(state, free);
+    if (!pair) return;
+    school.practice = pair;
+  }
+  const pair = school.practice.pupils.map(id => free.find(p => p.child.id === id)?.child);
+  if (pair.some(child => !child)) return stop();
+  return pair;
+}
+
+function practiseLetters({ world, map }, pair) {
+  const { school, minute } = world, hall = place(map, 'hall');
+  if (!pair.every(child => child.action.kind === 'practice' && atDoor(child, hall))) return;
+  if (++school.practice.together < BOARD_MINUTES) return;
+  const marks = pair.map((child, i) => {
+    const name = nameLetters(child), done = Array.from(child.writing?.letters || '').length;
+    const letters = name.slice(0, done + 1).join(''), complete = done + 1 >= name.length;
+    child.writing = { at: minute, partner: pair[1 - i].id, letters, complete };
+    return { name: fullName(child), letters, complete };
+  });
+  school.lastPractice = { minute, marks };
+  delete school.practice;
 }
 
 function setChildAction(child, activity, target, map) {
@@ -185,9 +271,10 @@ function finishChore(child, home, day, chore, result, emit, site, effects) {
     { chore, status: 'completed', home, ...effects }, site);
 }
 
-function stepChild(child, home, cottage, state, lesson, weather, workshop, emit) {
+function stepChild(child, home, cottage, state, lesson, weather, workshop, emit, pair) {
   const { world, map } = state, age = ageOf(child, world.minute);
-  const [activity, target] = chooseChild(child, home, cottage, state, age, lesson, weather, workshop);
+  const [activity, target] = pair?.includes(child) ? ['practice', 'hall']
+    : chooseChild(child, home, cottage, state, age, lesson, weather, workshop);
   setChildAction(child, activity, target, map);
   const action = child.action;
   if (action.phase === 'travelling') {
@@ -254,8 +341,10 @@ export function tickChildren(state, weather, emit) {
   const school = world.school, lesson = school?.lesson;
   const active = lesson?.lastMinute === world.minute ? lesson : null;
   const workshop = cobblerPupil(state, weather, active);
+  const pair = practicePair(state, weather, workshop);
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
-    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit);
+    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit, pair);
   }
+  if (pair) practiseLetters(state, pair);
   if (lesson && (!active || actors.find(actor => actor.id === lesson.teacher)?.action.remaining === 0)) finishLesson(school, lesson, emit);
 }

@@ -7,6 +7,7 @@ import { aleCommodity, brewAle } from './commodities.mjs';
 
 const DAY = 1440, WEEK = 7 * DAY;
 const EARLIEST = 18 * 60, OPEN_FOR = 120;
+const RECONSIDER_AFTER_VISIT = 90;
 export const ALEHOUSE_MOTION = 'alehouseEvenings';
 export const ALEHOUSE_EVENINGS = 3;
 export const MIN_ALEHOUSE_FOOD_DAYS = 2;
@@ -15,9 +16,27 @@ export const alehouseJobs = {
   hostAlehouse: { label: 'Hosting an evening at the alehouse', duration: 60, makes: {}, indoors: true },
 };
 
+// Old saves retain the three results with nextAt set to null. Give the village
+// a week off, then let a new visit lead to a new proposal and vote.
+export function trialReviewAt(trial) {
+  if (!trial || trial.nextAt != null || trial.current || trial.evenings?.length !== ALEHOUSE_EVENINGS) return null;
+  const end = trial.evenings.at(-1).endedAt;
+  return Number.isFinite(end) ? end + WEEK : null;
+}
+
+function canPropose(trial, minute) {
+  if (!trial) return true;
+  const review = trialReviewAt(trial);
+  return review != null && minute >= review;
+}
+
 export function alehouseProposal(actor, { world, map }) {
-  const visit = actor.lastAlehouseVisit;
-  if (world.alehouseTrial || !visit || world.minute - visit.minute > WEEK ||
+  const visit = actor.lastAlehouseVisit, trial = world.alehouseTrial;
+  // Raise a renewal while a new visit is fresh, instead of putting the
+  // question to every recent guest throughout the next seven days.
+  if (!canPropose(trial, world.minute) || !visit || visit.minute > world.minute ||
+      world.minute - visit.minute > (trial ? RECONSIDER_AFTER_VISIT : WEEK) ||
+      (trial && visit.minute <= trial.evenings.at(-1).endedAt) ||
       !actor.traits.includes('gregarious') || !finishedAlehouse(map, visit.site)) return null;
   return visit.site;
 }
@@ -28,7 +47,7 @@ function finishedAlehouse(map, id) {
 }
 
 export function viableAlehouseMotion(proposal, { world, map, actors }) {
-  return proposal.key === ALEHOUSE_MOTION && !world.alehouseTrial &&
+  return proposal.key === ALEHOUSE_MOTION && canPropose(world.alehouseTrial, proposal.since) &&
     finishedAlehouse(map, proposal.site) && actors.some(actor => actor.id === proposal.by);
 }
 
@@ -37,8 +56,9 @@ export function enactAlehouseTrial(proposal, { world, actors }, mootId) {
   // Leave time to brew and a full day for the batch to be ready, even after a Friday vote.
   let nextAt = (Math.floor(world.minute / DAY) + 2) * DAY + EARLIEST;
   while (dateOf(nextAt).weekday !== 'Saturday') nextAt += DAY;
+  const last = world.alehouseTrial;
   world.alehouseTrial = { site: proposal.site, keeper: keeper.id, keeperName: keeper.name,
-    mootId, nextAt, evenings: [] };
+    mootId, nextAt, evenings: [], ...(last && { previous: { mootId: last.mootId, keeperName: last.keeperName, evenings: last.evenings } }) };
 }
 
 function brewingWindow(trial, minute) {

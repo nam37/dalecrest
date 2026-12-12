@@ -52,6 +52,16 @@ Set `VILLAGE_SONGWRITING=1` and `PREVIEW_DATABASE=dalecrest_songwriting_preview`
 
 In a model-driven village with `VILLAGE_SONGWRITING=1`, set `VILLAGE_SONG_LEADS=1` to offer Robin notebook leads through the Decisions API. After a late round he can follow an observed change from the last three village days, meet the person involved, and use it for a song or put the idea aside. He can notice a neighbour doing different work than the day before, or a quiet worksite after seeing the same person there on two recent rounds. The lead competes with his other activities, and the Journal dates each step.
 
+### The village hall and The Barley Mow
+
+Select a roof or its name in **Map**, select the building in **Walk**, or use the links in **Village affairs**. The room shows who has arrived, what they are doing and who is still walking there. The empty hall keeps the time and names of its last occupants. Its practice board keeps the most recent pair’s writing. Each pupil’s own letters and last practice partner also appear in the resident panel.
+
+On a fair afternoon without a lesson or a rest day, two pupils who attended a lesson within the past week can walk from the green to the hall. They need enough playtime for both walks and 30 minutes together. Each adds one letter of their first name. Chores, hunger, lessons and village business take precedence.
+
+Residents looking for company get one suggestion shaped by the weather, the hour, their recent outings and who is already going. The green still hosts feasts. The alehouse becomes a possibility from 4 pm. A week after the last of three scheduled trial evenings, a gregarious visitor can volunteer again. A new trial needs fresh support and a successful vote. New moots avoid booked pub evenings.
+
+Attendance, writing practice and venue selection run locally. Proposals and votes use the village’s existing decision process and budgets.
+
 ## Happenings
 
 Set `VILLAGE_HAPPENINGS=1` and the village gains a life beyond its upkeep. Residents carry feelings about what has happened to them and keepsakes of it. Meetings are no longer only an exchange of news: people joke, quarrel, confide, read the weather, lay wagers and agree to meet. Incidents can arise through the day, such as a ewe in the kitchen garden, a child not home at dusk, a chimney fire, a false tale going round, or a challenge to be met on the green tomorrow at five. Residents can take up pastimes once their work is done, and some set out to make the village a bench or a swing that is there afterwards.

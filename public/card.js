@@ -5,7 +5,9 @@ import { portrait } from './portrait.js';
 import { incidentFor } from './stories.js';
 import { mootLink, residentAtLink, residentLink } from './record-links.js';
 import { makingLink, useNote } from './landmarks.js';
-import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
+import { ALEHOUSE_EVENINGS, trialReviewAt } from '../engine/alehouse.mjs';
+import { roomAt } from './rooms.js';
+import { indoors } from './ambient.js';
 import { adultAllowance } from '../engine/storehouse.mjs';
 import { COBBLER_ID, cobblerJob } from '../engine/footwear.mjs';
 import { hallFoodNames } from '../engine/fresh-food.mjs';
@@ -131,11 +133,13 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
   head.append(portrait(actor), title);
 
   const at = names[a.target]?.name || a.target, deciding = a.kind === 'waiting';
-  const travelling = !deciding && a.phase === 'travelling', inside = (a.kind === 'rest' || a.indoors) && a.phase === 'working';
+  const travelling = !deciding && a.phase === 'travelling', inside = indoors(actor);
   const what = el('div', 'map-card-part');
   const where = at ? (inside ? 'Indoors at ' : 'At ') + at : 'Out in the parish';
   what.append(el('div', 'eyebrow', travelling ? 'On the way' : where), el('strong', 'activity', doing(actor, names)));
   if (travelling) what.append(el('p', 'reason', 'On arrival · ' + a.label));
+  if (actor.child && actor.writing) what.append(el('p', 'reason',
+    (actor.writing.complete ? 'Can write their name' : 'Letters practised') + ' · ' + actor.writing.letters));
   card.append(head, what);
 
   // The reason is whatever the records hold: a fresh choice, a routine resting on an earlier
@@ -187,7 +191,7 @@ export function mootCard(moot) {
 const buildingUses = {
   cobblerBench: 'Residents can ask for shoe repairs here and collect their re-soled pair when it’s ready.',
   alehouse: 'An evening meeting place, with a loft where an arriving family can lodge.',
-  hall: 'The village keeps fresh food and seasonings here and gathers for meals, moots and lessons.',
+  hall: 'A place for meals, company, lessons and the village moot.',
   oven: 'Bakers turn flour and firewood into bread for the village.',
   mill: 'The watermill grinds barley into flour for the bakers.',
   storehouse: 'Residents draw bread and other finished goods here for their households.',
@@ -213,7 +217,38 @@ function houseStats(site, world) {
   return [];
 }
 
-export function buildingCard(site, { world, name, people, actors }) {
+function roomDetails(card, room) {
+  for (const [title, groups] of [['Inside now', room.inside], ['At the door', room.outside], ['On the way', room.coming]]) {
+    if (!groups.length) continue;
+    const part = el('div', 'map-card-part room-company');
+    part.append(el('div', 'eyebrow', title));
+    for (const group of groups) {
+      const line = el('p', 'reason', group.names.join(', '));
+      line.append(el('span', '', ' · ' + group.activity));
+      part.append(line);
+    }
+    if (groups === room.inside && room.practice) part.append(el('p', 'reason', room.practice));
+    card.append(part);
+  }
+  if (room.last) {
+    const last = el('div', 'map-card-part');
+    last.append(el('div', 'eyebrow', 'Last here · ' + room.last.when), el('p', 'reason', room.last.text));
+    card.append(last);
+  }
+  if (room.board) {
+    const part = el('div', 'map-card-part'), marks = el('div', 'room-letters');
+    part.append(el('div', 'eyebrow', 'Practice board · ' + room.board.when), marks);
+    for (const mark of room.board.marks) {
+      const line = el('div', '', mark.name);
+      line.append(el('span', '', mark.letters));
+      if (mark.complete) line.append(el('small', '', 'Name complete'));
+      marks.append(line);
+    }
+    card.append(part);
+  }
+}
+
+export function buildingCard(site, { world, name, people, actors, room, lastMoot }) {
   const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
   if (site.kind === 'landmark') {
     title.append(el('h3', '', site.name), el('p', 'role', formatDate(site.minute) + ' · ' + formatTime(site.minute)));
@@ -226,7 +261,8 @@ export function buildingCard(site, { world, name, people, actors }) {
     card.append(Object.assign(el('a', 'where', 'Read how it was made'), { href: makingLink(site) }));
     return card;
   }
-  title.append(el('h3', '', name || site.name), el('p', 'role', buildingUses[site.kind]));
+  room ??= roomAt(site, world, people);
+  title.append(el('h3', '', name || site.name), el('p', 'role', room?.summary ?? buildingUses[site.kind]));
   head.append(title);
   card.append(head);
   const works = world.projects?.find(project => project.id === site.id);
@@ -235,14 +271,22 @@ export function buildingCard(site, { world, name, people, actors }) {
     card.append(el('p', 'map-card-part', progress));
     return card;
   }
-  const rows = houseStats(site, world);
+  if (room) roomDetails(card, room);
+  const stocks = houseStats(site, world);
+  const rows = site.kind === 'hall' ? [] : stocks;
   const condition = world.condition?.[site.id];
   if (Number.isFinite(condition)) rows.push(['Condition', Math.round(condition) + ' / 100']);
-  if (people.length) rows.push(['Here now', people.map(person => person.name).join(', ')]);
+  if (!room && people.length) rows.push(['Here now', people.map(person => person.name).join(', ')]);
   if (site.kind === 'hall') {
     const moot = world.moot;
-    if (moot) rows.push(moot.agenda ? ['Moot in session', moot.attendees.length + ' present · ' + moot.quorum + ' needed']
+    if (moot) rows.unshift(moot.agenda ? ['Moot in session', moot.attendees.length + ' attended · ' + moot.quorum + ' needed']
       : ['Next moot', when(moot.at, world.minute)]);
+    else if (lastMoot) {
+      const record = el('p', 'map-card-part');
+      record.append(Object.assign(el('a', 'where', 'Last moot · ' + formatDate(lastMoot.at, 'short')), { href: mootLink(lastMoot.id) }),
+        el('span', 'reason', ' · ' + lastMoot.attendees.length + ' attended'));
+      card.append(record);
+    }
   }
   if (site.kind === 'cobblerBench') {
     const waiting = Object.values(world.helpRequests || {}).filter(order => order.job === cobblerJob && order.status === 'accepted').length;
@@ -256,15 +300,25 @@ export function buildingCard(site, { world, name, people, actors }) {
     rows.push(['Trial keeper', trial.keeperName], ['Evenings held', trial.evenings.filter(item => item.status === 'held').length + ' of ' + ALEHOUSE_EVENINGS]);
     if (current) rows.push(['Hosted evening', guests(current.attendees.length) + ' so far']);
     else if (trial.nextAt != null) rows.push(['Next trial evening', when(trial.nextAt, world.minute)]);
-    else rows.push(['Trial', 'Complete']);
+    else {
+      const review = trialReviewAt(trial);
+      rows.push(['Trial', 'Complete']);
+      if (review != null) rows.push(['Another trial', world.minute < review ? 'Can be proposed from ' + when(review, world.minute) : 'Open to a new proposal']);
+    }
     if (previous) rows.push(['Last trial evening', previous.status === 'held'
       ? guests(previous.attendees.length) + ' · ' + previous.cups + (previous.cups === 1 ? ' cup served' : ' cups served')
       : 'Missed · ' + previous.reason]);
   }
-  if (rows.length) {
+  function statsList(items) {
     const stats = el('dl', 'map-card-part map-card-stats');
-    for (const [label, value] of rows) stats.append(el('dt', '', label), el('dd', '', value));
-    card.append(stats);
+    for (const [label, value] of items) stats.append(el('dt', '', label), el('dd', '', value));
+    return stats;
+  }
+  if (rows.length) card.append(statsList(rows));
+  if (site.kind === 'hall' && stocks.length) {
+    const stores = el('details', 'map-card-part hall-stores');
+    stores.append(el('summary', '', 'Food at the hall'), statsList(stocks));
+    card.append(stores);
   }
   const mootId = site.kind === 'hall' && world.moot ? world.moot.id ?? 'moot-' + world.moot.at
     : site.kind === 'alehouse' && trial?.site === site.id ? trial.mootId : null;
@@ -272,6 +326,12 @@ export function buildingCard(site, { world, name, people, actors }) {
     const record = el('p', 'map-card-part');
     record.append(Object.assign(el('a', 'where', site.kind === 'hall' ? 'Moot record' : 'Trial’s moot record'), { href: mootLink(mootId) }));
     card.append(record);
+  }
+  if (site.kind === 'alehouse' && trial?.site === site.id && trial.previous?.mootId) {
+    const previous = el('p', 'map-card-others'), held = trial.previous.evenings.filter(e => e.status === 'held');
+    previous.append(Object.assign(el('a', '', 'Previous trial'), { href: mootLink(trial.previous.mootId) }),
+      ' · ' + trial.previous.keeperName + ' held ' + held.length + ' of ' + ALEHOUSE_EVENINGS + ' evenings.');
+    card.append(previous);
   }
   if (site.kind === 'cobblerBench') {
     const cobbler = actors.find(actor => actor.id === COBBLER_ID);

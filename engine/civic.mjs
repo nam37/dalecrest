@@ -24,7 +24,20 @@ const ALEHOUSES = ['The Barley Mow', 'The Plough', 'The Green Man', 'The Wheatsh
 const PATH_WEAR = 12;
 const dayLength = 1440;
 const attendanceWindow = 40;
-const eveningMoot = minute => minute - minute % dayLength + 19 * 60;
+// A booked Saturday at the alehouse needs its keeper and guests. Call a new
+// moot on the next free evening, without moving any meeting already announced.
+function eveningMoot(world, earliest) {
+  let at = earliest - earliest % dayLength + 19 * 60;
+  if (at < earliest) at += dayLength;
+  const opening = world.alehouseTrial?.nextAt;
+  if (opening != null && Math.floor(at / dayLength) === Math.floor(opening / dayLength)) at += dayLength;
+  return at;
+}
+
+function mootDate(at, minute) {
+  const days = Math.floor(at / dayLength) - Math.floor(minute / dayLength);
+  return days === 0 ? 'this evening' : days === 1 ? 'tomorrow evening' : 'in two evenings';
+}
 
 export const BYLAWS = { allowance: { a: 'a daily bread allowance of one and a half loaves per adult', adultBread: 1.5 } };
 export const isLodger = (actor, map) => place(map, actor.home)?.kind !== 'cottage';
@@ -287,8 +300,8 @@ function closeMoot(state, emit, random) {
   }
   world.moot = null;
   if (ids.length < moot.quorum && !moot.tries) {
-    world.moot = { at: eveningMoot(moot.at + dayLength), tries: 1 };
-    emit('civic', 'Only ' + ids.length + ' came to the hall. The moot will meet again tomorrow evening.', ids,
+    world.moot = { at: eveningMoot(world, moot.at + dayLength), tries: 1 };
+    emit('civic', 'Only ' + ids.length + ' came to the hall. The moot will meet again ' + mootDate(world.moot.at, world.minute) + '.', ids,
       { mootId: moot.id, civic: 'closing', status: 'postponed', quorum: moot.quorum }, 'hall');
   } else if (!items.length) emit('civic', 'The moot met at the hall but found nothing left to settle.', ids,
     { mootId: moot.id, civic: 'closing', status: ids.length < moot.quorum ? 'postponed' : 'resolved', quorum: moot.quorum }, 'hall');
@@ -326,10 +339,9 @@ export function tick(state, emit, random, onMootInterruption, { externalBallots 
       && (p.kind !== 'cottage' || (isFamilyCottage(p.key) ? familyCottageNeeded(state) === p.key
         : actors.some(a => a.id === p.key.split(':')[1] && isLodger(a, state.map)))));
     if (world.proposals.some(p => eligible(p, state))) {
-      let at = eveningMoot(minute);
-      if (at - minute < 90) at += dayLength;
+      const at = eveningMoot(world, minute + 90);
       world.moot = { at, tries: 0 };
-      emit('civic', 'Word goes round Dalecrest: a moot will meet at the hall ' + (at - minute < 720 ? 'this evening' : 'tomorrow evening') + '.',
+      emit('civic', 'Word goes round Dalecrest: a moot will meet at the hall ' + mootDate(at, minute) + '.',
         [], { mootId: 'moot-' + at, civic: 'scheduled' });
     }
   }

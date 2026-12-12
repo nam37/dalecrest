@@ -109,8 +109,12 @@ export function shareProposalNews(a, b, state, random) {
   return null;
 }
 
-export function civicContext(actor, world) {
+export function civicContext(actor, world, menu) {
   const reports = motionsFor(actor, world).flatMap(p => {
+    // Keep the full trail of witnesses for a position, meeting or vote. Once
+    // a resident has spoken, routine errands don't need the same trial terms.
+    if (menu && p.kind === ALEHOUSE_MOTION && ![...menu.values()].some(action =>
+      action.proposalKey === p.key || action.kind === 'meeting')) return [];
     const news = accountOf(actor, p);
     return news ? [{ proposalKey: p.key, ...news, ownPosition: p.positions?.[actor.id]?.position || null }] : [];
   });
@@ -118,8 +122,8 @@ export function civicContext(actor, world) {
   return { ...(reports.length && { civicNews: reports }), ...(grain && { lastGrainCount: grain }) };
 }
 
-export function civicObservationKeys(actor, world) {
-  const { civicNews = [], lastGrainCount } = civicContext(actor, world);
+export function civicObservationKeys(actor, world, menu) {
+  const { civicNews = [], lastGrainCount } = civicContext(actor, world, menu);
   return [...new Set([lastGrainCount?.observation, ...civicNews.flatMap(news => [news.grainCount?.observation,
     ...[...news.chain, ...(news.previousReport?.chain || [])].map(hop => hop.observation)])].filter(Boolean))];
 }

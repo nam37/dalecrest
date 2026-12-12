@@ -1,6 +1,6 @@
 // What the hour, the season, the weather and the residents lend to both views: how light it is,
 // how the year shows on the land, and which hearths are lit.
-import { daylight, sunDay, weatherAt, seasonOf } from '/engine/seasons.mjs';
+import { daylight, sunDay, weatherAt, seasonOf } from '../engine/seasons.mjs';
 
 const smooth = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
 
@@ -90,4 +90,5 @@ export function hearths(map, actors, cold = []) {
 }
 
 // A resident who is indoors and out of sight.
-export const indoors = ({ action }) => action?.phase === 'working' && (action.kind === 'rest' || action.indoors || action.job === 'repairBed');
+export const indoors = ({ action }) => action?.phase === 'working' && (action.kind === 'rest' ||
+  action.kind === 'meeting' || action.kind === 'ballot' || action.indoors || action.job === 'repairBed');

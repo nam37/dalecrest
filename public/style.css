@@ -313,6 +313,7 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 .scene-caption .reason { margin-top: 2px; }
 .scene-caption .where { margin: 6px 0 0; }
 .scene-caption .eyebrow { color: var(--rust); }
+#walk:not([hidden]) ~ .scene-caption { max-height: 45%; overflow-y: auto; overscroll-behavior: contain; }
 .map-moot { position: absolute; z-index: 2; width: 38px; height: 38px; padding: 0; transform: translate(-50%, -50%); border: 1px solid var(--rust); border-radius: 50%; color: var(--rust); background: var(--leaf); box-shadow: 0 2px 7px #2b271d55; touch-action: manipulation; }
 #map[hidden] ~ .map-moot { display: none; }
 .map-moot::before, .map-moot::after { content: ''; position: absolute; top: 8px; background: currentColor; }
@@ -322,10 +323,14 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 /* The card that opens over a resident on the map. */
 .map-card { position: absolute; left: 0; top: 0; z-index: 5; width: min(304px, calc(100% - 16px)); padding: 12px 13px; background: var(--leaf); border: 1px solid #a99a72; box-shadow: 0 0 0 3px #f9f2dcb3, 0 0 0 4px #a99a7266, 0 16px 28px -12px #2b271dbb; overflow-wrap: anywhere; animation: card-in .14s ease-out; }
 #map[hidden] ~ .map-card { display: none; }
-.map-card.compact-watch-card { display: grid; max-height: var(--watch-card-height); }
+.map-card.compact-watch-card { display: flex; flex-direction: column; max-height: var(--watch-card-height); }
 .compact-watch-card .map-card-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.hall-stores summary { cursor: pointer; color: var(--rust); font-size: .93rem; }
 .map-card::after { content: ""; position: absolute; left: var(--notch, 50%); bottom: -7px; width: 12px; height: 12px; margin-left: -6px; background: var(--leaf); border: solid #a99a72; border-width: 0 1px 1px 0; transform: rotate(45deg); pointer-events: none; }
 .map-card.below::after { bottom: auto; top: -7px; border-width: 1px 0 0 1px; }
+.map-card.beside-left::after, .map-card.beside-right::after { top: var(--notch); bottom: auto; margin: -6px 0 0; }
+.map-card.beside-left::after { left: auto; right: -7px; transform: rotate(-45deg); }
+.map-card.beside-right::after { left: -7px; transform: rotate(135deg); }
 .map-card-head { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-right: 36px; }
 .map-card-head .portrait { width: 37px; height: 40px; }
 .map-card-head h3 { font: 400 1.3rem/1.15 var(--display); }
@@ -335,6 +340,10 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 .map-card-part .eyebrow { font-size: .75rem; line-height: 1.25; }
 .map-card-part .activity { font-size: 1.22rem; margin: 2px 0 0; }
 .map-card-part .reason { margin-top: 2px; font-size: .94rem; line-height: 1.38; }
+.room-company .reason span { color: var(--muted); font-style: italic; }
+.room-letters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 5px; font-size: .9rem; }
+.room-letters span, .pupil-writing { display: block; padding: 2px 0; border-bottom: 1px solid var(--rule); font: 1.4rem/1.25 Charm, cursive; color: var(--pine); }
+.room-letters small { color: var(--muted); font-size: .8rem; }
 .map-card-stats { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; margin-bottom: 0; font-size: .92rem; line-height: 1.28; }
 .map-card-stats dd { max-width: 155px; margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .map-card-context { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
@@ -357,7 +366,7 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 h2 { font-size: 1.5rem; }
 h3 { font-size: 1.75rem; line-height: 1.1; }
 #pick-resident, .chronicle-head select, .atlas-form select, .atlas-form input { border: 1px solid var(--rule); border-radius: 2px; background: #fffaea; padding: 4px 6px; font-size: .95rem; }
-#pick-resident { max-width: 50%; }
+#pick-resident { max-width: 58%; }
 .profile-top { display: flex; align-items: center; gap: 14px; padding: 18px 18px 10px; }
 .portrait { width: 56px; height: 60px; flex-shrink: 0; background: #e6e2cf; border: 1px solid var(--rule); box-shadow: 0 0 0 3px var(--leaf), 0 0 0 4px var(--rule); }
 .role { margin-top: 2px; font-style: italic; color: var(--muted); }
@@ -417,6 +426,10 @@ h3 { font-size: 1.75rem; line-height: 1.1; }
 .affair:last-child { border: 0; }
 .affair .num { color: var(--muted); font-size: .88rem; white-space: nowrap; }
 .affair-note { line-height: 1.4; padding: 4px 0 9px; color: var(--rust); font-style: italic; }
+.room-link { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px; padding: 7px 0; border: 0; border-bottom: 1px solid var(--rule-soft); background: none; color: var(--rust); text-align: left; cursor: pointer; }
+.room-link span:first-child { flex-shrink: 0; text-decoration: underline dotted; text-underline-offset: .2em; }
+.room-link span:last-child { color: var(--muted); font-size: .9rem; text-align: right; }
+.room-link:hover span:first-child { color: var(--ink); }
 footer { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; color: var(--muted); margin: 22px 0 18px; padding: 12px 0; border-top: 3px double var(--rule); font-size: .9rem; font-style: italic; }
 footer:has(> :only-child) { justify-content: center; text-align: center; }
 
@@ -628,6 +641,9 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
   .map-key { left: 10px; bottom: 10px; max-width: calc(100% - 64px); }
   .scene-caption { left: 10px; bottom: 10px; max-width: calc(100% - 64px); padding: 6px 10px 7px; }
   .scene-caption #caption-line { font-size: .94rem; }
+}
+@media (max-width: 380px) {
+  .map-card-stats { grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); }
 }
 @media (max-width: 690px) and (max-height: 480px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
   .map-area:is(:fullscreen, .map-expanded) #map:not([hidden]) ~ .scene-caption { max-height: 28%; overflow-y: auto; }

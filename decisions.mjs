@@ -52,6 +52,7 @@ export function actionDescription(action, names = {}) {
   if (action.scoutingFishing) return action.label + ' (' + action.remaining + ' village minutes after arrival).';
   if (action.onSpot) return note + action.label + ' here (' + action.remaining + ' village minutes).';
   const at = ' at ' + (names[action.target]?.name || action.target);
+  if (action.company && !action.alehouseEvening) return 'Look for company' + at + ' (' + action.remaining + ' village minutes).';
   if (action.kind === 'conversation') {
     return note + 'Try to ' + action.label[0].toLowerCase() + action.label.slice(1) + at +
       ' if they are still there (' + action.remaining + ' village minutes after arrival).';
@@ -80,7 +81,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const lastAlehouseVisit = isAlehouseBallot && actor.lastAlehouseVisit;
   const trial = world.alehouseTrial;
   const keepingEvening = trial?.keeper === actor.id && [...menu.values()].some(action => Object.hasOwn(alehouseJobs, action.job));
-  const civic = civicContext(actor, world);
+  const civic = civicContext(actor, world, menu);
   const songwriting = songwritingContext(actor, world);
   const songLead = songLeadContext(actor, world, names);
   const dog = [...menu.values()].some(action => action.job === 'fetchBread') && dogNeedingScraps(world, actor);

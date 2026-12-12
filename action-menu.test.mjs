@@ -4,6 +4,7 @@ import { actionBody } from './decisions.mjs';
 import { startChosenAction } from './action-turns.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { place } from './engine/roads.mjs';
+import { addPlace } from './engine/sites.mjs';
 import { consider, keep } from './engine/standing.mjs';
 import { availableActions, createVillage, locationsOf, startChosen, stepVillage } from './sim.mjs';
 
@@ -95,6 +96,59 @@ test('company by place meets whoever is there and works when the plaza has empti
   assert.equal(context.nearbyCompany, undefined);
   assert.ok(startChosen(actor, village, 'leisure:company:green', { id: '6' }));
   assert.ok(!stepVillage(village, { externalActions: true, minutes: 1 }).some(e => e.actorIds.includes(actor.id)));
+});
+
+test('one company choice can point to the green, the hall or the pub and an earlier offer keeps its destination', () => {
+  const village = createVillage(), { actors: [actor], map, world } = village;
+  const hall = place(map, 'hall');
+  const pub = addPlace(map, 'alehouse', { x: hall.x + 4, y: hall.y + 4, w: 4, d: 2.5, a: 0,
+    at: [hall.x + 4, hall.y + 2.6] }, { name: 'The Barley Mow' });
+  actor.action = { kind: 'waiting', target: actor.home, phase: 'waiting', remaining: 0, since: 720 };
+  const destinations = new Set();
+  for (let hour = 7; hour < 20; hour++) {
+    world.minute = hour * 60;
+    const { menu, feasible } = freshMenu(actor, village);
+    const company = [...menu.values()].filter(a => a.company);
+    assert.ok(company.length <= 1);
+    assert.equal(feasible.has('leisure:company:' + pub.id), hour >= 16);
+    assert.deepEqual([...freshMenu(actor, village).menu.keys()], [...menu.keys()]);
+    if (company.length) destinations.add(company[0].target);
+  }
+  moveTo(village, actor, pub.id);
+  actor.action = { kind: 'waiting', target: pub.id, phase: 'waiting', remaining: 0, since: world.minute };
+  const local = freshMenu(actor, village).menu.get('leisure:company:' + pub.id);
+  assert.ok(local?.indoors);
+  destinations.add(local.target);
+  assert.deepEqual(destinations, new Set(['green', 'hall', pub.id]));
+  assert.ok(startChosen(actor, village, 'leisure:company:hall', { id: 'older' }));
+  assert.equal(actor.action.target, 'hall');
+  assert.equal(actor.action.indoors, true);
+});
+
+test('fresh calls respect lessons, letter practice, moots and people already on their way', () => {
+  const village = createVillage(), { actors: [actor, ...others], world } = village;
+  world.minute = 720;
+  const hall = () => freshMenu(actor, village).feasible.has('leisure:company:hall');
+  assert.ok(hall());
+  world.school = { lesson: {} };
+  assert.ok(!hall());
+  world.school = { practice: { pupils: ['one', 'two'] } };
+  assert.ok(!hall());
+  delete world.school;
+  world.moot = { at: world.minute + 80 };
+  assert.ok(!hall());
+  world.moot = null;
+  for (const other of others.slice(0, 3)) moveTo(village, other, 'hall');
+  others[0].action.phase = 'travelling';
+  assert.ok(!hall());
+  for (const other of others.slice(0, 4)) moveTo(village, other, 'green');
+  const { menu, feasible } = freshMenu(actor, village);
+  assert.ok(feasible.has('leisure:company:green'));
+  assert.ok(!menu.has('leisure:company:green'));
+  // Agnes has an explicit goal of making time for Hugh. Other callers have to wait.
+  assert.deepEqual([...menu.values()].filter(a => a.target === 'green' && a.kind === 'social').map(a => a.friendId), ['hugh']);
+  assert.ok(menu.has('leisure:company:hall'));
+  assert.equal(keep(actor, village, { kind: 'leisure', target: 'green', feast: 'A feast' }, 'one-off'), null);
 });
 
 test('a trade that needs a first-hand oven count says so without disclosing the hidden reserve', () => {

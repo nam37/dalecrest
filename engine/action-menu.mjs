@@ -11,6 +11,7 @@ import { isOwnTrade } from './workday.mjs';
 import { knownShelfCount } from './storehouse.mjs';
 import { shoePickupJob, wornShoes } from './footwear.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
+import { busyForVisits, companyVenue } from './visits.mjs';
 
 const TARGET_SIZE = 12;
 const VISIT_LIMIT = 4;
@@ -50,7 +51,7 @@ function relevantPeople(actor, minute) {
   return ids;
 }
 
-function shortlistVisits(visits, actor, residents, relevant) {
+function shortlistVisits(visits, actor, residents, relevant, state) {
   const warmth = ([, a], [, b]) => warmthOf(actor, b.friendId) - warmthOf(actor, a.friendId);
   const lastMet = ([, a], [, b]) => (actor.met?.[a.friendId] ?? -1) - (actor.met?.[b.friendId] ?? -1);
   const nearby = visits.filter(([, action]) => closeBy(actor, residents.get(action.friendId))).sort(warmth);
@@ -60,7 +61,20 @@ function shortlistVisits(visits, actor, residents, relevant) {
     ...visits.slice().sort(warmth).slice(0, 1),
     ...visits.slice().sort(lastMet),
   ];
-  return new Set([...new Set(first.map(([id]) => id))].slice(0, VISIT_LIMIT));
+  const chosen = new Set();
+  let green = false;
+  for (const [id, action] of first) {
+    if (chosen.has(id)) continue;
+    if (!relevant.has(action.friendId) && !action.workplaceVisit) {
+      const site = place(state.map, action.target);
+      if (site && ['green', 'hall', 'alehouse'].includes(site.kind) && busyForVisits(actor, state.actors, site.id)) continue;
+      if (action.target === 'green' && green) continue;
+    }
+    chosen.add(id);
+    if (action.target === 'green') green = true;
+    if (chosen.size === VISIT_LIMIT) break;
+  }
+  return chosen;
 }
 
 function newsRelevance(action, recipient, actor, relevant) {
@@ -131,7 +145,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   protect(restockingPreference(actor, state.world, feasible)?.choice, 'restocking');
   if (dogNeedingScraps(state.world, actor)) protect(rows.find(([, action]) => action.job === 'fetchBread')?.[0], 'pet_care');
 
-  const visits = shortlistVisits(rows.filter(([, a]) => a.kind === 'social'), actor, residents, relevant);
+  const visits = shortlistVisits(rows.filter(([, a]) => a.kind === 'social'), actor, residents, relevant, state);
   const ordinaryNews = rows.filter(([id, action]) => action.verb === 'share' && !protectedChoices.has(id))
     .map(([id, action]) => ({ id, action, relevance: newsRelevance(action, residents.get(action.friendId), actor, relevant) }));
   const distantNews = new Set(ordinaryNews.filter(news => news.relevance < 0).map(news => news.id));
@@ -141,6 +155,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     .slice(0, NEWS_LIMIT).map(item => item.id));
 
   const venues = new Set(rows.filter(([, a]) => a.company).map(([, a]) => a.target));
+  const venue = rows.find(([, a]) => a.alehouseEvening)?.[1].target ?? companyVenue(actor, state, venues);
   const omitted = new Map();
   const work = [], company = [], visiting = [], telling = [], needs = [], other = [];
   for (const [id, action] of rows) {
@@ -151,7 +166,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     } else if (action.verb === 'share') {
       if (news.has(id)) telling.push(id);
       else omitted.set(id, distantNews.has(id) ? 'news_audience' : 'news_limit');
-    } else if (action.company) company.push(id);
+    } else if (action.company && action.target === venue) company.push(id);
     else if (action.kind === 'leisure' && venues.has(action.target)) omitted.set(id, 'company_by_place');
     else if (action.kind === 'work' || action.kind === 'report') work.push(id);
     else if (['food', 'rest', 'inspect'].includes(action.kind)) needs.push(id);

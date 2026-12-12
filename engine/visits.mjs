@@ -1,4 +1,7 @@
-import { duringWorkHours } from './workday.mjs';
+import { hash2 } from './geom.mjs';
+import { place } from './roads.mjs';
+import { daylight, weatherAt } from './seasons.mjs';
+import { duringWorkHours, feastOn, repairLoss } from './workday.mjs';
 
 // A quick word at a workplace is a separate kind of casual visit from settling in for company.
 const WORKPLACES = new Set(['field', 'mill', 'oven', 'wood', 'well', 'storehouse', 'fishing', 'garden',
@@ -7,6 +10,58 @@ const REVISIT_AFTER = 60;
 export const DROP_IN_MINUTES = 12;
 export const VISIT_MINUTES = 28;
 export const chatGap = world => world.happenings ? 110 : 135;
+
+// Count casual callers on the way as well as those who have arrived. Work,
+// food, school and public events never have to compete for a social seat.
+export function busyForVisits(actor, actors, target) {
+  let count = 0;
+  for (const other of actors) {
+    const a = other.action;
+    if (other === actor || a.target !== target || !(a.remaining > 0) || a.feast) continue;
+    if (a.kind === 'social' || a.kind === 'leisure') count++;
+  }
+  return count >= (target === 'hall' ? 3 : 4);
+}
+
+export function hallCompanyOpen(actor, { world, actors, map }) {
+  const minute = world.minute, time = minute % 1440, moot = world.moot;
+  if (time < 360 || time >= 1200 || world.school?.lesson || world.school?.practice || feastOn(minute)
+      || (moot && minute >= moot.at - 120 && minute <= moot.at + 100)
+      || place(map, 'hall')?.stage !== 2 || repairLoss(world, 'hall') === Infinity) return false;
+  const there = actors.filter(other => other !== actor && other.action.target === 'hall' && other.action.remaining > 0);
+  return there.length < 5 && !there.some(other => ['meeting', 'ballot', 'teach'].includes(other.action.kind))
+    && !busyForVisits(actor, there, 'hall');
+}
+
+// Use one existing company slot. The preference is stable for this resident
+// and hour without advancing the village's random sequence. A choice already
+// made always refers to the exact destination that was offered.
+export function companyVenue(actor, { world, actors, map }, venues) {
+  if (!venues.size) return;
+  const minute = world.minute, time = minute % 1440;
+  if (feastOn(minute) && venues.has('green')) return 'green';
+  const sky = weatherAt(minute, map.seed), sun = daylight(minute);
+  const dark = time < sun.sunrise || time >= sun.sunset;
+  const shelter = dark || sky.rain || sky.snow || sky.temp < 6;
+  const meal = time < 480 || (time >= 690 && time < 840) || time >= 1050;
+  const previous = actor.action.previous ?? (actor.action.remaining <= 0 ? actor.action : null);
+  const options = [];
+  for (const id of venues) {
+    if (busyForVisits(actor, actors, id)) continue;
+    const site = place(map, id);
+    if (!site) continue;
+    const near = Math.hypot(actor.position.x - site.at[0], actor.position.y - site.at[1]) <= 3;
+    const repeat = previous?.target === id && ['leisure', 'social'].includes(previous.kind);
+    if (near && !repeat && (id !== 'green' || !shelter)) return id;
+    let weight = id === 'green' ? (shelter ? 1 : 5)
+      : id === 'hall' ? (meal || shelter ? 5 : 2)
+        : (dark || actor.traits.includes('gregarious') ? 10 : 6);
+    if (repeat) weight *= 0.4;
+    options.push({ id, weight });
+  }
+  let draw = hash2(map.seed, actor.born, Math.floor(minute / 60)) * options.reduce((n, o) => n + o.weight, 0);
+  return options.find(o => (draw -= o.weight) < 0)?.id;
+}
 
 // A named call involves two people, even while the caller is on the road. Going to
 // the green for company, asking for help and attending events are separate choices.

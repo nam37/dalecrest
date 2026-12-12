@@ -5,6 +5,7 @@ import { heightAt, isWater, TREE_LINE, WATER_LEVEL } from '/engine/terrain.mjs';
 import { bridgeDecks } from '/engine/roads.mjs';
 import { hash2, rng, fbm, rectPoly, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
+import { roomReadings } from './rooms.js';
 import { chains } from '/map.js';
 import { makeFigure, poseFigure } from '/figure.js';
 import { light, hearths, indoors, yearLook, skyOver, blend } from '/ambient.js';
@@ -188,7 +189,8 @@ function roof(w, d, rise, color, y) {
   m.position.y = y; m.castShadow = m.receiveShadow = true;
   return m;
 }
-function textSprite(text, italic = true) {
+function writeLabel(sprite, text, italic = true) {
+  if (sprite.userData.text === text) return;
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d');
   const font = (italic ? 'italic ' : '600 ') + '44px Georgia, serif';
   c.font = font;
@@ -198,8 +200,14 @@ function textSprite(text, italic = true) {
   c.fillStyle = '#3d3b2d'; c.fillText(text, canvas.width / 2, 33);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthWrite: false, transparent: true, fog: false }));
+  sprite.material.map?.dispose();
+  sprite.material.map = texture;
+  sprite.userData.text = text;
   sprite.userData.aspect = canvas.width / canvas.height;
+}
+function textSprite(text, italic = true) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true, fog: false }));
+  writeLabel(sprite, text, italic);
   return sprite;
 }
 // The note that stands over a spot where something lately happened: the newest entry, in a few lines.
@@ -384,7 +392,7 @@ function buildPlace(p, map, glow) {
   return g;
 }
 
-export function createWalk(container, onSelect, onNote, onLandmark) {
+export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1381,7 +1389,7 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
       const goal = new THREE.Vector3(hold.x, ground(hold.x, hold.z) + (hold.landmark === 'swing' ? 0.93 : 0.5), hold.z);
       if (!look.ready || look.target.distanceTo(goal) > 40) { look.target.copy(goal); look.ready = true; }
       else look.target.lerp(goal, Math.min(1, dt * 2.5));
-      if (!hold.landmark && now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
+      if (!hold.landmark && !hold.room && now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
       ringMark.visible = windowMark.visible = false;
       followed = null;
     } else if (followed) {
@@ -1402,7 +1410,7 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
     // A resident at a door has that building at their back. If the camera would sit behind its
     // wall, it swings round to the open side unless the visitor is steering.
     const at = hold ? hold.id : followed?.at, own = at && solids.find(b => b.id === at);
-    if (own && !drag) {
+    if (own && !drag && !hold?.room) {
       const flat = Math.cos(look.pitch);
       let behind = false;
       for (let s = 0.4; s < Math.min(look.dist, 4) && !behind; s += 0.2) {
@@ -1428,7 +1436,7 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
     for (const s of names.children) {
       const d = s.position.distanceTo(camera.position);
       s.visible = !s.userData.hidden && (s.userData.always || d < s.userData.reach) &&
-        !(hold?.landmark && s.userData.reach > 20 && d < 6);
+        !(s.userData.reach > 20 && (hold?.room || (hold?.landmark && d < 6)));
       // Names keep a steady size on screen: they shrink as the camera closes in and grow as it pulls away.
       const size = s.userData.size * (s.userData.reach > 20 ? Math.max(0.42, d / 11) : Math.max(0.3, d / 5));
       s.scale.set(size * s.userData.aspect, size, 1);
@@ -1501,6 +1509,7 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
     // Figures are small, so pick whichever one the click passes closest to.
     let best = null, gap = 0.45;
     for (const f of figures.values()) {
+      if (!f.visible) continue;
       const d = ray.ray.distanceToPoint(new THREE.Vector3(f.position.x, f.position.y + 0.25, f.position.z));
       if (d < gap) { gap = d; best = f; }
     }
@@ -1515,6 +1524,19 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
       if (foot.z > 1) continue;
       const x = (foot.x + 1) / 2 * rect.width, bottom = (1 - foot.y) / 2 * rect.height, top = (1 - head.y) / 2 * rect.height, half = (bottom - top) * note.userData.aspect / 2;
       if (px > x - half && px < x + half && py > top && py < bottom) { onNote?.({ ...g.userData, note: undefined, pennant: undefined, ripple: undefined }); return; }
+    }
+    if (onRoom && map) {
+      let nearest = Infinity, room;
+      for (const site of map.places) {
+        if (site.stage !== 2 || !['hall', 'alehouse'].includes(site.kind)) continue;
+        const entry = scenery.get('place:' + site.id);
+        for (const part of [entry?.object, entry?.label]) {
+          if (!part?.visible) continue;
+          const hit = ray.intersectObject(part, true)[0];
+          if (hit && hit.distance < nearest) { nearest = hit.distance; room = site; }
+        }
+      }
+      if (room) onRoom(room);
     }
   }
   function wheel(e) {
@@ -1553,6 +1575,11 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
       cold = extras?.coldHearths || [];
       world = extras?.world;
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
+      const rooms = extras?.rooms ?? roomReadings(map, world, actors);
+      for (const [id, room] of rooms) {
+        const sprite = scenery.get('place:' + id)?.label;
+        if (sprite) writeLabel(sprite, room.label);
+      }
       updateLandmarks();
       updateParish();
       for (const actor of actors) {
@@ -1596,7 +1623,13 @@ export function createWalk(container, onSelect, onNote, onLandmark) {
         const { x, y, id } = event.place;
         const [sx, sz] = map ? outside(x, y) : [x, y];
         hold = { x, z: y, id, key: Math.round(sx) + ',' + Math.round(sz), since: performance.now(), before: was?.before ?? { dist: look.dist, pitch: look.pitch },
-          landmark: event.landmark?.key, event: event.text ? event : null, mark: { x, y, id, events: [event] } };
+          room: Boolean(event.room), landmark: event.landmark?.key, event: event.text ? event : null, mark: { x, y, id, events: [event] } };
+        if (event.room) {
+          // Frame the door and its walkers from the lane, clear of the caption.
+          hold.before.yaw ??= look.yaw;
+          look.yaw = Math.atan2(event.room.at[1] - y, event.room.at[0] - x) + 0.3;
+          from = { dist: Math.max(6, event.room.w * 1.3), pitch: 0.38 };
+        }
         if (event.landmark) {
           const { key, a } = event.landmark;
           hold.before.yaw ??= look.yaw;

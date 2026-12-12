@@ -30,7 +30,9 @@ const goalsKey = actor => JSON.stringify(actor.goals || []);
 // The routine a chosen action answers, or null for something that is always a choice. Staying on with
 // the same friend is another stretch of the same visit. Choosing whom to visit stays a choice.
 export function routineOf(action, minute) {
-  if (!action || action.commitmentId || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime'].includes(action.kind)) return null;
+  // A feast is a one-off gathering. It shares a destination with an ordinary
+  // walk, but should never authorize one when the celebration ends.
+  if (!action || action.commitmentId || action.feast || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime'].includes(action.kind)) return null;
   if (action.kind === 'rest' && isNight(minute)) return 'sleep';
   if (action.kind === 'food') return 'meal';
   return 'again:' + matchOf(action);

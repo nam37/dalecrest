@@ -1,4 +1,5 @@
 import { createMap } from './map.js';
+import { roomReadings, roomCaption } from './rooms.js';
 import { credit, landmarkSite, makingLink, useNote } from './landmarks.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
@@ -50,7 +51,8 @@ const map = createMap($('map'), choose, {
   event: (events, spot) => eventCard(events, { names: state.locations, minute: state.world.minute, place: spot.id }),
   moot: mootCard,
   canOpenBuilding: isCardBuilding,
-  building: (site, people) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name, people, actors: state.actors }),
+  building: (site, people, room) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name,
+    people, actors: state.actors, room, lastMoot: state.affairs?.mootHistory?.at(-1) }),
   steered: () => watch(false),
 });
 const residentHeat = createResidentHeat($('detail'));
@@ -78,7 +80,7 @@ async function show(mode) {
     caption({ line: 'Opening the village at eye level…' });
     try {
       const { createWalk } = await import('/view3d.js');
-      walk = createWalk($('walk'), choose, note => locate(note.events[0]), showLandmark);
+      walk = createWalk($('walk'), choose, note => locate(note.events[0]), showLandmark, showRoom);
       if (ground) walk.setMap(ground);
       if (scene) stage();
     } catch { caption({ line: 'This browser could not open the walking view.' }); return; }
@@ -88,8 +90,9 @@ async function show(mode) {
   // A spot being held on goes with the reader from one view to the other.
   if (held && mode === 'plan') { map.focus(held); release(); }
   if (viewMode === 'walk' && walk && !watching) {
-    const site = map.takeLandmark();
-    if (site) showLandmark(site);
+    const site = map.takeBuilding();
+    if (site?.kind === 'landmark') showLandmark(site);
+    else if (site) showRoom(site);
   }
   if (viewMode === 'plan') map.redraw();
   render();
@@ -191,6 +194,23 @@ function block(label, ...children) {
   div.append(el('div','eyebrow',label),...children);
   return div;
 }
+function pupilNotes(pupil) {
+  const { writing, lastLessonAt } = pupil;
+  const session = state.world.school?.practice;
+  const pair = session?.pupils.includes(pupil.id) ? session.pupils : null;
+  if (!writing && !pair && lastLessonAt == null) return [];
+  const notes = block('Letters at the hall');
+  if (writing) {
+    notes.append(el('div', 'pupil-writing', writing.letters));
+    if (writing.complete) notes.append(el('p', 'reason', 'Can write their whole first name.'));
+  }
+  const partnerId = pair ? pair.find(id => id !== pupil.id) : writing?.partner;
+  const partner = villagePeople.find(person => person.id === partnerId);
+  if (pair && partner) notes.append(el('p', 'reason', 'Paired with ' + partner.name + ' for practice.'));
+  else if (writing) notes.append(el('p', 'reason', 'Last practised' + (partner ? ' with ' + partner.name : '') + ' on ' + date(writing.at) + '.'));
+  if (lastLessonAt != null) notes.append(el('p', 'reason', 'Last lesson attended · ' + date(lastLessonAt)));
+  return [notes];
+}
 function choose(id) {
   const person = villagePeople.find(a => a.id === id);
   if (!person) return;
@@ -241,6 +261,7 @@ function renderProfile(actor) {
     $('detail').replaceChildren(block(action.phase === 'travelling' ? 'On the way' : at?.name || 'In the village',
       el('strong', 'activity', doing(actor)),
       ...(action.phase === 'travelling' ? [el('p', 'reason', action.label)] : [])),
+      ...pupilNotes(actor),
       block('Home', link(home?.name || 'Household record', householdLink(actor.home), 'where')));
     return;
   }
@@ -387,6 +408,32 @@ function renderProfile(actor) {
   detail.append(needs);
 }
 const moodWords={sore:'Sore',low:'Low',ashamed:'Ashamed',worried:'Worried',shaken:'Shaken',envious:'Envious',proud:'Proud',cheerful:'In good spirits',grateful:'Grateful',hopeful:'Hopeful',content:'Content',restless:'Restless'};
+// Also give keyboard users and readers zoomed out over the parish a way into each building.
+function renderRooms(rooms) {
+  const list = $('public-rooms');
+  const keys = [...rooms.keys()].join(',');
+  if (list.dataset.sites !== keys) {
+    list.dataset.sites = keys;
+    list.replaceChildren(...[...rooms.keys()].map(id => {
+      const button = el('button', 'room-link');
+      button.type = 'button';
+      button.append(el('span', '', state.locations[id]?.name || id), el('span'));
+      button.addEventListener('click', () => {
+        showRoom(state.map.places.find(p => p.id === id));
+        requestAnimationFrame(() => {
+          const control = viewMode === 'walk' ? $('caption-back') : $('map-place-card')?.querySelector('.map-card-pin');
+          control?.focus({ preventScroll: true });
+        });
+      });
+      return button;
+    }));
+  }
+  let index = 0;
+  for (const room of rooms.values()) {
+    const status = list.children[index++].lastChild;
+    if (status.textContent !== room.summary) status.textContent = room.summary;
+  }
+}
 function renderAffairs() {
   const affairs=state.affairs||{works:[],talk:[]}, rows=[];
   const sitting = state.world.moot;
@@ -491,6 +538,9 @@ async function fullChronicle(filter) {
 }
 function showLandmark(site) {
   locate({ landmark: site, minute: site.minute, place: { x: site.x, y: site.y, id: site.id } });
+}
+function showRoom(site) {
+  locate({ room: site, minute: state.world.minute, place: { x: site.x, y: site.y, id: site.id } });
 }
 // Turns the village to the spot where a chronicle entry happened, in whichever view is open.
 function locate(event) {
@@ -630,7 +680,8 @@ function render() {
   if(route==='village'){
     // The map pins public events from the last hour and a half.
     const notable=shown(events,'highlights');
-    const extras = { world, coldHearths:world.coldHearths||[], events:notable.filter(e=>e.place&&world.minute-e.minute<=90).slice(0,12)};
+    const extras = { world, rooms: roomReadings(state.map, world, villagePeople),
+      coldHearths:world.coldHearths||[], events:notable.filter(e=>e.place&&world.minute-e.minute<=90).slice(0,12)};
     const actor=villagePeople.find(a=>a.id===selected)||villagePeople[0]; selected=actor?.id;
     $('watch').setAttribute('aria-pressed',String(watching)); $('watch').textContent=watching?'Watching':'Watch';
     extras.watchCards = fullscreenMap && viewMode === 'plan' && watching && watchCards && scene?.kind === 'resident';
@@ -647,13 +698,16 @@ function render() {
         caption({ kicker: held.landmark.name + ' · ' + date(f.minute) + ' · ' + time(f.minute),
           line: credit(f), why: useNote(f), record: makingLink(f), back: 'Back to ' + actor.name.split(' ')[0] });
       }
+      else if (held?.room && extras.rooms.has(held.room.id)) {
+        caption({ ...roomCaption(held.room, extras.rooms.get(held.room.id)), back: 'Back to ' + actor.name.split(' ')[0] });
+      }
       else if(held){
         const at=state.locations[held.place.id]?.name;
         caption({kicker:(at?'At '+at:'Out of doors')+' · '+(formatDate(held.minute)===formatDate(world.minute)?'':date(held.minute)+', ')+time(held.minute),
           line:held.text, back:'Back to '+actor.name.split(' ')[0]});
       } else caption(actor ? {kicker:'Following', ...residentCaption(actor, state.locations, events)} : null);
     } else if(!loadingWalk) caption(watching&&scene?narration():null);
-    renderProfile(actor);renderAffairs();
+    renderProfile(actor);renderRooms(extras.rooms);renderAffairs();
     const kids = villagePeople.length - actors.length;
     const part=(className,textContent)=>Object.assign(document.createElement('span'),{className,textContent});
     $('map-count').replaceChildren(part('pop-word','Pop. '),part('pop-part',actors.length+' residents'),...(kids ? [part('pop-sep',' · '),part('pop-part',kids+(kids === 1 ? ' child' : ' children'))] : []));

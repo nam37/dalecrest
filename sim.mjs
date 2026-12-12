@@ -8,6 +8,7 @@ import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civ
 import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { rememberHall } from './engine/hall.mjs';
 import { restoreLandmarks, useLandmarks } from './engine/landmarks.mjs';
 import { dawnLives, finishLifeConversation, lifeChoices, lifeVerbs, maybeCourt, normalizeLife, tickLives, tooIll } from './engine/lives.mjs';
 import * as standing from './engine/standing.mjs';
@@ -43,7 +44,7 @@ import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.m
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
 import { cobblerJob, observeWornShoes, shoeJob, shoePickupJob, shoeRepairWait, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
 import { basketJob } from './engine/basketry.mjs';
-import { DROP_IN_MINUTES, VISIT_MINUTES, canChatDuringVisit, casualHosts, chatGap, finishWorkplaceVisit, hostStillThere, isWorkplaceVisit, personAtVisitSite } from './engine/visits.mjs';
+import { DROP_IN_MINUTES, VISIT_MINUTES, busyForVisits, canChatDuringVisit, casualHosts, chatGap, companyVenue, finishWorkplaceVisit, hallCompanyOpen, hostStillThere, isWorkplaceVisit, personAtVisitSite } from './engine/visits.mjs';
 import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
@@ -482,11 +483,13 @@ function choose(actor, state, menu, diagnostics) {
     if (workplaceVisit ? !personAtVisitSite(other, site) : !canChatDuringVisit(actor, other, world)) continue;
     const label = (workplaceVisit ? 'Stopping by to see ' : 'Visiting ') + (menu ? other.name : other.name.split(' ')[0]);
     const duration = workplaceVisit ? DROP_IN_MINUTES : VISIT_MINUTES;
-    const extra = { friendId: other.id, ...(workplaceVisit && { workplaceVisit }) };
+    const extra = { friendId: other.id, ...(workplaceVisit && { workplaceVisit }),
+      ...(!workplaceVisit && other.action.indoors && ['hall', 'alehouse'].includes(site.kind) && { indoors: true }) };
     if (menu) {
       offer('social', label, site.id, duration, 0, '', extra);
       continue;
     }
+    if (!workplaceVisit && ['green', 'hall', 'alehouse'].includes(site.kind) && busyForVisits(actor, actors, site.id)) continue;
     const recent = actor.memories.slice(-5).some(m => m.kind === 'social' && m.actorIds.includes(other.id));
     const appeal = (actor.relationships[other.id] || 0) * 0.35 + desireWeight(actor, 'social', other.id) + (recent ? 6 : 0)
       - Math.hypot(site.at[0] - actor.position.x, site.at[1] - actor.position.y) * 0.17 + random(world) * 16;
@@ -497,14 +500,23 @@ function choose(actor, state, menu, diagnostics) {
     visit.extra.workplaceVisit ? 'I can stop for a quick word.' : 'I could use some company and know where to find ' + visit.name + '.', visit.extra);
   const alehouse = dayTime >= 960 && nearest(actor, map, 'alehouse');
   const hosted = alehouse && hostedEveningFor(actor, state);
-  if (alehouse) offer('leisure', 'Sitting in ' + alehouse.name, alehouse.id, 50, 26 + loneliness * 0.4 + (actor.traits.includes('gregarious') ? 8 : 0) - (night ? 12 : 0), 'The day’s work is done and there will be company at ' + alehouse.name + '.');
+  const hallOpen = !ill && hallCompanyOpen(actor, state);
+  const venue = !menu && companyVenue(actor, state, new Set(['green', hallOpen && 'hall', alehouse?.id].filter(Boolean)));
+  // A quiet spell in the hall replaces the ordinary walk in local play.
+  // Keep its appeal and duration so it doesn't also compete harder with rest or work.
+  const leisureScore = 30 + (actor.traits.includes('restless') ? 6 : 0) - (night ? 17 : 0);
+  if (alehouse && (menu || venue === alehouse.id)) offer('leisure', 'Sitting in ' + alehouse.name, alehouse.id, 50,
+    26 + loneliness * 0.4 + (actor.traits.includes('gregarious') ? 8 : 0) - (night ? 12 : 0),
+    'I could find company at ' + alehouse.name + '.', { indoors: true, ...(!menu && { company: true }) });
   if (hosted) offer('leisure', 'Joining the hosted evening', hosted.site.id, hosted.duration, 44 + loneliness * 0.45 - weary,
-    'The keeper has opened the alehouse for the trial.', { company: true, alehouseEvening: hosted.openedAt });
-  else if (menu && alehouse) offer('leisure', 'Spending time with whoever is at the alehouse', alehouse.id, 50, 0, '', { company: true });
+    'The keeper has opened the alehouse for the trial.', { company: true, indoors: true, alehouseEvening: hosted.openedAt });
+  else if (menu && alehouse) offer('leisure', 'Looking for company at the alehouse', alehouse.id, 50, 0, '', { company: true, indoors: true });
+  if (hallOpen && (menu || venue === 'hall')) offer('leisure', 'Looking for company in the hall', 'hall', 44,
+    leisureScore, 'I could sit with neighbours in the hall.', { company: true, indoors: true });
   const feast = feastOn(world.minute);
   if (feast) offer('leisure', 'Keeping ' + feast + ' at the feast on the green', 'green', Math.max(20, FEAST_HOURS[1] - dayTime), 64 + loneliness * 0.3 - weary * 0.5,
     'The village keeps ' + feast + ' with a feast on the green this afternoon.', { feast });
-  offer('leisure', 'Walking on the green', 'green', 44, 30 + (actor.traits.includes('restless') ? 6 : 0) - (night ? 17 : 0), 'A walk on the green will ease my fatigue.');
+  if (menu || venue === 'green') offer('leisure', 'Walking on the green', 'green', 44, leisureScore, 'A walk on the green will ease my fatigue.');
   if (menu) offer('leisure', 'Spending time on the green', 'green', 44, 0, '', { company: true });
   if (!ill) offerSongwriting(actor, state, offer, weary);
   // Whatever has come up that this resident could act on. See engine/happenings.mjs.
@@ -1285,6 +1297,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     maybeCourt(actor, other, state, emit);
   }
   tickChildren(state, sky, emit);
+  rememberHall(world, place(map, 'hall'), actors);
   if (externalActions) {
     // An activity that ended this minute is settled now, so routine carries straight on.
     for (const actor of actors) if (actor.action.remaining <= 0 && actor.action.kind !== 'waiting') atBoundary(actor, state, records, pilot);

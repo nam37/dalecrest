@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareChildren, tickChildren } from './engine/children.mjs';
+import { childResidents, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { roomAt } from './public/rooms.js';
 import { actionBody } from './decisions.mjs';
 import { cobblerJob } from './engine/footwear.mjs';
 import { YEAR } from './engine/lives.mjs';
@@ -89,6 +90,87 @@ test('lessons outrank chores, and wet weather and rest days affect the routine',
 
   const sunday = household([12, 9], 5);
   assert.deepEqual(runChildren(sunday.village, 950), []);
+});
+
+function taughtPair() {
+  const { village, parent, cottage } = household([12, 8]);
+  const { world } = village;
+  cottage.children[0].name = 'Jo';
+  cottage.children[1].name = 'Ed';
+  parent.action.remaining = 75;
+  for (let i = 0; i < 75; i++) {
+    assert.ok(teachMinute(parent, village));
+    parent.action.remaining--;
+    tickChildren(village, clear, () => {});
+    world.minute++;
+  }
+  assert.ok(cottage.children.every(child => child.lastLessonAt === world.minute - 1));
+  runChildren(village, 960);
+  assert.equal(world.school.lastPractice, undefined, 'no extra session on a school day');
+  world.minute = 2 * DAY + 720;
+  for (const child of cottage.children) child.lastChoreDay = 2;
+  return { village, home: parent.home, children: cottage.children, world };
+}
+
+test('a pair walks from play to the hall and earns one letter apiece after 30 minutes together, even across saves', () => {
+  const { village, world, home, children } = taughtPair();
+  runChildren(village, 795);
+  assert.ok(children.every(child => child.action.kind === 'play' && child.action.phase === 'working'));
+  runChildren(village, 796);
+  assert.deepEqual(world.school.practice.pupils, children.map(child => child.id));
+  assert.ok(children.every(child => child.action.kind === 'practice' && child.action.phase === 'travelling'));
+  assert.equal(world.school.practice.together, 0);
+  while (world.school.practice?.together < 29) runChildren(village, world.minute % DAY + 1);
+  assert.ok(children.every(child => child.action.indoors && !child.writing));
+  const room = roomAt(place(village.map, 'hall'), world, childResidents(world));
+  assert.match(room.label, /Letter practice/);
+  assert.match(room.practice, /29 of 30 minutes/);
+  assert.equal(room.board, null);
+  const saved = JSON.parse(JSON.stringify(village)), pair = saved.world.cottages[home].children;
+  assert.deepEqual(runChildren(saved, saved.world.minute % DAY + 1), []);
+  assert.equal(saved.world.school.practice, undefined);
+  assert.deepEqual(pair.map(child => child.writing.letters), ['J', 'E']);
+  assert.deepEqual(pair.map(child => child.writing.partner), [pair[1].id, pair[0].id]);
+  const first = saved.world.school.lastPractice;
+  assert.equal(first.minute, saved.world.minute - 1);
+  assert.deepEqual(first.marks.map(mark => mark.letters), ['J', 'E']);
+  assert.deepEqual(roomAt(place(saved.map, 'hall'), saved.world, childResidents(saved.world)).board.marks, first.marks);
+  runChildren(saved, 900);
+  assert.ok(pair.every(child => child.action.target !== 'hall'));
+  for (const day of [3, 4, 6]) {
+    saved.world.minute = day * DAY + 720;
+    for (const child of pair) child.lastChoreDay = day;
+    runChildren(saved, 950);
+    if (day === 3) assert.equal(saved.world.school.lastPractice, first, 'leave a day for other children');
+  }
+  assert.deepEqual(childResidents(saved.world).map(p => p.writing.letters), ['Jo', 'Ed']);
+  assert.ok(saved.world.school.lastPractice.marks.every(mark => mark.complete));
+  assert.equal(Math.floor(saved.world.school.lastPractice.minute / DAY), 4, 'a finished pair leaves the board free');
+});
+
+test('both pupils need recent attendance, time to play and a free hall', () => {
+  const base = taughtPair();
+  runChildren(base.village, 795);
+  for (const interrupt of [
+    (_, child) => { delete child.lastLessonAt; },
+    (world, child) => { child.lastLessonAt = world.minute - 7 * DAY - 1; },
+    (_, child) => { child.position.x += 5; },
+    (world, child) => { child.born = world.minute - 5 * YEAR; },
+    (world, child) => { child.born = world.minute - 7 * YEAR; }, // the walk back would overrun this child's playtime
+    world => { world.moot = { at: world.minute + 100 }; },
+    world => { world.cottages[base.home].hungry = true; },
+  ]) {
+    const saved = structuredClone(base.village), { world } = saved;
+    interrupt(world, world.cottages[base.home].children[1]);
+    runChildren(saved, 796);
+    assert.equal(world.school.practice, undefined);
+  }
+  runChildren(base.village, 815);
+  assert.ok(base.world.school.practice.together > 0);
+  runChildren(base.village, 816, { rain: 1, snow: 0 });
+  assert.ok(base.children.every(child => !child.writing && child.action.kind !== 'practice'));
+  runChildren(base.village, 890);
+  assert.equal(base.world.school.lastPractice, undefined);
 });
 
 test('action requests give a parent recent facts about individual children in their own household', () => {

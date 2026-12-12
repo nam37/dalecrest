@@ -4,6 +4,7 @@ import { heightAt, TREE_LINE } from '/engine/terrain.mjs';
 import { bridgeDecks, place } from '/engine/roads.mjs';
 import { clamp, inPoly, rectPoly, rng, hash2, smooth, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
+import { roomReadings } from './rooms.js';
 import { light, hearths, indoors, yearLook, skyOver, sunOver, blend, frostOver, PLAIN_LIGHT } from '/ambient.js';
 import { sunDay, windAt } from '/engine/seasons.mjs';
 import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './clouds.js';
@@ -688,7 +689,9 @@ export function createMap(canvas, onSelect, cards) {
   const pin = cards ? document.createElement('button') : null;
   const mootButton = cards?.moot ? document.createElement('button') : null;
   let mootMark = null;
+  let rooms = new Map(), roomLabels = [];
   const tools = canvas.parentElement.querySelector('.plate-tools');
+  const dial = canvas.parentElement.querySelector('.plate-clock');
   const caption = canvas.parentElement.querySelector('.scene-caption');
   if (mootButton) {
     mootButton.type = 'button'; mootButton.className = 'map-moot'; mootButton.hidden = true;
@@ -1297,6 +1300,7 @@ export function createMap(canvas, onSelect, cards) {
     const size = Math.max(13, Math.min(20, view.scale * 1.9));
     c.font = 'italic ' + size + 'px ' + face;
     const written = [];
+    roomLabels = [];
     // The selected resident's name is drawn over the map afterwards. Its place is kept clear first.
     const picked = actors.find(a => a.id === selectedId), pickedAt = picked && motion.at(picked.id, time);
     if (pickedAt) {
@@ -1316,15 +1320,17 @@ export function createMap(canvas, onSelect, cards) {
       if (p.kind === 'cottage' || !p.name || (p.kind === 'well' && view.scale < 11)) continue;
       if ((p.kind === 'wildPatch' || p.kind === 'willowStand') && view.scale < 9 && !actors.some(actor => actor.action.target === p.id)) continue;
       const [x, y] = toScreen(p.x, p.y);
-      const drop = p.kind === 'field' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4 : p.kind === 'green' ? (p.ry + 1) * view.scale + 3 : ((p.d || 2.4) / 2 + 0.9) * view.scale + 4;
-      const text = p.id === 'hall' && world?.school?.lesson ? 'Lessons at the hall'
+      const room = rooms.get(p.id);
+      const depth = room ? Math.abs(p.w * Math.sin(p.a)) + Math.abs(p.d * Math.cos(p.a)) : p.d;
+      const drop = p.kind === 'field' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4 : p.kind === 'green' ? (p.ry + 1) * view.scale + 3 : ((depth || 2.4) / 2 + 0.9) * view.scale + 4;
+      const text = room && pinnedMark?.building?.id !== p.id ? room.label
         : p.stage < 2 && p.kind !== 'field' ? p.name + ' (building)' : p.name;
       // Close on screen, so zooming in gives each its own name again.
       const near = names.find(n => n.text === text && Math.hypot(n.x - x, n.y - y - drop) < 110);
       if (near) { near.xs.push(x); near.ys.push(y + drop); continue; }
-      names.push({ text, x, y: y + drop, xs: [x], ys: [y + drop], area: AREAS.has(p.kind) });
+      names.push({ site: p, text, x, y: y + drop, xs: [x], ys: [y + drop], priority: rooms.has(p.id) ? 0 : AREAS.has(p.kind) ? 2 : 1 });
     }
-    names.sort((a, b) => a.area - b.area);
+    names.sort((a, b) => a.priority - b.priority);
     for (const name of names) {
       const x = name.xs.reduce((s, v) => s + v, 0) / name.xs.length, y = name.ys.reduce((s, v) => s + v, 0) / name.ys.length;
       const half = c.measureText(name.text).width / 2 + 2;
@@ -1333,6 +1339,7 @@ export function createMap(canvas, onSelect, cards) {
       while (clash(at) && steps < 3) { at += size * 1.05; steps++; }
       if (clash(at)) continue;
       written.push({ x, y: at, half, size });
+      if (rooms.has(name.site.id)) roomLabels.push({ site: name.site, x, y: at, half, size });
       label(name.text, x, at, size);
     }
     // Road names come last and give way: one that would touch a name already written is left off. Each is
@@ -1479,7 +1486,8 @@ export function createMap(canvas, onSelect, cards) {
     const note = m ? null : pointedMark ?? pinnedMark;
     if ((!m && !note) || (note?.moot && mootButton.hidden)) { card.hidden = true; shown = null; return; }
     const automatic = Boolean(m && !manual), needsRoom = automatic || Boolean(note?.moot || note?.building);
-    const compact = needsRoom && compactWatch.matches;
+    const room = rooms.has(note?.building?.id) && note.building;
+    const compact = needsRoom && (compactWatch.matches || Boolean(room));
     const changedLayout = compact !== card.classList.contains('compact-watch-card');
     if (changedLayout) card.classList.toggle('compact-watch-card', compact);
     // On phones, leave clear space for the controls and the caption even when the card needs to scroll.
@@ -1492,13 +1500,18 @@ export function createMap(canvas, onSelect, cards) {
     if (refresh) {
       const scrollTop = compact && shown?.key === key ? cardBody.scrollTop : 0;
       const active = document.activeElement;
+      const stores = shown?.key === key && cardBody.querySelector('.hall-stores');
+      const expanded = stores?.open, focusedStores = stores && stores.contains(active);
       const focusedLink = shown?.key === key && cardBody.contains(active) ? active.getAttribute('href') : null;
       const roof = m && indoors(m.actor) ? m.actor.action.target : null;
       cardBody.replaceChildren(m ? cards.resident(m.actor, roof ? actors.filter(a => a !== m.actor && indoors(a) && a.action.target === roof) : [])
         : note.moot ? cards.moot(note.moot)
         : note.building ? cards.building(note.building, actors.filter(a => a.action.phase === 'working' &&
-          a.action.remaining > 0 && a.action.target === (note.building.home ?? note.building.id)))
+          a.action.remaining > 0 && a.action.target === (note.building.home ?? note.building.id)), rooms.get(note.building.id))
         : cards.event?.(note.events, note) ?? '');
+      const nextStores = note?.building?.kind === 'hall' && cardBody.querySelector('.hall-stores');
+      if (expanded && nextStores) nextStores.open = true;
+      if (focusedStores && nextStores) nextStores.querySelector('summary').focus({ preventScroll: true });
       cardBody.scrollTop = scrollTop;
       if (focusedLink) [...cardBody.querySelectorAll('a')].find(a => a.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
       card.setAttribute('aria-label', m ? 'Resident on the map' : note.moot ? 'Moot at the village hall'
@@ -1512,16 +1525,28 @@ export function createMap(canvas, onSelect, cards) {
     }
     const [ax, ay] = m ? [m.x, m.y] : toScreen(note.x, note.y), rise = m ? m.rise ?? s : 30;
     const [cw, measuredHeight] = cardSize, ch = compact ? card.offsetHeight : measuredHeight, gap = 14;
-    const left = Math.max(8, Math.min(w - cw - 8, ax - cw / 2));
+    let left = Math.max(8, Math.min(w - cw - 8, ax - cw / 2));
     const above = ay - rise - gap - ch, under = ay + gap;
     const clearsTools = !compact && toolsBottom && left + cw > tools.offsetLeft && above < toolsBottom
       && under >= toolsBottom && under + ch <= lastRow;
     const below = above < firstRow || clearsTools;
     const preferred = below ? Math.min(lastRow - ch, under) : above;
-    const top = compact ? Math.max(firstRow, Math.min(lastRow - ch, preferred)) : preferred;
-    card.classList.toggle('below', below);
+    let top = compact ? Math.max(firstRow, Math.min(lastRow - ch, preferred)) : preferred;
+    // Keep the door and approaching walkers in view if there's space beside the roof.
+    const space = room && Math.hypot(room.w, room.d) * view.scale / 2 + gap;
+    const inView = room && ax >= 0 && ax <= w;
+    const right = inView && ax + space + cw <= w - 60;
+    const side = right || (inView && ax - space - cw >= 8);
+    if (side) {
+      left = right ? ax + space : ax - space - cw;
+      const clear = !right && dial ? dial.offsetTop + dial.offsetHeight + 10 : firstRow;
+      top = Math.max(firstRow, Math.min(lastRow - ch, Math.max(clear, ay - ch / 2)));
+    }
+    card.classList.toggle('beside-right', Boolean(right));
+    card.classList.toggle('beside-left', Boolean(side && !right));
+    card.classList.toggle('below', below && !side);
     card.style.transform = 'translate(' + Math.round(left + canvas.offsetLeft) + 'px,' + Math.round(top + canvas.offsetTop) + 'px)';
-    card.style.setProperty('--notch', Math.max(18, Math.min(cw - 18, ax - left)) + 'px');
+    card.style.setProperty('--notch', Math.max(18, Math.min((side ? ch : cw) - 18, side ? ay - top : ax - left)) + 'px');
   }
   // A note is pinned beside the spot where something lately happened, or where the reader asked to look.
   function notes(time) {
@@ -1554,9 +1579,9 @@ export function createMap(canvas, onSelect, cards) {
     if (!w || !map) { awaiting = event; return; }
     const { x, y, id } = event.place;
     pinned = pointed = pointedMark = null; watching = null;
-    pinnedMark = event.landmark ? buildingMark(event.landmark) :
+    pinnedMark = event.landmark || event.room ? buildingMark(event.landmark || event.room) :
       { key: Math.round(x) + ',' + Math.round(y), x, y, id, age: clock - event.minute, events: [event] };
-    view.x = x; view.y = y; view.scale = event.landmark ? 34 : Math.min(34, Math.max(view.scale, (whole || view.scale) * 2.2));
+    view.x = x; view.y = y; view.scale = event.landmark || event.room ? 34 : Math.min(34, Math.max(view.scale, (whole || view.scale) * 2.2));
     moved = true; cardStale = true; clampView(); redraw();
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
@@ -1619,7 +1644,7 @@ export function createMap(canvas, onSelect, cards) {
     const who = card ? hit?.id ?? (!building ? lodger(p, false) : null) : null;
     let text = who ? null : hit?.name;
     if (!text && !who && !note && p && pinnedMark?.building?.id !== p.id) {
-      text = (locations[p.id]?.name || p.name || '') + (p.stage < 2 ? ' (being built)' : '');
+      text = (rooms.get(p.id)?.label || locations[p.id]?.name || p.name || '') + (p.stage < 2 ? ' (being built)' : '');
     }
     canvas.style.cursor = hit || who || note || building ? 'pointer' : 'grab';
     const next = text ? { text, x: sx, y: sy } : null;
@@ -1631,6 +1656,9 @@ export function createMap(canvas, onSelect, cards) {
   }
   function placeAt(sx, sy) {
     if (!map) return null;
+    // A name makes a much larger target than a roof on a phone.
+    const label = roomLabels.find(r => Math.abs(sx - r.x) <= r.half && Math.abs(sy - r.y) <= r.size / 2);
+    if (label && cards?.canOpenBuilding?.(label.site)) return label.site;
     const made = gatherings.sites.find(f => landmarkHit(f, sx, sy, toScreen, view.scale));
     if (made) return made;
     const [wx, wy] = toWorld(sx, sy);
@@ -1724,8 +1752,8 @@ export function createMap(canvas, onSelect, cards) {
   // Labels are set in a face that may still be loading when the map is first drawn.
   document.fonts?.ready.then(redraw);
   return {
-    takeLandmark() {
-      if (pinnedMark?.building?.kind !== 'landmark') return null;
+    takeBuilding() {
+      if (!['landmark', 'hall', 'alehouse'].includes(pinnedMark?.building?.kind)) return null;
       const site = pinnedMark.building;
       keepCard(null, null);
       return site;
@@ -1774,6 +1802,7 @@ export function createMap(canvas, onSelect, cards) {
       cattle = map ? strayCattle(map, world) : [];
       seasonal();
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
+      rooms = extras?.rooms ?? roomReadings(map, world, actors);
       gatherings.update(map, world, actors);
       if (pinnedMark?.building?.kind === 'landmark') {
         const site = gatherings.sites.find(p => p.id === pinnedMark.building.id);

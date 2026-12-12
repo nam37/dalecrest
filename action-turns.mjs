@@ -73,7 +73,7 @@ export async function reserveAction(db, village, hourlyBudget) {
         source: m.source, ...(m.toldBy && { toldBy: m.toldBy })
       }));
     }
-    const seen = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world),
+    const seen = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world, menu),
       ...[...menu.values()].flatMap(action => action.leadKey ? [action.leadKey] : []),
       ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);
