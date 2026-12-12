@@ -43,7 +43,7 @@ import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.m
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
 import { cobblerJob, observeWornShoes, shoeJob, shoePickupJob, shoeRepairWait, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
 import { basketJob } from './engine/basketry.mjs';
-import { DROP_IN_MINUTES, finishWorkplaceVisit, isWorkplaceVisit, mayVisitAgain, personAtVisitSite } from './engine/visits.mjs';
+import { DROP_IN_MINUTES, VISIT_MINUTES, canChatDuringVisit, casualHosts, chatGap, finishWorkplaceVisit, hostStillThere, isWorkplaceVisit, personAtVisitSite } from './engine/visits.mjs';
 import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
@@ -474,14 +474,14 @@ function choose(actor, state, menu, diagnostics) {
     night ? 'It is time to sleep and recover for tomorrow.' : chilled ? 'I am chilled through and there is a fire at home.' : 'My fatigue has reached ' + Math.round(fatigue) + ' out of 100.');
   // Seek a friend with a reachable destination. Recent pleasant meetings favor a return visit.
   let visit, best = -Infinity;
-  for (const other of actors) {
-    if (other === actor || !canContact(actor, other, world.minute) || !mayVisitAgain(actor, other, world.minute)) continue;
+  for (const other of casualHosts(actor, state)) {
+    if (!canContact(actor, other, world.minute)) continue;
     const site = place(map, other.action.target);
     if (!site) continue;
     const workplaceVisit = isWorkplaceVisit(site, other, world.minute);
-    if (workplaceVisit && !personAtVisitSite(other, site)) continue;
+    if (workplaceVisit ? !personAtVisitSite(other, site) : !canChatDuringVisit(actor, other, world)) continue;
     const label = (workplaceVisit ? 'Stopping by to see ' : 'Visiting ') + (menu ? other.name : other.name.split(' ')[0]);
-    const duration = workplaceVisit ? DROP_IN_MINUTES : 28;
+    const duration = workplaceVisit ? DROP_IN_MINUTES : VISIT_MINUTES;
     const extra = { friendId: other.id, ...(workplaceVisit && { workplaceVisit }) };
     if (menu) {
       offer('social', label, site.id, duration, 0, '', extra);
@@ -1049,7 +1049,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
     if (happenings.on(world)) happenings.tickTedium(actor, minute);
-    if (action.workplaceVisit && !personAtVisitSite(actors.find(other => other.id === action.friendId), place(map, action.target))) {
+    if (action.kind === 'social' && action.friendId && !hostStillThere(action, actors.find(other => other.id === action.friendId), place(map, action.target))) {
       action.remaining = 0;
     }
     if (action.remaining <= 0) {
@@ -1183,15 +1183,19 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   }
   tickAlehouse(state, emit);
   // Conversations need physical proximity. Both parties remember the same encounter.
-  for (const actor of actors) {
-    // With happenings on, people who find themselves in the same place fall into talk a little sooner
-    // and without first being lonely.
-    const lively = happenings.on(world), gap = lively ? 110 : 135;
+  // A guest who has arrived gets a chance to speak to their host before a
+  // bystander can draw either of them into a chance conversation.
+  const lively = happenings.on(world), gap = chatGap(world);
+  const calling = a => a.action.kind === 'social' && a.action.phase === 'working';
+  const guests = actors.filter(calling);
+  const speakers = guests.length ? guests.concat(actors.filter(a => !calling(a))) : actors;
+  for (const actor of speakers) {
     if (actor.action.phase !== 'working' || actor.action.kind === 'rest' || minute - actor.lastChat < gap) continue;
-    const other = actors.find(b => b !== actor && b.action.phase === 'working' && b.action.kind !== 'rest'
-      && minute - b.lastChat >= gap && distance(actor.position, b.position) <= 3
-      && ((actor.action.kind === 'social' && actor.action.friendId === b.id)
-        || (actor.action.company && actor.action.target === b.action.target)
+    const nearby = b => b !== actor && b.action.phase === 'working' && b.action.kind !== 'rest'
+      && minute - b.lastChat >= gap && distance(actor.position, b.position) <= 3;
+    const host = calling(actor) && actors.find(b => b.id === actor.action.friendId && nearby(b));
+    const other = host || actors.find(b => nearby(b)
+      && ((actor.action.company && actor.action.target === b.action.target)
         || (actor.needs.loneliness > 46 && b.needs.loneliness > 35)
         || (lively && actor.action.target === b.action.target && happenings.chance(world, 0.025))));
     if (!other) continue;

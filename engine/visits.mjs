@@ -4,6 +4,33 @@ const WORKPLACES = new Set(['field', 'mill', 'oven', 'wood', 'well', 'storehouse
 const DAY = 1440;
 const REVISIT_AFTER = 60;
 export const DROP_IN_MINUTES = 12;
+export const VISIT_MINUTES = 28;
+export const chatGap = world => world.happenings ? 110 : 135;
+
+// A named call involves two people, even while the caller is on the road. Going to
+// the green for company, asking for help and attending events are separate choices.
+export function casualHosts(actor, { actors, world }) {
+  const occupied = new Set();
+  for (const { id, action } of actors) {
+    if (action.kind !== 'social' || action.remaining <= 0) continue;
+    occupied.add(id);
+    occupied.add(action.friendId);
+  }
+  if (occupied.has(actor.id)) return [];
+  return actors.filter(other => other !== actor && !occupied.has(other.id) && mayVisitAgain(actor, other, world.minute));
+}
+
+// A call need not start with conversation, but both people should be able to talk
+// before it ends. Use the same interval as the encounter itself.
+export function canChatDuringVisit(actor, other, world) {
+  return other.action.phase === 'working' &&
+    Math.max(actor.lastChat ?? -Infinity, other.lastChat ?? -Infinity) + chatGap(world) <= world.minute + VISIT_MINUTES;
+}
+
+export function hostStillThere(action, other, site) {
+  if (action.workplaceVisit) return personAtVisitSite(other, site);
+  return other?.action.target === action.target && !['rest', 'arrive'].includes(other.action.kind);
+}
 
 const duringWorkHours = minute => minute % DAY >= 7 * 60 && minute % DAY < 17 * 60;
 

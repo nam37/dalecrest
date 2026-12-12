@@ -94,7 +94,11 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   // A stale instruction is never followed. It is dropped here, with the reason, before anything else.
   for (const routine of Object.keys(book)) {
     const ins = book[routine];
+    // A call or an ordinary outing for company can stretch once while waiting to
+    // talk. After a conversation, let the resident decide how to spend the next hour.
+    const social = routine === again && (finished.kind === 'social' || finished.company);
     const reason = ins.until <= minute ? 'lapsed' : ins.goals !== goalsKey(actor) ? 'goals changed'
+      : social && (ins.uses >= 1 || actor.lastChat >= ins.since) ? 'ran its course'
       : routine.startsWith('again:') && ins.uses >= pilot.repeats && candidates.includes(routine) ? 'ran its course' : null;
     if (!reason) continue;
     ended.push({ routine, reason, trace: ins.trace });
