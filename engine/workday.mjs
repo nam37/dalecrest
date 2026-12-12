@@ -6,6 +6,8 @@ import { dateOf } from './calendar.mjs';
 import { place } from './roads.mjs';
 
 const DAY = 1440;
+// General daytime routines. Individual trades keep their own hours below.
+export const duringWorkHours = minute => minute % DAY >= 7 * 60 && minute % DAY < 17 * 60;
 
 // Feast days kept in the parish, by the old calendar. Lammas, the first of August, blesses the first loaf
 // of the harvest but is a working day: the barley will not wait.

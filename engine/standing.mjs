@@ -4,6 +4,7 @@
 import { place, route, walkingSpeed } from './roads.mjs';
 import { nextOutdoorStart } from './seasons.mjs';
 import { villageJobs } from './village-work.mjs';
+import { duringWorkHours } from './workday.mjs';
 
 const PREPARED_MEAL_RECONSIDER = 360;
 
@@ -97,7 +98,11 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
     // A call or an ordinary outing for company can stretch once while waiting to
     // talk. After a conversation, let the resident decide how to spend the next hour.
     const social = routine === again && (finished.kind === 'social' || finished.company);
+    // Finish the chosen break. Once recovered, a further daytime rest is a fresh choice.
+    const rested = routine === again && finished.kind === 'rest' && duringWorkHours(minute)
+      && !actor.illness && actor.needs.fatigue === 0 && (actor.needs.cold ?? 0) <= 45;
     const reason = ins.until <= minute ? 'lapsed' : ins.goals !== goalsKey(actor) ? 'goals changed'
+      : rested ? 'fully rested'
       : social && (ins.uses >= 1 || actor.lastChat >= ins.since) ? 'ran its course'
       : routine.startsWith('again:') && ins.uses >= pilot.repeats && candidates.includes(routine) ? 'ran its course' : null;
     if (!reason) continue;

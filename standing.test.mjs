@@ -5,7 +5,7 @@ import { createVillage, stepVillage, availableActions, startChosen, locationsOf 
 import { consider, keep, PILOT } from './engine/standing.mjs';
 import { actionBody } from './decisions.mjs';
 import { startChosenAction } from './action-turns.mjs';
-import { placesOf } from './engine/roads.mjs';
+import { place, placesOf } from './engine/roads.mjs';
 
 const isNight = minute => { const t = minute % 1440; return t >= 1260 || t < 340; };
 
@@ -221,6 +221,38 @@ test('a routine that would cost the resident something becomes a choice', () => 
   actor.needs.hunger = 20;
   actor.instructions['again:leisure:green'].uses = PILOT.repeats;
   assert.equal(consider(actor, village, menu(), walk).fresh, 'instruction ran its course');
+});
+
+test('a recovered resident finishes a chosen daytime break without renewing it automatically', () => {
+  const v = createVillage(), actor = v.actors[0], records = [];
+  v.world.minute = 720;
+  actor.needs.fatigue = 1;
+  const [x, y] = place(v.map, actor.home).at;
+  actor.position = { x, y };
+  actor.action = { kind: 'waiting', phase: 'waiting', since: 720, target: actor.home };
+  const id = 'rest:' + actor.home;
+  const { action, routine } = startChosen(actor, v, id, { id: 'break' });
+  stepVillage(v, { minutes: action.remaining - 1, externalActions: true });
+  assert.equal(actor.needs.fatigue, 0);
+  assert.equal(actor.action.remaining, 1);
+  stepVillage(v, { minutes: 1, externalActions: true, records });
+  assert.equal(actor.action.kind, 'waiting');
+  assert.equal(actor.action.why, 'instruction fully rested');
+  assert.equal(actor.instructions[routine], undefined);
+  assert.ok(records.some(r => r.actorId === actor.id && r.basis === 'instruction_ended' && r.reason === 'fully rested'));
+  assert.ok(availableActions(actor, v).has(id), 'a fresh choice can still be to rest');
+});
+
+test('evenings, night sleep, illness, cold and remaining fatigue still allow another stretch of rest', () => {
+  const v = createVillage(), actor = v.actors[0];
+  for (const [minute, fatigue, cold, illness] of [[720, 1, 0], [720, 0, 46], [720, 0, 0, { severity: 1 }], [1020, 0, 0], [1300, 0, 0]]) {
+    v.world.minute = actor.decidedAt = minute;
+    Object.assign(actor.needs, { fatigue, cold });
+    actor.illness = illness;
+    const menu = availableActions(actor, v), rest = menu.get('rest:' + actor.home);
+    keep(actor, v, rest, 'rest');
+    assert.equal(consider(actor, v, menu, rest).follow.action, rest);
+  }
 });
 
 test('a reply that arrives after the resident has moved on is not applied', () => {

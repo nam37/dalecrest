@@ -947,6 +947,34 @@ export function welcomeResidents(state, minimum) {
   return events;
 }
 
+// The first person to finish leaves a note on the other diner's current action.
+// Only a second successful serving confirms a shared meal. A walk, an empty
+// larder or an interruption cannot earn credit, and each meal pairs at most once.
+function shareTable(actor, { world, actors }, emit) {
+  const { action } = actor, { minute } = world;
+  const site = action.target;
+  const atTable = seat => seat.kind === 'food' && seat.phase === 'working' && seat.target === site
+    && seat.satDown != null && minute - seat.satDown + 1 >= 5;
+  if (!atTable(action)) return;
+  if (!action.tablemate) {
+    const diner = actors.find(other => other !== actor && other.action.remaining > 0
+      && !other.action.tablemate && atTable(other.action));
+    if (diner) diner.action.tablemate = { id: actor.id, arrived: actor.arrived };
+    return;
+  }
+  const other = actors.find(a => a.id === action.tablemate.id && a.arrived === action.tablemate.arrived);
+  if (!other) return;
+  const [a, b] = actor.id < other.id ? [actor, other] : [other, actor];
+  const ids = [a.id, b.id];
+  const text = a.name + ' and ' + b.name + (site === 'hall' ? ' sat together over a meal at the hall.' : ' shared a meal at home.');
+  for (const [diner, companion] of [[a, b], [b, a]]) {
+    diner.needs.loneliness = clamp(diner.needs.loneliness - 8);
+    warm(diner, companion.id, 2, minute, text);
+    memory(diner, minute, text, ids, 'social', { source: 'witnessed', place: site });
+  }
+  emit('social', text, ids, { sharedMeal: true }, site);
+}
+
 function stepMinute(state, events, externalActions, records, pilot, songDrafts) {
   const { world, actors, map } = state;
   const minute = ++world.minute, first = events.length;
@@ -1097,6 +1125,9 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     }
     advanceForageShift(actor);
     if (action.kind === 'compose') action.songStarted ??= minute;
+    if (action.kind === 'food' && action.meal !== 'draw' && (action.target === 'hall' || world.cottages?.[action.target])) {
+      action.satDown ??= minute;
+    }
     action.remaining--;
     if (action.kind === 'report') takeFieldNotes(actor, state, emit);
     if (action.remaining > 0) continue;
@@ -1161,6 +1192,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (Object.hasOwn(wildFoodCommodities, item)) outcome.wildStorage = atHome ? 'larder' : 'hall';
       const commonUsed = !atHome && (Object.hasOwn(remainingCommonCommodities, item) || added) ? { [item]: outcome.portions } : null;
       emit('meal', actor.name + ' ' + meal + '.', [actor.id], { meal: outcome, ...(commonUsed && { commonUsed }) });
+      shareTable(actor, state, emit);
     } else if (action.kind === 'leisure') {
       n.fatigue = clamp(n.fatigue - 7);
       happenings.relieve(actor, action.feast ? 45 : 12);

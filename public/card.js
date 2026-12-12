@@ -25,6 +25,7 @@ const whys = {
   'instruction lapsed': 'An earlier choice for this routine has run out.',
   'instruction goals changed': 'Their goals have changed since they last chose.',
   'instruction ran its course': 'They have repeated this often enough to think again.',
+  'instruction fully rested': 'They feel rested and can decide what to do next.',
   'instructed action cannot start': 'They needed to choose again because the earlier option was no longer available.',
   'learned something new': 'They have heard something new.',
   'something has come up': 'Something has come up that concerns them.',

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { availableActions, createVillage, locationsOf, startChosen, stepVillage } from './sim.mjs';
 import { actionBody } from './decisions.mjs';
 import { addStock, batchTotal, larderFoodStock } from './engine/fresh-food.mjs';
+import { PUBLIC } from './engine/chronicle.mjs';
 import { householdContext } from './engine/households.mjs';
 import { CHILD_NEED, HUNGER, foodReserve } from './engine/nutrition.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
@@ -19,6 +20,66 @@ function act(village, actor, site, prefix) {
   const { action } = startChosen(actor, village, choice, { id: 'fixture' });
   return step(village, action.remaining);
 }
+
+function sitDown(village, actor, site, meal) {
+  const [x, y] = place(village.map, site).at;
+  actor.position = { x, y };
+  actor.action = { kind: 'waiting', phase: 'waiting', target: site, remaining: 0, since: village.world.minute };
+  Object.assign(actor.needs, { hunger: 70, loneliness: 20 });
+  return startChosen(actor, village, 'food:' + meal + ':' + site, { id: actor.id }).action.remaining;
+}
+
+test('overlapping meals at the hall leave both diners a memory, even if their servings finish across a restart', () => {
+  const v = createVillage(), [a, b] = v.actors;
+  addStock(v.world, 'cooked', 2, { fish: 2 });
+  const duration = sitDown(v, a, 'hall', 'cooked');
+  step(v, duration - 5);
+  sitDown(v, b, 'hall', 'cooked');
+  const first = step(v, 5);
+  assert.equal(first.filter(e => e.type === 'meal').length, 1);
+  assert.ok(!first.some(e => e.outcome?.sharedMeal));
+  const resumed = JSON.parse(JSON.stringify(v));
+  const events = step(resumed, duration - 5);
+  assert.deepEqual(events, step(v, duration - 5));
+  assert.equal(resumed.world.supplies.cooked, 0);
+  assert.equal(events.filter(e => e.type === 'meal').length, 1);
+  const shared = events.filter(e => e.outcome?.sharedMeal);
+  assert.equal(shared.length, 1);
+  assert.equal(shared[0].place.id, 'hall');
+  assert.ok(shared[0].salience < PUBLIC, 'a routine meal stays out of the public chronicle');
+  for (const [diner, companion] of [[a, b], [b, a]]) {
+    assert.ok(diner.memories.some(m => m.text === shared[0].text && m.place === 'hall'));
+    assert.ok(diner.needs.loneliness < 20);
+    assert.ok(diner.evidence.some(e => e.kind === 'warmth' && e.about === companion.id && e.text === shared[0].text));
+  }
+});
+
+test('each serving pairs only once when a group eats at the hall together', () => {
+  const v = createVillage(), diners = v.actors.slice(0, 4);
+  addStock(v.world, 'cooked', 4, { fish: 4 });
+  const durations = diners.map(diner => sitDown(v, diner, 'hall', 'cooked'));
+  const events = step(v, Math.max(...durations));
+  const shared = events.filter(e => e.outcome?.sharedMeal);
+  assert.equal(shared.length, 2);
+  assert.deepEqual(shared.flatMap(e => e.actorIds).sort(), diners.map(diner => diner.id).sort());
+  assert.equal(v.world.supplies.cooked, 0);
+});
+
+test('two people at home need both portions and at least five minutes together to share a meal', () => {
+  const original = createVillage();
+  for (const [loaves, overlap, expected] of [[2, 15, 1], [1, 15, 0], [2, 4, 0]]) {
+    const v = structuredClone(original), [a, b] = v.actors;
+    b.home = a.home;
+    v.world.cottages[a.home].larder = loaves;
+    const duration = sitDown(v, a, a.home, 'larder');
+    step(v, duration - overlap);
+    sitDown(v, b, b.home, 'larder');
+    const events = step(v, duration);
+    assert.equal(events.filter(e => e.type === 'meal').length, loaves);
+    assert.equal(events.filter(e => e.outcome?.sharedMeal).length, expected);
+    assert.equal(v.world.cottages[a.home].larder, 0);
+  }
+});
 
 test('a breadless family draws preserved portions for breakfast while another household goes hungry', () => {
   const village = createVillage(), { world, actors: [agnes, hugh] } = village;
