@@ -291,7 +291,8 @@ export function fishingStands(map, count, bank = map.places.find(p => p.kind ===
 
 // Someone at the fishing bank with a line in the water.
 const angling = (actor, p) => Boolean(p) && !p.moving && actor.action?.phase === 'working' &&
-  actor.action.job === 'fish' && actor.action.cast && !actor.action.queued;
+  ((actor.action.job === 'fish' && actor.action.cast) ||
+    (actor.action.kind === 'pastime' && ['angle', 'swim'].includes(actor.action.pastime))) && !actor.action.queued && !actor.action.indoors;
 
 // The engine leaves anglers on the landing. A view walks each of them the last few steps to their
 // place at the water's edge, and back to the landing when they finish. Make one for each view, then
@@ -315,7 +316,11 @@ export function createAnglers() {
         const key = bank.id + ':' + fishers.length;
         if (!stands.has(key)) stands.set(key, fishingStands(map, fishers.length, bank));
         const spots = stands.get(key);
-        fishers.sort().forEach((id, i) => assigned.set(id, spots[i]));
+        fishers.sort().forEach((id, i) => {
+          const [x, y, a] = spots[i];
+          const bathing = actors.find(actor => actor.id === id)?.action.pastime === 'swim';
+          assigned.set(id, bathing ? [x + Math.cos(a) * 0.65, y + Math.sin(a) * 0.65, a] : spots[i]);
+        });
       }
     },
     // Where to draw a resident whose place on the path is p, dt seconds after the last frame.

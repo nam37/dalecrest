@@ -124,6 +124,7 @@ const server = http.createServer(async (req, res) => {
     } else if (whole) {
       // A resident's whole record, as the village feed once carried it, for the page's Data tab.
       const resident = await readResident(pool, whole[1]);
+      if (resident) delete resident.interestHistory;
       json(res, resident ? 200 : 404, resident ?? { error: 'Resident not found.' });
     } else if (heat) {
       const raw = url.searchParams.get('days') ?? '7';

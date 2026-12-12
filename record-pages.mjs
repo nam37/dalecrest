@@ -1,4 +1,5 @@
 import { placeName } from './sim.mjs';
+import { pastimeProfile } from './engine/pastimes.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { childView } from './engine/children.mjs';
 import { larderFoodStock } from './engine/fresh-food.mjs';
@@ -35,8 +36,10 @@ async function directory(db, mootId = '', residentId = '') {
       (SELECT jsonb_build_object('sex', a.state->'sex', 'appearance', a.state->'appearance',
         'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
         'goals', coalesce(a.state->'goalBook', p.value),
+        'interestHistory', CASE WHEN w.state->>'happenings'='true' THEN coalesce(a.state->'interestHistory', i.value) END,
         'keepsakes', CASE WHEN w.state->>'happenings'='true' THEN a.state->'keepsakes' END)
         FROM dalecrest.actors a LEFT JOIN dalecrest.resident_parts p ON p.actor_id=a.id AND p.part='goalBook'
+        LEFT JOIN dalecrest.resident_parts i ON i.actor_id=a.id AND i.part='interestHistory'
         WHERE a.id=$2) AS profile,
       coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', state->'name', 'role', state->'role',
         'home', state->'home', 'arrived', state->'arrived', 'born', state->'born', 'backstory', state->'backstory',
@@ -87,6 +90,8 @@ function residentRecord(village, ref, params) {
     const { sex, appearance, goals, keepsakes, neighbour } = village.profile;
     person.sex = sex;
     person.appearance = appearance;
+    const interests = pastimeProfile(village.profile.interestHistory, village.minute);
+    if (interests.length) person.interests = interests;
     if (neighbour && person.action?.label) {
       const other = participant(village, neighbour, village.minute);
       if (other.path && person.action.label.includes(other.name)) person.action.neighbour = other;

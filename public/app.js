@@ -1,4 +1,5 @@
 import { createMap } from './map.js';
+import { credit, landmarkSite, makingLink, useNote } from './landmarks.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
 import { light, skyOver } from '/ambient.js';
@@ -77,7 +78,7 @@ async function show(mode) {
     caption({ line: 'Opening the village at eye level…' });
     try {
       const { createWalk } = await import('/view3d.js');
-      walk = createWalk($('walk'), choose, note => locate(note.events[0]));
+      walk = createWalk($('walk'), choose, note => locate(note.events[0]), showLandmark);
       if (ground) walk.setMap(ground);
       if (scene) stage();
     } catch { caption({ line: 'This browser could not open the walking view.' }); return; }
@@ -86,6 +87,10 @@ async function show(mode) {
   walk?.setActive(viewMode === 'walk' && route === 'village');
   // A spot being held on goes with the reader from one view to the other.
   if (held && mode === 'plan') { map.focus(held); release(); }
+  if (viewMode === 'walk' && walk && !watching) {
+    const site = map.takeLandmark();
+    if (site) showLandmark(site);
+  }
   if (viewMode === 'plan') map.redraw();
   render();
 }
@@ -96,6 +101,15 @@ function caption(c) {
   $('caption').hidden = !c;
   if (!c) return;
   for (const [id, text] of [['caption-kicker', c.kicker], ['caption-line', c.line], ['caption-why', c.why], ['caption-back', c.back]]) {
+    if (id === 'caption-why' && c.record) {
+      const why = $(id);
+      why.hidden = false;
+      const record = why.querySelector('a') ?? link('Read how it was made', c.record);
+      if (record.getAttribute('href') !== c.record) record.setAttribute('href', c.record);
+      if (!record.parentNode) why.replaceChildren(document.createTextNode(''), record);
+      why.firstChild.textContent = text ? text + ' ' : '';
+      continue;
+    }
     $(id).hidden = !text;
     if ($(id).textContent !== (text || '')) $(id).textContent = text || '';
   }
@@ -311,6 +325,11 @@ function renderProfile(actor) {
   const event = incident || state.events.find(e => e.type !== 'plan' && e.actorIds.includes(actor.id));
   if (event) detail.append(block(incident ? 'What happened' : 'Latest chronicle event', el('p','memory-text',reportSummary(event)),
     link(date(event.minute)+' · '+time(event.minute),eventLink(event),'goal')));
+  if (actor.interests?.length) detail.append(block('Interests & habits', ...actor.interests.map(({ name, detail }) => {
+    const row = el('p', 'goal');
+    row.append(el('strong', '', name), el('br'), el('span', 'reason', detail));
+    return row;
+  })));
   const { barleyStrip, cottages, fields, minute } = state.world;
   if (barleyStrip?.keeper === actor.id) {
     const { site, moisture, weeds } = barleyStrip;
@@ -373,7 +392,7 @@ function renderAffairs() {
   const sitting = state.world.moot;
   const panel = $('affairs'), last = affairs.mootHistory?.at(-1);
   const signature = JSON.stringify([affairs.moot, sitting?.attendees?.length, sitting?.ballots?.length,
-    affairs.works, affairs.talk, last?.id, affairs.bylaws]);
+    affairs.works, affairs.talk, last?.id, affairs.bylaws, state.world.landmarks]);
   if (panel.dataset.signature === signature) return;
   panel.dataset.signature = signature;
   const opened = new Set([...panel.querySelectorAll('details[open]')].map(detail => detail.dataset.motion));
@@ -393,6 +412,25 @@ function renderAffairs() {
     fill.style.width=Math.round(100*work.done/work.need)+'%'; track.append(fill);
     row.append(el('span','affair-title',work.title+(work.where?' · '+work.where:'')),track,el('span','num',work.done+'/'+work.need));
     rows.push(row);
+  }
+  if (state.world.landmarks?.length) {
+    const roll = el('details', 'moot-roll');
+    roll.dataset.motion = 'landmarks';
+    roll.open = opened.has('landmarks');
+    roll.append(el('summary', '', 'Made by residents · ' + state.world.landmarks.length));
+    for (const f of state.world.landmarks) {
+      const site = landmarkSite(state.map, f), row = el('p', 'affair-note');
+      row.append(link(site?.name || 'Village project', makingLink(f)), ' · ' + f.byName + ' · ' + date(f.minute));
+      if (site) {
+        const where = el('button', 'where', 'Show where');
+        where.type = 'button';
+        where.setAttribute('aria-label', 'Show where · ' + site.name);
+        where.addEventListener('click', () => showLandmark(site));
+        row.append(' ', where);
+      }
+      roll.append(row);
+    }
+    rows.push(roll);
   }
   for(const talk of affairs.talk){
     const row=el('div','affair talk');
@@ -451,11 +489,18 @@ async function fullChronicle(filter) {
   } catch { /* The list keeps what it showed last. */ }
   reading.loading = false;
 }
+function showLandmark(site) {
+  locate({ landmark: site, minute: site.minute, place: { x: site.x, y: site.y, id: site.id } });
+}
 // Turns the village to the spot where a chronicle entry happened, in whichever view is open.
 function locate(event) {
   if (route !== 'village') { history.pushState(null, '', '#village' + (selected ? '/' + selected : '')); navigate(); }
   watch(false);
-  if (viewMode === 'walk' && walk) { held = event; walk.hold(event); render(); }
+  if (viewMode === 'walk' && walk) {
+    held = event;
+    walk.hold(event, event.landmark ? { dist: event.landmark.key === 'swing' ? 3.6 : 2.55, pitch: 0.36 } : undefined);
+    render();
+  }
   else map.focus(event);
   document.querySelector('.map-area').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -597,6 +642,11 @@ function render() {
     if(walk&&viewMode==='walk'){
       walk.update(villagePeople,selected,world.minute,motionMs,extras);
       if(watching&&scene) caption(narration());
+      else if (held?.landmark) {
+        const f = world.landmarks?.find(f => f.key === held.landmark.key) || held.landmark;
+        caption({ kicker: held.landmark.name + ' · ' + date(f.minute) + ' · ' + time(f.minute),
+          line: credit(f), why: useNote(f), record: makingLink(f), back: 'Back to ' + actor.name.split(' ')[0] });
+      }
       else if(held){
         const at=state.locations[held.place.id]?.name;
         caption({kicker:(at?'At '+at:'Out of doors')+' · '+(formatDate(held.minute)===formatDate(world.minute)?'':date(held.minute)+', ')+time(held.minute),

@@ -1,4 +1,5 @@
 // Both views read the same action and animate the same trade, using their own drawing styles.
+import { exchange } from '../engine/visits.mjs';
 export const villageColors = ['#976048', '#65785a', '#b27a4b', '#537470', '#797291', '#856144', '#527997', '#957050'];
 export const aprons = { bake: '#ebe4cf', mill: '#e2dac4', mend: '#8a6a45' };
 export const residentScale = actor => actor.child ? 0.56 + Math.min(13, Math.max(0, actor.age)) * 0.026 : 1;
@@ -7,6 +8,7 @@ const tools = {
   cut: 'axe', build: 'mallet', mend: 'mallet', harvest: 'sickle', weed: 'hoe', bait: 'rod',
   bake: 'peel', draw: 'pail', waterBarley: 'pail', fish: 'rod', mill: 'sack', weave: 'shuttle',
   keep: 'board', report: 'board', fetchWood: 'bundle', cobbleShoes: 'mallet',
+  gift: 'parcel', herbs: 'sprig', bowls: 'bowl',
 };
 
 // What someone has in hand on the way somewhere: the goods of a delivery, or the tool of the work they
@@ -21,10 +23,31 @@ function carried(action) {
   return action.kind === 'work' && action.job !== 'fetchWood' && Object.hasOwn(tools, action.job) ? tools[action.job] : null;
 }
 
-export function residentActivity(actor, moving) {
-  const { kind, phase, job, queued, cast } = actor.action ?? {};
-  const working = !moving && phase === 'working' && !queued && (kind === 'work' || kind === 'report' || kind === 'chore' || kind === 'apprentice');
-  return { kind, working, job: kind === 'report' ? 'report' : job === 'fish' && !cast ? 'bait' : job, carry: moving ? carried(actor.action) : null };
+// Read the public action, never the private matter or the wording of a label.
+function gesture(action) {
+  if (action.kind === 'compose') return 'report';
+  if (action.kind === 'pastime') {
+    if (action.pastime === 'angle') return 'fish';
+    if (['stars', 'herbs', 'ramble', 'play', 'swim', 'hound', 'bowls'].includes(action.pastime)) return action.pastime;
+    return 'watch';
+  }
+  if (action.kind !== 'matter') return null;
+  const meeting = exchange(action);
+  if (meeting) return action.met != null ? meeting : 'watch';
+  if (['make', 'help', 'mend'].includes(action.response)) return 'build';
+  if (['watch', 'search', 'look', 'quiet', 'silence'].includes(action.response)) return 'watch';
+  if (['play', 'laugh', 'banter', 'tease'].includes(action.response)) return 'play';
+  if (['comfort', 'thanks', 'confide'].includes(action.response)) return 'listen';
+  return 'speak';
+}
+
+export function residentActivity(actor, moving, position = {}) {
+  const action = actor.action ?? {}, { kind, phase, job, queued, cast } = action;
+  const ready = !moving && phase === 'working' && !queued;
+  const doing = ready && !action.indoors && (position.gesture || gesture(action));
+  const working = ready && (Boolean(doing) || kind === 'work' || kind === 'report' || kind === 'chore' || kind === 'apprentice');
+  return { kind, working, job: doing || (kind === 'report' ? 'report' : job === 'fish' && !cast ? 'bait' : job),
+    carry: moving ? carried(action) : null, ...(position.seated && { seated: position.seated }) };
 }
 
 // The thing in someone's hands: the tool of the work they are at, or what they carry on the way.
@@ -38,7 +61,7 @@ export function chopDelay(now, index) {
   return ((0.98 - phase + 1) % 1) / chopRate;
 }
 
-export function residentPose({ moving, gone, now, index, kind, job, working, carry, still = false }) {
+export function residentPose({ moving, gone, now, index, kind, job, working, carry, seated, still = false }) {
   const t = actorTime(still ? 0 : now, index);
   let legSwing = 0, armR = 0, armL = 0, spreadR = -0.13, lean = 0, sway = 0, nod = 0, lift = 0;
   if (moving) {
@@ -50,6 +73,32 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     else if (carry === 'sack') armR = -2.5;
     else if (carry === 'basket' || carry === 'pail') armR = -0.08;
     else if (carry) armR = -0.35;
+  } else if (seated === 'swing') {
+    armR = armL = -3; spreadR = 0.29;
+  } else if (working && (job === 'gift' || job === 'receive')) {
+    const reach = 0.5 + 0.5 * Math.sin((still ? 0 : now) * 0.0016);
+    armR = -0.96 - 0.51 * reach; armL = job === 'gift' ? -0.74 : armR;
+    lean = -0.12 * reach; nod = 0.16 - 0.12 * reach;
+  } else if (working && job === 'peace') {
+    const bow = (1 + Math.sin(t * 1.55)) / 2;
+    armR = -1.13 - 1.08 * bow; spreadR = 0.36 * bow; armL = -0.33; lean = -0.27 * bow; nod = 0.1 + 0.21 * bow;
+  } else if (working && job === 'listen') {
+    nod = 0.11 + Math.max(0, Math.sin(t * 2.4)) * 0.2; armR = -0.48; lean = -0.07;
+  } else if (working && job === 'watch') {
+    armR = -2.67; spreadR = 0.21; lean = -0.13; sway = Math.sin(t * 0.85) * 0.12; nod = -0.1;
+  } else if (working && job === 'stars') {
+    nod = -0.55; lean = 0.16; sway = Math.sin(t * 0.47) * 0.08; armR = armL = 0.25;
+  } else if (working && job === 'ramble') {
+    armR = 0.28; armL = -0.38; nod = Math.sin(t * 0.85) * 0.18; sway = Math.sin(t) * 0.1;
+  } else if (working && job === 'swim') {
+    lean = -0.64; armR = -1.07 + Math.sin(t * 2.5); armL = -1.07 - Math.sin(t * 2.5); sway = Math.cos(t * 2.5) * 0.16;
+  } else if (working && job === 'play') {
+    const up = Math.max(0, Math.sin(t * 3.4));
+    armR = -0.85 - 1.45 * up; armL = armR; lift = up * 0.034; sway = Math.cos(t * 1.7) * 0.14;
+  } else if (working && job === 'hound') {
+    nod = 0.35; armR = -1.12 - Math.max(0, Math.sin(t * 2)) * 1.13; lean = -0.26;
+  } else if (working && job === 'bowls') {
+    lean = -0.46; armR = -0.3 + Math.sin(t * 2.2) * 0.86; armL = -1.15; nod = 0.12;
   } else if (working && job === 'cut') {
     // Raise the tool slowly and bring it down fast.
     const s = (t * chopRate) % 1, up = s < 0.72 ? s / 0.72 : 1 - (s - 0.72) / 0.28;
@@ -63,7 +112,7 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     armR = -1.14 - 0.32 * tap; armL = -1.08; lean = -0.29; nod = 0.24;
   } else if (working && job === 'sortLeather') {
     armR = -1.1 + 0.22 * Math.sin(t * 3); armL = -1.06 - 0.18 * Math.sin(t * 3); lean = -0.23; nod = 0.23;
-  } else if (working && job === 'gatherWild') {
+  } else if (working && (job === 'gatherWild' || job === 'herbs')) {
     armR = -0.85 - 0.32 * Math.sin(t * 2.3); armL = -0.68; lean = -0.35; nod = 0.17;
   } else if (working && (job === 'harvest' || job === 'weed' || job === 'bait')) {
     // Bent to the corn, sweeping the sickle across.
@@ -94,7 +143,7 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
   } else if (kind === 'waiting') {
     // A hand to the chin, and the weight shifting from foot to foot.
     armR = -2.25 + Math.sin(t * 0.8) * 0.06; armL = -0.2; nod = 0.14; sway = Math.sin(t * 0.7) * 0.05;
-  } else if (kind === 'social' || kind === 'meeting') {
+  } else if (kind === 'social' || kind === 'meeting' || (working && job === 'speak')) {
     // Talking with the hands, now and then.
     const speak = Math.max(0, Math.sin(t * 1.1)) * Math.max(0, Math.sin(t * 0.37 + 1));
     armR = -0.25 - speak * 0.95; armL = -0.1 - Math.max(0, Math.sin(t * 0.9 + 2)) * 0.25; sway = Math.sin(t * 0.6) * 0.03; nod = Math.sin(t * 1.4) * 0.05;

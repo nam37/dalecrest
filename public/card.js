@@ -3,7 +3,8 @@
 import { dateOf, formatDate, formatTime } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
 import { incidentFor } from './stories.js';
-import { mootLink, residentLink } from './record-links.js';
+import { mootLink, residentAtLink, residentLink } from './record-links.js';
+import { makingLink, useNote } from './landmarks.js';
 import { ALEHOUSE_EVENINGS } from '../engine/alehouse.mjs';
 import { adultAllowance } from '../engine/storehouse.mjs';
 import { COBBLER_ID, cobblerJob } from '../engine/footwear.mjs';
@@ -194,7 +195,7 @@ const buildingUses = {
   well: 'Water drawn here replenishes the common reserve.',
 };
 
-export const isCardBuilding = site => Boolean(site && Object.hasOwn(buildingUses, site.kind));
+export const isCardBuilding = site => Boolean(site && (site.kind === 'landmark' || Object.hasOwn(buildingUses, site.kind)));
 
 function houseStats(site, world) {
   const { supplies, capacity } = world;
@@ -213,6 +214,17 @@ function houseStats(site, world) {
 
 export function buildingCard(site, { world, name, people, actors }) {
   const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
+  if (site.kind === 'landmark') {
+    title.append(el('h3', '', site.name), el('p', 'role', formatDate(site.minute) + ' · ' + formatTime(site.minute)));
+    head.append(title);
+    const maker = el('p', 'map-card-part', 'Made by ');
+    maker.append(Object.assign(el('a', '', site.byName), { href: residentAtLink(site.by, site.minute) }));
+    if (site.helpers?.length) maker.append(' with help from ' + site.helpers.join(', '));
+    card.append(head, maker);
+    if (useNote(site)) card.append(el('p', 'map-card-part', useNote(site)));
+    card.append(Object.assign(el('a', 'where', 'Read how it was made'), { href: makingLink(site) }));
+    return card;
+  }
   title.append(el('h3', '', name || site.name), el('p', 'role', buildingUses[site.kind]));
   head.append(title);
   card.append(head);

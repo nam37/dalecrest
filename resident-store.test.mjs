@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { createVillage } from './sim.mjs';
-import { publicResident, publicVillage, SHOWN_MEMORIES } from './village-feed.mjs';
+import { FEED_PARTS, publicResident, publicVillage, SHOWN_MEMORIES } from './village-feed.mjs';
+import { recordPage } from './record-pages.mjs';
+import { recordChoice, recordSitting } from './engine/interests.mjs';
 import { RESIDENT_PARTS, hotState } from './resident-store.mjs';
 import { sameOffer } from './action-turns.mjs';
 
@@ -100,6 +102,33 @@ test('PostgreSQL keeps the long lists apart, writes only those that change and r
     const slim = await db.snapshot({ withMap: true, parts: ['memories'] });
     assert.ok(slim.actors.every(a => Array.isArray(a.memories) && !Object.hasOwn(a, 'goalHistory')));
     assert.ok(slim.map?.places?.length);
+
+    // A restart can change the menu policy without discarding the observations.
+    const resident = await store.readResident(pool, 'agnes'), minute = slim.world.minute;
+    recordChoice(resident, { minute, eligible: ['stitch', 'angle'], shown: ['stitch', 'angle'] }, 'angle', 'private-trace');
+    resident.action.decisionTraceId = 'private-trace';
+    recordSitting(resident, minute, 'angle');
+    delete resident.action.decisionTraceId;
+    await store.writeResident(pool, resident);
+    process.env.VILLAGE_HAPPENINGS = '1';
+    process.env.VILLAGE_INTERESTS = '1';
+    await db.initialize();
+    assert.deepEqual((await store.readResident(pool, 'agnes')).interestHistory, resident.interestHistory);
+    const feed = publicVillage(await db.snapshot({ parts: FEED_PARTS }));
+    assert.equal(feed.world.interests, true);
+    const visible = feed.actors.find(a => a.id === 'agnes');
+    assert.equal(visible.interestHistory, undefined);
+    assert.match(visible.interests[0].detail, /over another pastime once/);
+    const record = await recordPage(pool, { kind: 'residents', id: 'agnes' }, new URLSearchParams());
+    assert.deepEqual(record.body.person.interests, visible.interests);
+    assert.doesNotMatch(JSON.stringify(record.body), /interestHistory|private-trace/);
+    process.env.VILLAGE_INTERESTS = '0';
+    await db.initialize();
+    assert.equal((await db.snapshot()).world.interests, undefined);
+    process.env.VILLAGE_HAPPENINGS = '0';
+    await db.initialize();
+    const off = await recordPage(pool, { kind: 'residents', id: 'agnes' }, new URLSearchParams());
+    assert.equal(off.body.person.interests, undefined);
   } finally {
     if (db) await db.pool.end();
     await admin.end().catch(() => {});

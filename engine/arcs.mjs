@@ -5,6 +5,7 @@
 import { roll, chance, pick, first, has, affinity, bond, trust, feel, unfeel, talk, told, tally, keep, openMatter, closeMatter, defineMatter,
   byId, nudge, quirk, book, relieve, owe, together } from './happenings.mjs';
 import { personAtVisitSite } from './visits.mjs';
+import { WORKS, addLandmark } from './landmarks.mjs';
 import { warmthOf } from './bonds.mjs';
 import { place, placesOf } from './roads.mjs';
 import { restDay } from './workday.mjs';
@@ -22,25 +23,6 @@ const at = (actor, m) => actor.action.kind === 'matter' && actor.action.matterId
 
 // ---------------------------------------------------------------- something made for the village
 
-// where is a kind of place. sittings are the evenings of work it takes. after is said of it once it stands.
-const WORKS = [
-  { key: 'bench', name: 'a bench for the green', the: 'the bench', where: 'green', sittings: 4, begun: 'has begun a bench for the green, of split oak from the coppice',
-    done: 'set a bench of split oak on the green, wide enough for three', after: ['{a} and {b} sat out the noon hour on {m}’s bench on the green.', '{a} ate dinner on the bench {m} made and watched the lane.'] },
-  { key: 'swing', name: 'a swing for the children', the: 'the swing', where: 'green', sittings: 3, begun: 'has begun plaiting rope for a swing to hang from the big ash on the green',
-    done: 'hung a swing from the big ash on the green', after: ['The children have not been off {m}’s swing since it went up.', '{a} was seen on the children’s swing after dark and denies it.'] },
-  { key: 'scarecrow', name: 'a scarecrow for the fields', the: 'the scarecrow', where: 'field', sittings: 2, begun: 'has begun a scarecrow for the fields, and is asking round for an old hood',
-    done: 'stood a scarecrow in the fields, in a patched hood', after: ['The rooks have taken to sitting on {m}’s scarecrow.', '{a} raised a hand to {m}’s scarecrow in the dusk before seeing what it was.'] },
-  { key: 'fingerpost', name: 'a fingerpost for the lane end', the: 'the fingerpost', where: 'green', sittings: 3, begun: 'has begun carving a fingerpost for the lane end',
-    done: 'set a carved fingerpost at the lane end, pointing one arm to Ashby and one to the mill', after: ['A carter said {m}’s fingerpost was the first thing that told him he had found Dalecrest.'] },
-  { key: 'wellseat', name: 'a stone seat by the well', the: 'the seat by the well', where: 'well', sittings: 4, begun: 'has begun hauling flat stones from the brook for a seat by the well',
-    done: 'built a seat of flat brook stones beside the well, for whoever is waiting a turn', after: ['{a} and {b} sat on {m}’s stone seat by the well long after their pails were full.'] },
-  { key: 'footbridge', name: 'a footbridge over the ditch', the: 'the footbridge', where: 'pasture', sittings: 3, begun: 'has begun squaring two planks for a footbridge over the pasture ditch',
-    done: 'laid a two-plank footbridge over the pasture ditch, with a hazel handrail', after: ['{a} crossed the ditch dry-shod by {m}’s footbridge and said so to everyone met that day.'] },
-  { key: 'lantern', name: 'a lantern post by the well', the: 'the lantern post', where: 'well', sittings: 2, begun: 'has begun a post and horn lantern to stand by the well',
-    done: 'set a post with a horn lantern by the well, to be lit on dark mornings', after: ['{a} lit {m}’s lantern by the well before dawn, and the first pails were drawn by its light.'] },
-  { key: 'handrail', name: 'a rope rail down the fishing bank', the: 'the rope rail', where: 'fishing', sittings: 2, begun: 'has begun driving stakes for a rope rail down the fishing bank',
-    done: 'strung a rope rail on stakes down the steep of the fishing bank', after: ['{a} came up the fishing bank by {m}’s rope rail with both hands full of fish.'] },
-];
 const work = m => WORKS.find(w => w.key === m.data.work);
 defineMatter('work', {
   says: (actor, m) => m.owner === actor.id ? 'I am making ' + work(m).name + ': ' + m.data.done + ' of ' + work(m).sittings + ' evenings’ work done.'
@@ -71,13 +53,14 @@ defineMatter('work', {
     }
     const helped = m.data.helped.map(id => byId(state, id)).filter(Boolean);
     const witnesses = state.actors.filter(a => personAtVisitSite(a, place(state.map, m.data.place)));
-    (book(world).features ??= []).push({ key: w.key, by: maker.id, byName: maker.name, minute });
-    if (book(world).features.length > 10) book(world).features.shift();
+    addLandmark(world, { key: w.key, by: maker.id, byName: maker.name, minute, site: m.data.place,
+      helpers: helped.map(a => a.name), thread: m.id });
     feel(maker, 'proud', minute, 36, 'finishing ' + w.the);
     for (const a of witnesses) if (a !== maker) bond(state, a, maker, 2, { earned: true, text: maker.name + ' made ' + w.name + '.', back: 0 });
     tally(world, 'made', maker.id);
     told(state, emit, { text: maker.name + ' ' + w.done + (helped.length ? ', with a hand from ' + list(helped.map(a => a.name)) + '.' : '. Nobody asked ' + them(maker) + ' to.'),
-      ids: [maker.id, actor.id].filter((id, i, ids) => ids.indexOf(id) === i), kind: 'work', tone: 'warm', notable: 7, thread: m.id, importance: 9, site: m.data.place, also: witnesses.map(a => a.id) });
+      ids: [maker.id, actor.id].filter((id, i, ids) => ids.indexOf(id) === i), kind: 'work', tone: 'warm', notable: 7, thread: m.id, importance: 9, site: m.data.place,
+      details: { landmark: w.key }, also: witnesses.map(a => a.id) });
     talk(world, maker.name + ' ' + w.done, [maker.id], 3);
     closeMatter(world, m);
   },
@@ -89,7 +72,7 @@ defineMatter('work', {
   },
 });
 registerIncident('work', { every: 3, weight: (state, x) => x.h >= 7 && x.h <= 12 && !matters(state.world, 'work').length ? 7 : 0, begin(state, emit) {
-  const { world, map } = state, made = (book(world).features || []).map(f => f.key);
+  const { world, map } = state, made = (world.landmarks || []).map(f => f.key);
   const options = WORKS.filter(w => !made.includes(w.key)).map(w => [w, placesOf(map, w.where)[0]]).filter(([, site]) => site);
   const maker = pick(world, state.actors.filter(a => quirk(a, 'maker') >= 0.45 && !a.illness));
   if (!options.length || !maker) return false;
@@ -99,14 +82,14 @@ registerIncident('work', { every: 3, weight: (state, x) => x.h >= 7 && x.h <= 12
   told(state, emit, { text: maker.name + ' ' + w.begun + '.', ids: [maker.id], kind: 'work', tone: 'warm', notable: 5, thread: m.id, also: m.data.open });
 } });
 // What was made goes on being used.
-registerIncident('made', { every: 3, weight: (state) => (book(state.world).features || []).length ? 3 : 0, begin(state, emit) {
-  const { world } = state, f = pick(world, book(world).features), w = WORKS.find(x => x.key === f.key);
+registerIncident('made', { every: 3, weight: (state) => state.world.landmarks?.length ? 3 : 0, begin(state, emit) {
+  const { world } = state, f = pick(world, world.landmarks), w = WORKS.find(x => x.key === f.key);
   if (!w) return false;
-  const site = placesOf(state.map, w.where)[0];
+  const site = place(state.map, f.site);
   const [a, b] = up(state).filter(p => p.id !== f.by && personAtVisitSite(p, site));
   if (!b) return false;
   const text = pick(world, w.after), ids = [a.id, ...(text.includes('{b}') ? [b.id] : [])];
-  told(state, emit, { text: text.replace('{a}', a.name).replace('{b}', b.name).replace('{m}', f.byName), ids, kind: 'made', tone: 'warm', notable: 3 });
+  told(state, emit, { text: text.replace('{a}', a.name).replace('{b}', b.name).replace('{m}', f.byName), ids, kind: 'made', tone: 'warm', notable: 3, site: site.id, thread: f.thread });
 } });
 
 // ---------------------------------------------------------------- a challenge

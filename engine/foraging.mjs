@@ -59,6 +59,8 @@ const outingPreferences = new Map([
   ['alice', fishingPreference],
 ]);
 
+export const enjoysFishing = actor => outingPreferences.get(actor.id)?.job === 'fish';
+
 export function preferredOuting(actor, menu) {
   const options = [...menu];
   const seasonal = options.find(([, action]) => action.seasonalForage);
@@ -142,7 +144,7 @@ function fishingBanks(actor, { map, world, actors }, duration) {
   if (!east) return familiar;
   const from = [actor.position.x, actor.position.y];
   const knowledge = knownEastFishingBank(actor);
-  const keen = outingPreferences.get(actor.id)?.job === 'fish' && Number.isInteger(actor.outings?.fish);
+  const keen = enjoysFishing(actor) && Number.isInteger(actor.outings?.fish);
   const scouting = !knowledge && (keen || (actor.traits.includes('restless') && from[0] > riverEast(map.terrain, from[1])));
   if (!knowledge && !scouting) return familiar;
   const time = world.minute % 1440, { sunrise, sunset } = sunHours(world.minute);

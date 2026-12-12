@@ -22,6 +22,8 @@ import { storehouseOf } from '../engine/storehouse.mjs';
 import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
+import { createGatherings } from './landmarks.js';
+import { drawLandmark, landmarkHit } from './map-landmarks.js';
 
 export { villageColors } from './resident-pose.js';
 
@@ -722,6 +724,7 @@ export function createMap(canvas, onSelect, cards) {
   let rime = null;
   // Anglers step down from the landing to the water's edge.
   const anglers = createAnglers();
+  const gatherings = createGatherings();
   // Children at play run about the green.
   const play = createPlay();
   // Dogs and cats, placed from where their owners are drawn.
@@ -1279,7 +1282,7 @@ export function createMap(canvas, onSelect, cards) {
     drawFish(c, look.wild.fish, still, toScreen, view.scale, sky, wx);
     // Ducks on the river by day. At night they roost on the bank, out of sight.
     if (sky.dark < 0.55) {
-      const fishing = actors.filter(a => a.action?.job === 'fish' && a.action.phase === 'working').map(a => drawnAt.get(a.id)).filter(Boolean);
+      const fishing = actors.filter(a => (a.action?.job === 'fish' || a.action?.pastime === 'angle') && a.action.phase === 'working').map(a => drawnAt.get(a.id)).filter(Boolean);
       const ducks = ducksAt(map, still, fishing, reduced.matches ? 0 : Math.min(0.25, Math.max(0, (time - (lastDuckAt || time)) / 1000)));
       lastDuckAt = time;
       for (const duck of ducks) drawDuck(c, duck, toScreen, view.scale, still);
@@ -1351,8 +1354,10 @@ export function createMap(canvas, onSelect, cards) {
     }
     if (w > 560) rose();
     title();
+    for (const site of gatherings.sites) if (!site.lit) drawLandmark(c, site, toScreen, view.scale, still, gatherings.rider);
     overcast(sky);
     nightfall(sky, lit);
+    for (const site of gatherings.sites) if (site.lit) drawLandmark(c, site, toScreen, view.scale, still);
     if (!reduced.matches && !(wx?.rain || wx?.snow)) birds(time, sky);
     notes(still);
     hits = [];
@@ -1360,12 +1365,15 @@ export function createMap(canvas, onSelect, cards) {
     // The ring that marks a chosen resident who is indoors, round their window.
     const ringed = Math.max(6, view.scale * 0.34);
     const stepped = reduced.matches ? 10 : Math.min(0.25, Math.max(0, (time - stepAt) / 1000)); stepAt = time;
-    anglers.begin(map, actors, id => motion.at(id, time));
-    play.begin(map, actors, id => motion.at(id, time), reduced.matches ? 0 : time);
+    const position = id => motion.at(id, time);
+    anglers.begin(map, actors, position);
+    play.begin(map, actors, id => id === gatherings.rider ? null : position(id), still);
+    const s = Math.max(11, Math.min(22, view.scale * 1.55));
     for (const [index, actor] of actors.entries()) {
       const at = motion.at(actor.id, time);
       if (!at) continue;
-      const p = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, stepped), stepped), actor, look.parish.bench);
+      const base = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, stepped), stepped), actor, look.parish.bench);
+      const p = gatherings.place(actor.id, base, stepped, still, position);
       drawnAt.set(actor.id, p);
       if (look.snow >= 0.25 && !indoors(actor)) tracks.step(actor.id, p, clock);
       const home = indoors(actor) && insideAt(actor.action.target);
@@ -1377,13 +1385,14 @@ export function createMap(canvas, onSelect, cards) {
       const key = Math.round(p.x * 2) + ',' + Math.round(p.y * 2);
       const count = crowd.get(key) || 0;
       crowd.set(key, count + 1);
-      const a = count * 2.4, spread = count ? 11 * Math.sqrt(count) : 0;
+      const a = count * 2.4, spread = count && !p.seated && !p.peer ? 11 * Math.sqrt(count) : 0;
       const [sx, sy] = toScreen(p.x, p.y);
-      markers.push({ actor, index, x: sx + Math.cos(a) * spread, y: sy + Math.sin(a) * spread * 0.7, p });
+      const offset = p.seated ? p.slot * Math.max(0, s * 0.69 - view.scale * 0.53) :
+        p.peer ? (p.heading ? 1 : -1) * Math.max(0, s * 0.38 - view.scale * 0.19) : 0;
+      markers.push({ actor, index, x: sx + offset + Math.cos(a) * spread, y: sy + Math.sin(a) * spread * 0.7, p });
     }
     // Nearer figures overlap those behind them. The selected resident is drawn last of all.
     markers.sort((a, b) => Number(a.actor.id === selectedId) - Number(b.actor.id === selectedId) || a.y - b.y);
-    const s = Math.max(11, Math.min(22, view.scale * 1.55));
     const alehouse = place(map, world?.alehouseTrial?.site);
     if (servingAle(alehouse, world)) drawAlehouseLantern(c, alehouse, toScreen, view.scale);
     // After dark everyone out of doors carries a lantern, and it lights the ground about them.
@@ -1409,7 +1418,7 @@ export function createMap(canvas, onSelect, cards) {
       }
       // Someone at home is out of sight. Their lit window stands in for them.
       if (!inside) {
-        const activity = residentActivity(actor, p.moving);
+        const activity = residentActivity(actor, p.moving, p);
         const heading = activity.job === 'fish' ? p.heading : workHeading(p, activity, look.parish.common);
         const facing = Math.cos(heading) >= 0 ? 1 : -1;
         drawMapFigure(c, { x, y, size: s * residentScale(actor), actor, activity, index, moving: p.moving, gone: p.gone, now: time,
@@ -1545,8 +1554,9 @@ export function createMap(canvas, onSelect, cards) {
     if (!w || !map) { awaiting = event; return; }
     const { x, y, id } = event.place;
     pinned = pointed = pointedMark = null; watching = null;
-    pinnedMark = { key: Math.round(x) + ',' + Math.round(y), x, y, id, age: clock - event.minute, events: [event] };
-    view.x = x; view.y = y; view.scale = Math.min(34, Math.max(view.scale, (whole || view.scale) * 2.2));
+    pinnedMark = event.landmark ? buildingMark(event.landmark) :
+      { key: Math.round(x) + ',' + Math.round(y), x, y, id, age: clock - event.minute, events: [event] };
+    view.x = x; view.y = y; view.scale = event.landmark ? 34 : Math.min(34, Math.max(view.scale, (whole || view.scale) * 2.2));
     moved = true; cardStale = true; clampView(); redraw();
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
@@ -1621,6 +1631,8 @@ export function createMap(canvas, onSelect, cards) {
   }
   function placeAt(sx, sy) {
     if (!map) return null;
+    const made = gatherings.sites.find(f => landmarkHit(f, sx, sy, toScreen, view.scale));
+    if (made) return made;
     const [wx, wy] = toWorld(sx, sy);
     const bench = look.parish.bench;
     if (bench && cards?.canOpenBuilding?.(bench) && inPoly([wx, wy], rectPoly(bench))) return bench;
@@ -1712,14 +1724,22 @@ export function createMap(canvas, onSelect, cards) {
   // Labels are set in a face that may still be loading when the map is first drawn.
   document.fonts?.ready.then(redraw);
   return {
+    takeLandmark() {
+      if (pinnedMark?.building?.kind !== 'landmark') return null;
+      const site = pinnedMark.building;
+      keepCard(null, null);
+      return site;
+    },
     setMap(next, names = {}) {
       const grew = !map || next.places.length !== map.places.length;
       const ground = next.seed + ':' + JSON.stringify(next.terrain.fell ?? 0);
       if (!look || ground !== look.ground) { look = prepare(next); look.ground = ground; }
       map = next; locations = names;
       look.parish = parishLayout(map);
+      gatherings.update(map, world, actors);
       if (pinnedMark?.building) {
-        const site = pinnedMark.building.kind === 'cobblerBench' ? look.parish.bench : map.places.find(p => p.id === pinnedMark.building.id);
+        const site = pinnedMark.building.kind === 'cobblerBench' ? look.parish.bench :
+          gatherings.sites.find(p => p.id === pinnedMark.building.id) ?? map.places.find(p => p.id === pinnedMark.building.id);
         if (site) pinnedMark = buildingMark(site);
         else dismissCard();
       }
@@ -1754,6 +1774,12 @@ export function createMap(canvas, onSelect, cards) {
       cattle = map ? strayCattle(map, world) : [];
       seasonal();
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
+      gatherings.update(map, world, actors);
+      if (pinnedMark?.building?.kind === 'landmark') {
+        const site = gatherings.sites.find(p => p.id === pinnedMark.building.id);
+        if (site) pinnedMark = buildingMark(site);
+        else dismissCard();
+      }
       if (names) locations = names;
       const lodgers = actors.some(a => a.home === 'hall');
       if (look && look.lodgers !== lodgers) { look.lodgers = lodgers; stale = true; }

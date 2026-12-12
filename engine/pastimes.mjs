@@ -7,7 +7,9 @@ import { roll, chance, pick, draw, first, has, bond, trust, feel, feels, unfeel,
   byId, quirk, book, relieve, whereabouts } from './happenings.mjs';
 import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
-import { place, placesOf } from './roads.mjs';
+import { place, placesOf, route } from './roads.mjs';
+import { enjoysFishing } from './foraging.mjs';
+import { canExplore, extraInterests, interestMenu, interestNotes, interestProfile, introduce, localInterest, recordSitting } from './interests.mjs';
 import { dateOf } from './calendar.mjs';
 import { restDay } from './workday.mjs';
 
@@ -114,6 +116,7 @@ export const PASTIMES = {
       const { world } = state, heard = others(state, actor), tale = pick(world, TALES), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
       if (!heard.length) return say(state, emit, actor, actor.name + ' sat in ' + inn + ' with a tale ready and nobody to tell it to.');
       for (const a of heard) { bond(state, a, actor, 2, { back: 1 }); a.needs.loneliness = Math.max(0, a.needs.loneliness - 12); }
+      for (const a of heard) introduce(a, 'tales', world.minute, 'Heard ' + actor.name + ' tell ' + tale + '.');
       actor.needs.loneliness = Math.max(0, actor.needs.loneliness - 25);
       feel(actor, 'cheerful', world.minute, 6, 'a tale well told');
       told(state, emit, { text: actor.name + ' told the tale of ' + tale + ' at ' + inn + ' to ' + (heard.length === 1 ? heard[0].name : heard.length + ' listeners') + '.', ids: [actor.id, ...heard.map(a => a.id)], kind: 'pastime', tone: 'warm', notable: heard.length >= 3 ? 3 : 2 });
@@ -152,6 +155,7 @@ export const PASTIMES = {
       if (end === 'fair') return say(state, emit, actor, actor.name + ' broached the home-brewed ale and found it fair drinking.', 3);
       const friends = state.actors.filter(a => a !== actor && warmthOf(actor, a.id) >= 40).sort((x, y) => warmthOf(actor, y.id) - warmthOf(actor, x.id)).slice(0, 3);
       for (const f of friends) { bond(state, f, actor, 4, { earned: true, text: actor.name + ' sent round a jug of the best ale they ever brewed.', back: 1 }); feel(f, 'cheerful', world.minute, 6, first(actor) + ' sending round a jug of good ale'); }
+      for (const f of friends) introduce(f, 'brew', world.minute, actor.name + ' sent round a jug of home-brewed ale.');
       feel(actor, 'proud', world.minute, 16, 'brewing the best ale I ever made');
       talk(world, actor.name + ' has brewed the best small ale in Dalecrest', [actor.id], 2);
       told(state, emit, { text: actor.name + ' broached the home-brewed ale and found it the best ' + first(actor) + ' ever made' + (friends.length ? ', and sent a jug round to ' + friends.map(f => f.name).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : '.'),
@@ -223,32 +227,52 @@ function make(actor, state, emit, key, verb) {
   feel(actor, 'proud', world.minute, 8, 'finishing ' + item.name);
   say(state, emit, actor, actor.name + ' finished ' + item.name + ' after ' + item.sittings + ' sittings.', 3, { tone: 'warm' });
   // Something made is something that can be given.
-  openMatter(state, 'gift', { owner: actor, hours: 120, data: { item: item.name } });
+  openMatter(state, 'gift', { owner: actor, hours: 120, data: { item: item.name, pastime: key } });
 }
 
-// The three pastimes that suit a resident best. Fixed for the resident.
+// Four starting interests, fixed for the resident.
 export function likes(actor) {
   return Object.entries(PASTIMES).map(([key, p]) => [0.8 * p.suits.filter(t => has(actor, t)).length + 2.4 * quirk(actor, 'likes:' + key), key]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(r => r[1]);
 }
 
 // The pastimes open to a resident now. add(id, action, score, reason) receives each.
 export function pastimeChoices(actor, state, add) {
-  const { world, map } = state, h = world.minute % DAY / 60, sky = weatherAt(world.minute, map.seed), today = Math.floor(world.minute / DAY), mine_ = mine(actor);
+  const { world, map } = state, h = world.minute % DAY / 60, sky = weatherAt(world.minute, map.seed), today = Math.floor(world.minute / DAY), mine_ = actor.pastimes ?? {};
   // Leisure comes after the day's work: on a day of rest, late in the afternoon, or once a shift is done.
   // Two sittings a day is plenty, with a few hours between.
   if (!(restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today)) return;
   if (mine_.day === today && mine_.sat >= 2) return;
   if (world.minute - (mine_.at ?? -Infinity) < 150) return;
   const month = dateOf(world.minute).month;
-  let offered = 0;
-  for (const [rank, key] of likes(actor).entries()) {
-    const p = PASTIMES[key], target = p.where(state, actor);
-    if (!target || !place(map, target) || h < p.hours[0] || h > p.hours[1] || (p.fair && (sky.rain || sky.snow)) || (p.months && (month < p.months[0] || month > p.months[1])) || offered >= 2) continue;
-    offered++;
-    add('pastime:' + key + ':' + target, { kind: 'pastime', pastime: key, label: p.label, target, remaining: p.minutes, ...(p.indoors && { indoors: true }),
-      describe: p.label + ', a pastime of yours' + (mine(actor).work[key]?.done ? ' with a piece of work already begun' : '') + ', which eases tedium' },
-      18 + 4 * (3 - rank) + (has(actor, 'restless') ? 3 : 0) + (actor.needs.tedium ?? 30) * 0.4 - Math.max(0, actor.needs.hunger - 45) * 0.6 - Math.max(0, actor.needs.loneliness - 55) * 0.3, 'I have an hour to myself.');
+  const starting = likes(actor), possible = new Map();
+  function consider(key) {
+    const p = PASTIMES[key];
+    if (!p || h < p.hours[0] || h > p.hours[1] || (p.fair && (sky.rain || sky.snow)) || (p.months && (month < p.months[0] || month > p.months[1]))) return;
+    const target = p.where(state, actor);
+    if (target && route(map, [actor.position.x, actor.position.y], target)) possible.set(key, target);
   }
+  for (const key of starting) consider(key);
+  const explore = canExplore(actor, world);
+  if (explore) {
+    // A new suggestion fills a spare place. An unfinished piece can also qualify for the daily swap.
+    for (const key of extraInterests(actor, world.minute)) {
+      if (!starting.includes(key) && (possible.size < 2 || mine_.work?.[key])) consider(key);
+    }
+    if (possible.size === 1 && enjoysFishing(actor) && !starting.includes('angle')) consider('angle');
+  }
+  if (!possible.size) return;
+  const offer = interestMenu(actor, world, [...possible.keys()]);
+  const firstRank = starting.indexOf(offer.shown[0]);
+  const baseWeight = firstRank < 0 ? 0 : 4 * (3 - firstRank);
+  for (const [index, key] of offer.shown.entries()) {
+    const p = PASTIMES[key], target = possible.get(key);
+    const rank = starting.indexOf(key);
+    const weight = explore ? Math.min(12, baseWeight - index + localInterest(actor, world.minute, key)) : 4 * (3 - rank);
+    add('pastime:' + key + ':' + target, { kind: 'pastime', pastime: key, label: p.label, target, remaining: p.minutes, ...(p.indoors && { indoors: true }),
+      describe: p.label + (rank < 0 ? ', something to try' : ', a pastime of yours') + (mine_.work?.[key]?.done ? ' with a piece of work already begun' : '') + ', which eases tedium' },
+      18 + weight + (has(actor, 'restless') ? 3 : 0) + (actor.needs.tedium ?? 30) * 0.4 - Math.max(0, actor.needs.hunger - 45) * 0.6 - Math.max(0, actor.needs.loneliness - 55) * 0.3, 'I have an hour to myself.');
+  }
+  return offer;
 }
 
 export function finishPastime(actor, state, emit) {
@@ -261,11 +285,32 @@ export function finishPastime(actor, state, emit) {
   mine_.sat = mine_.day === today ? mine_.sat + 1 : 1;
   mine_.day = today;
   mine_.at = state.world.minute;
+  const key = actor.action.pastime, before = mine_.work[key], moods = new Set(actor.moods);
   p.done(actor, state, emit);
+  const feeling = actor.moods?.find(m => !moods.has(m));
+  const finished = before && !mine_.work[key] && MAKES[key]?.[before.item]?.name;
+  recordSitting(actor, state.world.minute, key, feeling?.kind, finished);
 }
 
-export function pastimeContext(actor) {
-  return { pastimes: likes(actor).map(key => PASTIMES[key].doing) };
+export const pastimeProfile = (history, minute) => interestProfile(history, minute, PASTIMES);
+
+export function pastimeContext(actor, world, menu) {
+  const context = { pastimes: likes(actor).map(key => PASTIMES[key].doing) };
+  if (!world || !canExplore(actor, world)) return context;
+  const memories = [];
+  for (const { pastime: key } of menu.values()) {
+    if (!key) continue;
+    const notes = interestNotes(actor, world.minute, key);
+    const work = actor.pastimes?.work[key];
+    if (key === 'brew' && work) {
+      const days = Math.floor((world.minute - work.since) / DAY);
+      notes.push('I set this ale brewing ' + (days ? days + (days === 1 ? ' day' : ' days') + ' ago' : 'within the past day') + (days >= 3 ? '. It is ready to open.' : '. It takes three days.'));
+    } else if (work?.done) notes.push('I have begun ' + MAKES[key][work.item].name + '.');
+    if (key === 'angle' && enjoysFishing(actor)) notes.push('I enjoy fishing from the bank.');
+    if (notes.length) memories.push(PASTIMES[key].label + '. ' + notes.join(' '));
+  }
+  if (memories.length) context.pastimeMemories = memories;
+  return context;
 }
 
 // ---------------------------------------------------------------- giving
@@ -288,6 +333,7 @@ defineMatter('gift', {
     if (!to || i < 0) return closeMatter(world, m);
     actor.keepsakes.splice(i, 1);
     keep(to, m.data.item, world.minute, 'a gift from ' + actor.name, actor.id);
+    if (MAKES[m.data.pastime]) introduce(to, m.data.pastime, world.minute, actor.name + ' gave me ' + m.data.item + '.');
     const rift = matterBetween(world, actor, to, 'rift');
     bond(state, to, actor, rift ? 12 : 8, { earned: true, text: actor.name + ' gave me ' + m.data.item + '.', back: 3 });
     feel(to, 'grateful', world.minute, 16, first(actor) + ' giving me ' + m.data.item, actor);

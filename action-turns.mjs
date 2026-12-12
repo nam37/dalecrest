@@ -78,6 +78,9 @@ export async function reserveAction(db, village, hourlyBudget) {
       ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);
     if (eveningPlan) audit.eveningPlan = eveningPlan;
+    // The final menu protects every offered pastime. Keep the alternatives private
+    // and count this offer only if the resident successfully starts a fresh action.
+    if (diagnostics.pastimes) audit.pastimes = diagnostics.pastimes;
     const result = await db.query(`INSERT INTO dalecrest.decision_traces
       (actor_id,observed_minute,model,endpoint,request_body,decision_since,token_charge,goal_keys,observation_keys,menu_audit)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
@@ -107,7 +110,8 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   const mootWasOffered = mootAttendanceOpen(village.world.moot, Number(trace.observed_minute))
     && choices.some(option => option.value === 'meeting:hall');
   const preparedMealWasOffered = request.input?.[0]?.content?.[0]?.data?.preparedMealNearby === true;
-  const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered });
+  const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered,
+    pastimes: trace.menu_audit?.pastimes ?? null });
   if (!started) return { status: 'unavailable' };
   await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
     WHERE actor_id=$1 AND status='applied' AND ended_minute IS NULL`, [actor.id, minute]);

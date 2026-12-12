@@ -22,7 +22,7 @@ function stroke(c, points, color, width) {
 // Tools are drawn at the hand's origin, on the same scale as the figure.
 function drawTool(c, tool, angle) {
   c.save();
-  if (tool !== 'pail' && tool !== 'basket') c.rotate(angle + 0.72);
+  if (!['pail', 'basket', 'parcel'].includes(tool)) c.rotate(angle + 0.72);
   switch (tool) {
     case 'axe':
     case 'mallet':
@@ -69,6 +69,21 @@ function drawTool(c, tool, angle) {
     case 'shuttle':
       oval(c, 0.15, 0, 0.19, 0.055, '#e6d7b2');
       break;
+    case 'parcel':
+      c.fillStyle = '#ba5341'; c.fillRect(-0.04, -0.18, 0.29, 0.24);
+      c.strokeStyle = outline; c.lineWidth = 0.036; c.strokeRect(-0.04, -0.18, 0.29, 0.24);
+      stroke(c, [[0.1, -0.18], [0.1, 0.06]], '#fce1a1', 0.046);
+      stroke(c, [[-0.04, -0.07], [0.25, -0.07]], '#fce1a1', 0.036);
+      break;
+    case 'sprig':
+      for (const i of [-1, 0, 1]) {
+        stroke(c, [[0, 0], [0.27, i * 0.11]], '#39482a', 0.04);
+        oval(c, 0.25, i * 0.11, 0.11, 0.057, i ? '#86a55a' : '#c7c965');
+      }
+      break;
+    case 'bowl':
+      oval(c, 0.06, 0.04, 0.11, 0.11, '#a8673c');
+      break;
     case 'board':
       c.fillStyle = '#e5d3a8'; c.fillRect(-0.02, -0.16, 0.25, 0.27);
       c.strokeStyle = wood; c.lineWidth = 0.05; c.strokeRect(-0.02, -0.16, 0.25, 0.27);
@@ -103,8 +118,13 @@ export function drawMapFigure(c, { x, y, size, actor, activity, index, moving, g
   c.scale(facing * size, size);
   c.lineCap = c.lineJoin = 'round';
   oval(c, 0.04, 0.02, 0.34, 0.115, '#2822144d', null);
-  stroke(c, [[-0.1, -0.23], [-0.1 + step, -Math.max(0, -step) * 0.32]], outline, 0.1);
-  stroke(c, [[0.09, -0.23], [0.09 - step, -Math.max(0, step) * 0.32]], outline, 0.1);
+  if (activity.seated) {
+    for (const dx of [-0.1, 0.09]) stroke(c, [[dx, -0.19], [dx + 0.19, -0.16], [dx + 0.21, 0]], outline, 0.093);
+    c.translate(0, 0.075);
+  } else {
+    stroke(c, [[-0.1, -0.23], [-0.1 + step, -Math.max(0, -step) * 0.32]], outline, 0.1);
+    stroke(c, [[0.09, -0.23], [0.09 - step, -Math.max(0, step) * 0.32]], outline, 0.1);
+  }
 
   c.translate(0, -0.25 - pose.lift * 5);
   c.rotate(-pose.lean * 0.59 + pose.sway);

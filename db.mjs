@@ -13,6 +13,7 @@ import { knowledgeSchema, writeGoals, writeObservations } from './knowledge.mjs'
 import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews.mjs';
 import { claimSongDraft, queueSongDrafts, settleSongDraft, songDraftSchema } from './song-drafts.mjs';
 import { configureHappenings, clearHappenings } from './engine/happenings.mjs';
+import { restoreLandmarks } from './engine/landmarks.mjs';
 import { claimRemark, queueRemarks, settleRemark, remarkBudget, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
 import { historySchema, collectPresence, writePresence } from './village-history.mjs';
@@ -83,7 +84,8 @@ async function recordEvents(db, events) {
   const rated = events.map(e => ({ ...e, salience: e.salience ?? salienceOf(e) }));
   const result = await db.query(`INSERT INTO dalecrest.events(minute, kind, actor_ids, description, outcome, place, salience)
     SELECT e.minute, e.type, e."actorIds", e.text, e.outcome, e.place, e.salience FROM jsonb_to_recordset($1::jsonb)
-    AS e(minute bigint, type text, "actorIds" text[], text text, outcome jsonb, place jsonb, salience smallint) RETURNING id, minute, actor_ids, description`, [JSON.stringify(rated)]);
+    AS e(minute bigint, type text, "actorIds" text[], text text, outcome jsonb, place jsonb, salience smallint)
+    RETURNING id, minute, actor_ids, description, outcome->>'landmark' AS landmark`, [JSON.stringify(rated)]);
   return result.rows;
 }
 
@@ -173,6 +175,7 @@ export async function initialize() {
     const seed = Number(process.env.VILLAGE_SEED) || DEFAULT_SEED;
     const songwriting = process.env.VILLAGE_SONGWRITING === '1';
     const songLeads = songwriting && process.env.VILLAGE_SONG_LEADS === '1';
+    const interests = process.env.VILLAGE_INTERESTS === '1';
     const stored = await db.query('SELECT state FROM dalecrest.world WHERE id=1 FOR UPDATE');
     if (stored.rowCount) {
       const pace = clockPace(stored.rows[0].state.minute, process.env);
@@ -191,9 +194,19 @@ export async function initialize() {
       }
       // A village founded before the map existed keeps its residents and gains the ground under them.
       const world = stored.rows[0].state;
-      const running = configureHappenings(world, process.env.VILLAGE_HAPPENINGS);
+      const migrate = !world.landmarks || Boolean(world.haps?.features);
+      if (migrate) {
+        const records = await db.query(`SELECT id::text, minute, description AS text, actor_ids[1] AS "by",
+            place->>'id' AS site, outcome->'thread' AS thread FROM dalecrest.events
+          WHERE kind='social' AND salience >= 3 AND outcome->>'happening'='work'
+            AND outcome->>'notable'='7' ORDER BY dalecrest.events.id`);
+        world.landmarks ??= [];
+        const oldMap = world.haps?.features && (await db.query('SELECT state FROM dalecrest.map WHERE id=1')).rows[0]?.state;
+        restoreLandmarks(world, oldMap, records.rows);
+      }
+      const running = configureHappenings(world, process.env.VILLAGE_HAPPENINGS, interests);
       if (running.stopped) await clearLiveHappenings(db, world);
-      if (running.changed || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
+      if (migrate || running.changed || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
         if (songwriting) world.songwritingPilot = true;
         else delete world.songwritingPilot;
         if (songLeads) world.songLeadsPilot = true;
@@ -215,7 +228,8 @@ export async function initialize() {
       return;
     }
     const village = createVillage(seed, { songwriting, songLeads });
-    configureHappenings(village.world, process.env.VILLAGE_HAPPENINGS);
+    configureHappenings(village.world, process.env.VILLAGE_HAPPENINGS, interests);
+    village.world.landmarks = [];
     const presence = collectPresence();
     const foundingRevision = village.map.revision;
     await saveMap(db, village.map, village.world.minute);
@@ -299,6 +313,11 @@ async function tick(db) {
   const { events, steps } = advanceWithTraces(village, minutes, traces, direct, records, presence.observe, songDrafts);
   timer.mark('step');
   const chronicle = await recordEvents(db, [...arrivals, ...events]);
+  for (const row of chronicle) {
+    if (!row.landmark) continue;
+    const made = world.landmarks?.find(f => f.key === row.landmark && f.minute === Number(row.minute));
+    if (made) made.eventId = String(row.id);
+  }
   timer.mark('events');
   await writeGoals(db, actors);
   await writeObservations(db, actors, chronicle);

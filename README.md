@@ -60,6 +60,20 @@ Each of these is an option on a resident's menu, and the action model chooses wh
 
 For a seven-village-day trial, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
 
+Finished projects stay in the village after a trial. Open **Village affairs → Made by residents** to find the maker and the original Chronicle entry. Choose **Show where** to see the project in Map or Walk. Visitors can share the oak bench or the stone seat, children take turns on the swing, and the first visitor to the well after dark lights the lantern until sunrise. These use visits residents have already chosen. No additional model calls are needed.
+
+### Interests and habits
+
+With Happenings on, the **Life** tab and resident pages show up to four recent pastimes under **Interests & habits**. Only completed sittings appear. Each resident keeps a private seven-day history of what was possible, what was offered, what they picked and what happened. A choice counts towards preference only when the resident picked one of two pastimes. A meal, work or a single available hobby tells us nothing about that comparison.
+
+Set `VILLAGE_INTERESTS=1` alongside Happenings to let that history change the choices. Without it, the village observes the usual menus. The local Happenings preview (`node --env-file=.env tools/happenings-village.mjs`) enables both by default. Set `VILLAGE_INTERESTS=0` to compare. No extra model calls are made.
+
+* Once per resident per day at most, an unfinished project or an overlooked interest can replace one of two options. The resident keeps any projects already offered. An overlooked pastime must have appeared on fewer than a quarter of at least three eligible menus in the past week.
+* A spare place can go to an existing interest such as Alice’s fishing or to a pastime encountered through a handmade gift, a jug of good ale or a story heard at the alehouse. The suggestion lasts a week and trying it can renew it.
+* Residents keep their usual choices while they owe someone a promised shift. Both changes require hunger below 50, fatigue below 65 and cold below 45. The usual rules for work, time, weather, travel, illness and the two daily sittings still apply.
+
+Run `node tools/pastime-replay.mjs` to compare the two settings for 14 days with three village seeds and two streams of stand-in decisions. Each line contains one run. Hobby counts cover the founders, while meals, work events, promises and high-hunger minutes cover all adults. `repeated` counts resident and pastime pairs with two completed sittings or more. `returned` requires sittings on different days. The stand-in chooses uniformly among the pastimes offered when it selects that category, so the replay tests opportunity and follow-through. It requires no database or API key.
+
 Generated resident remarks are off by default (`REMARK_TOKENS_PER_HOUR=0`). For the seven-day trial, `PILOT_REMARK_TOKENS_PER_HOUR=2000` gives the worker an allowance per rolling real hour until the saved village deadline. This override applies only in pilot mode. Each speaker is asked to leave unexplained events unexplained. The worker and replay preview screen unfamiliar capitalized words within sentences against the event and its earlier turns. The admin token charts include the worker’s charges.
 
 During the pilot, the public chronicle carries each wild patch’s first discovery and each forager’s first find. It also carries promises kept or broken and the first position on each side of a motion. Repeat discoveries and relays stay in the full record.

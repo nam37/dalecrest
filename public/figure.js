@@ -66,6 +66,18 @@ function tool(kind) {
   } else if (kind === 'sack') { const sack = mesh(shapes.hand, soft('#d9cba3'), 0.03, 0.01, -0.06); sack.scale.set(2.6, 3.4, 2.4); g.add(sack); }
   else if (kind === 'shuttle') { const wool = mesh(shapes.hand, soft('#e9e3d0'), 0.15, 0, 0); wool.scale.set(1.5, 1.1, 1.1); g.add(shaft(0.17, 0.0045), wool); }
   else if (kind === 'hoe') g.add(shaft(0.23), mesh(new THREE.BoxGeometry(0.032, 0.009, 0.06), iron, 0.22, -0.02, 0));
+  else if (kind === 'parcel') {
+    const cord = soft('#ffe3a5');
+    g.add(mesh(new THREE.BoxGeometry(0.086, 0.067, 0.074), soft('#bc5140'), 0.034, 0.023),
+      mesh(new THREE.BoxGeometry(0.012, 0.069, 0.076), cord, 0.034, 0.023),
+      mesh(new THREE.BoxGeometry(0.088, 0.07, 0.01), cord, 0.034, 0.023));
+  } else if (kind === 'sprig') {
+    for (const i of [-1, 0, 1]) {
+      const leaf = mesh(shapes.hand, soft(i ? '#719245' : '#abb751'), 0.079, i * 0.025);
+      leaf.scale.set(2.5, 0.86, 0.9); leaf.rotation.z = i * 0.43;
+      g.add(shaft(0.07, 0.004), leaf);
+    }
+  } else if (kind === 'bowl') g.add(mesh(new THREE.SphereGeometry(0.034, 10, 8), wood, 0.018, -0.02));
   else if (kind === 'board') g.add(mesh(new THREE.BoxGeometry(0.085, 0.012, 0.064), wood, 0.04, 0, 0),
     mesh(new THREE.BoxGeometry(0.075, 0.003, 0.052), soft('#ede2be'), 0.04, 0.008, 0));
   else if (kind === 'bundle') {
@@ -135,7 +147,7 @@ export function makeFigure(actor, index) {
   } else {
     head.add(tipped(shapes.cap, hair, 0.5));
   }
-  g.userData.rig = { legs, arms, body, head, tools: new Map(), held: null, index };
+  g.userData.rig = { legs, arms, body, head, tunic, hem, tools: new Map(), held: null, index };
   return g;
 }
 
@@ -144,7 +156,7 @@ const ease = (current, target, k) => current + (target - current) * k;
 // How some tools sit in the hand, as an angle above level ground, whatever the arm and the body are
 // doing: a rod held up over the water, a peel and a bundle carried level, a pail hanging, a board
 // tipped to the eye. Tools not named here swing with the arm.
-const AIM = { rod: 0.6, peel: 0, pail: 0, bundle: 0, shuttle: 0.1, board: 0.35, basket: 0, bolt: 0 };
+const AIM = { rod: 0.6, peel: 0, pail: 0, bundle: 0, shuttle: 0.1, board: 0.35, basket: 0, bolt: 0, parcel: 0, sprig: 0.5 };
 // A long-handled tool is carried over the shoulder on the way to work.
 const SHOULDERED = new Set(['axe', 'hoe', 'sickle', 'mallet', 'rod', 'peel']);
 
@@ -170,14 +182,34 @@ export function poseFigure(figure, state) {
   // A stride follows the ground exactly; everything else eases into place. The pose swings a limb
   // forward as its angle goes negative, as the plan draws it. A turn about z goes the other way here.
   const q = moving ? 1 : k;
+  // Fold the legs under the knees and gather the hem above the seat.
+  if (state.seated && !rig.bent) {
+    rig.bent = new THREE.Group();
+    for (const leg of rig.legs) {
+      const z = leg.position.z, [hose, shoe] = leg.children;
+      const thigh = mesh(shapes.leg, hose.material, 0.046, 0.13, z);
+      thigh.scale.y = 0.69; thigh.rotation.z = Math.PI / 2;
+      const shin = mesh(shapes.leg, hose.material, 0.096, 0.072, z);
+      shin.scale.y = 0.7;
+      rig.bent.add(thigh, shin, mesh(shapes.shoe, shoe.material, 0.112, 0.014, z));
+    }
+    figure.add(rig.bent);
+    if (!tunics.has(-0.023)) tunics.set(-0.023, shapes.tunic(-0.023));
+  }
+  if (rig.bent) {
+    rig.bent.visible = Boolean(state.seated);
+    for (const leg of rig.legs) leg.visible = !state.seated;
+    rig.tunic.geometry = tunics.get(state.seated ? -0.023 : rig.hem);
+  }
   rig.legs[0].rotation.z = ease(rig.legs[0].rotation.z, -legSwing, q);
   rig.legs[1].rotation.z = ease(rig.legs[1].rotation.z, legSwing, q);
   right.rotation.z = ease(right.rotation.z, -armR, q); left.rotation.z = ease(left.rotation.z, -armL, q);
   const aim = state.carry && SHOULDERED.has(rig.held) ? 1.9 : AIM[rig.held];
   if (rig.held) rig.tools.get(rig.held).rotation.z = aim === undefined ? 0 : aim - right.rotation.z - rig.body.rotation.z;
   right.rotation.x = ease(right.rotation.x, spreadR, k);
+  left.rotation.x = ease(left.rotation.x, state.seated === 'swing' ? -spreadR : 0.13, k);
   rig.body.rotation.z = ease(rig.body.rotation.z, lean, k);
   rig.body.rotation.x = ease(rig.body.rotation.x, sway, k);
-  rig.body.position.y = 0.2 + lift;
+  rig.body.position.y = (state.seated ? 0.135 : 0.2) + lift;
   rig.head.rotation.z = ease(rig.head.rotation.z, -nod, k);
 }

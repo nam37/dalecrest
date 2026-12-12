@@ -10,14 +10,17 @@
 import { warm, rely, warmthOf } from './bonds.mjs';
 import { remember } from './memory.mjs';
 import { place, route, walkingSpeed } from './roads.mjs';
+import { restoreLandmarks } from './landmarks.mjs';
+import { together } from './visits.mjs';
+export { together };
 
 const DAY = 1440;
 const clamp = (n, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
 export const on = world => Boolean(world?.happenings);
 
 // The bounded pilot gets one window, measured by the village clock. Restarts reuse that window.
-export function configureHappenings(world, mode) {
-  const wasOn = on(world), previousEnd = world.happeningsUntil;
+export function configureHappenings(world, mode, interests = false) {
+  const wasOn = on(world), previousEnd = world.happeningsUntil, previousInterests = world.interests;
   if (mode === 'pilot') {
     world.happeningsPilot ??= { start: world.minute, end: world.minute + 7 * DAY };
     world.happeningsUntil = world.happeningsPilot.end;
@@ -25,11 +28,15 @@ export function configureHappenings(world, mode) {
   const active = mode === '1' || (mode === 'pilot' && world.minute < world.happeningsUntil);
   if (active) world.happenings = true;
   else delete world.happenings;
-  return { changed: wasOn !== active || previousEnd !== world.happeningsUntil, stopped: wasOn && !active };
+  if (active && interests) world.interests = true;
+  else delete world.interests;
+  return { changed: wasOn !== active || previousEnd !== world.happeningsUntil || previousInterests !== world.interests, stopped: wasOn && !active };
 }
 
 export function clearHappenings(world, actors) {
+  restoreLandmarks(world);
   delete world.happenings;
+  delete world.interests;
   if (world.haps?.next != null) world.nextHappeningId = world.haps.next;
   delete world.haps;
   for (const actor of actors) {
@@ -60,9 +67,6 @@ export function draw(world, rows) {
 }
 export const first = actor => actor.name.split(' ')[0];
 export const byId = (state, id) => state.actors.find(a => a.id === id);
-// abed counts someone resting where they are, for a caller who has come to their bedside.
-export const together = (a, b, abed = false) => a.action.target === b.action.target && b.action.phase !== 'travelling'
-  && (abed || b.action.kind !== 'rest') && Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= 4;
 // Where someone can be found just now. Nowhere while they are on the road or resting.
 export const whereabouts = (state, other) => other.action.phase === 'travelling' || other.action.kind === 'rest' ? null : place(state.map, other.action.target);
 export const has = (actor, trait) => actor.traits?.includes(trait);

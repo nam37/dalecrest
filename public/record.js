@@ -236,6 +236,11 @@ function resident({ person, household, minute, journal, path, recent }) {
     life.push(activity);
   }
   if (life.length) section('Life in Dalecrest', ...life);
+  if (person.interests?.length) section('Interests & habits', ...person.interests.map(({ name, detail }) => {
+    const row = el('p');
+    row.append(el('strong', name), el('br'), detail);
+    return row;
+  }));
   historySection(living ? 'Lately' : 'From the village records', recent);
   if (person.goal) section('On their mind', linkedDetail(person.goal.text, person.goal.about));
   if (person.keepsake) {

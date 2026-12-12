@@ -21,6 +21,8 @@ import { STOREHOUSE } from '../engine/storehouse.mjs';
 import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
+import { createGatherings } from './landmarks.js';
+import { makeLandmarks } from './walk-landmarks.js';
 import { sameGround } from './village-update.js';
 
 const roofs = ['#a57456', '#a88c5d', '#aa7352', '#90907a', '#9c8259', '#b19769', '#a17c58', '#a96e50'];
@@ -382,7 +384,7 @@ function buildPlace(p, map, glow) {
   return g;
 }
 
-export function createWalk(container, onSelect, onNote) {
+export function createWalk(container, onSelect, onNote, onLandmark) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -467,6 +469,12 @@ export function createWalk(container, onSelect, onNote) {
   const motion = createMotion();
   // Anglers step down from the landing to the water's edge.
   const anglers = createAnglers();
+  const gatherings = createGatherings();
+  const landmarks = makeLandmarks({ scene, box, mat, ground, dispose });
+  function updateLandmarks() {
+    gatherings.update(map, world, actors);
+    landmarks.update(map, gatherings.sites);
+  }
   // Children at play run about the green.
   const play = createPlay();
   const figures = new Map(), scenery = new Map(), wheels = [];
@@ -1310,18 +1318,22 @@ export function createWalk(container, onSelect, onNote) {
     const dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now;
     const crowd = new Map();
     let followed = null;
-    anglers.begin(map, actors, id => motion.at(id, now));
-    play.begin(map, actors, id => motion.at(id, now), calm.matches ? 0 : now);
+    const position = id => motion.at(id, now), step = calm.matches ? 10 : dt, playTime = calm.matches ? 0 : now;
+    anglers.begin(map, actors, position);
+    play.begin(map, actors, id => id === gatherings.rider ? null : position(id), playTime);
+    landmarks.move(playTime, gatherings.rider);
     actors.forEach((actor, index) => {
       const at = motion.at(actor.id, now);
       if (!at) return;
-      const p = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, calm.matches ? 10 : dt), calm.matches ? 10 : dt), actor, parish.bench);
+      const base = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, step), step), actor, parish.bench);
+      const p = gatherings.place(actor.id, base, step, playTime, position);
       let f = figures.get(actor.id);
       if (!f) {
         f = makeFigure(actor, index);
         // The sun's shadow is too coarse to reach the feet from far off, so a soft patch marks where they stand.
         const patch = new THREE.Mesh(contactGeo, contactMat);
         patch.rotation.x = -Math.PI / 2; patch.position.y = 0.006; patch.renderOrder = 1; f.add(patch);
+        f.userData.patch = patch;
         f.userData.id = actor.id;
         f.userData.child = Boolean(actor.child);
         f.userData.appearanceKey = JSON.stringify(actor.appearance);
@@ -1331,20 +1343,26 @@ export function createWalk(container, onSelect, onNote) {
         figures.set(actor.id, f); people.add(f);
       }
       let x = p.x, z = p.y;
-      if (!p.moving) {
+      if (!p.moving && !p.seated && !p.peer) {
         const key = Math.round(x * 2) + ',' + Math.round(z * 2), n = crowd.get(key) || 0;
         crowd.set(key, n + 1);
         if (n) { x += Math.cos(n * 2.4) * 0.3 * Math.sqrt(n); z += Math.sin(n * 2.4) * 0.3 * Math.sqrt(n); }
       }
-      const y = isWater(map, x, z, 0.5) ? 0.25 : ground(x, z) + 0.012;
+      const scale = residentScale(actor);
+      // On the swing, rotate about the seat, keeping the hips on the plank.
+      const riding = p.seated === 'swing';
+      f.userData.patch.visible = !riding;
+      f.rotation.z = riding ? p.angle : 0;
+      if (riding) z += 0.11 * scale * Math.sin(p.angle);
+      const y = p.seated ? ground(p.site.x, p.site.y) + (riding ? 0.171 + p.rise : 0.112) - 0.11 * scale * Math.cos(f.rotation.z) :
+        landmarks.deck(x, z) ?? (isWater(map, x, z, 0.5) ? 0.25 : ground(x, z) + 0.012);
       f.position.set(x, y, z);
       drawnAt.set(actor.id, { ...p, x, y: z });
-      const scale = residentScale(actor);
       f.scale.setScalar(scale);
       // Someone at home is indoors. Their smoke and lit window stand in for them.
       f.visible = !indoors(actor);
       f.userData.label.userData.hidden = !f.visible && actor.id !== selectedId;
-      const activity = residentActivity(actor, p.moving);
+      const activity = residentActivity(actor, p.moving, p);
       const heading = activity.working && activity.job === 'fish' ? p.heading : workHeading(p, activity, parish.common);
       let turn = -heading - f.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -1360,10 +1378,10 @@ export function createWalk(container, onSelect, onNote) {
     for (const [id, f] of figures) if (!actors.some(a => a.id === id)) { people.remove(f); names.remove(f.userData.label); figures.delete(id); }
     if (hold) {
       // Held on a place, the view keeps it in the middle and drifts slowly round it.
-      const goal = new THREE.Vector3(hold.x, ground(hold.x, hold.z) + 0.5, hold.z);
+      const goal = new THREE.Vector3(hold.x, ground(hold.x, hold.z) + (hold.landmark === 'swing' ? 0.93 : 0.5), hold.z);
       if (!look.ready || look.target.distanceTo(goal) > 40) { look.target.copy(goal); look.ready = true; }
       else look.target.lerp(goal, Math.min(1, dt * 2.5));
-      if (now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
+      if (!hold.landmark && now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
       ringMark.visible = windowMark.visible = false;
       followed = null;
     } else if (followed) {
@@ -1409,7 +1427,8 @@ export function createWalk(container, onSelect, onNote) {
     camera.lookAt(look.target);
     for (const s of names.children) {
       const d = s.position.distanceTo(camera.position);
-      s.visible = !s.userData.hidden && (s.userData.always || d < s.userData.reach);
+      s.visible = !s.userData.hidden && (s.userData.always || d < s.userData.reach) &&
+        !(hold?.landmark && s.userData.reach > 20 && d < 6);
       // Names keep a steady size on screen: they shrink as the camera closes in and grow as it pulls away.
       const size = s.userData.size * (s.userData.reach > 20 ? Math.max(0.42, d / 11) : Math.max(0.3, d / 5));
       s.scale.set(size * s.userData.aspect, size, 1);
@@ -1475,6 +1494,10 @@ export function createWalk(container, onSelect, onNote) {
     if (!tapped) return;
     const rect = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera);
+    if (onLandmark && gatherings.sites.length) {
+      const id = landmarks.hit(ray), site = gatherings.sites.find(f => f.id === id);
+      if (site) { onLandmark(site); return; }
+    }
     // Figures are small, so pick whichever one the click passes closest to.
     let best = null, gap = 0.45;
     for (const f of figures.values()) {
@@ -1523,12 +1546,14 @@ export function createWalk(container, onSelect, onNote) {
         postedKey = '';
       }
       updateScenery();
+      updateLandmarks();
       start();
     },
     update(rows, id, minute, motionMs, extras) {
       cold = extras?.coldHearths || [];
       world = extras?.world;
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
+      updateLandmarks();
       updateParish();
       for (const actor of actors) {
         const figure = figures.get(actor.id);
@@ -1571,7 +1596,13 @@ export function createWalk(container, onSelect, onNote) {
         const { x, y, id } = event.place;
         const [sx, sz] = map ? outside(x, y) : [x, y];
         hold = { x, z: y, id, key: Math.round(sx) + ',' + Math.round(sz), since: performance.now(), before: was?.before ?? { dist: look.dist, pitch: look.pitch },
-          event: event.text ? event : null, mark: { x, y, id, events: [event] } };
+          landmark: event.landmark?.key, event: event.text ? event : null, mark: { x, y, id, events: [event] } };
+        if (event.landmark) {
+          const { key, a } = event.landmark;
+          hold.before.yaw ??= look.yaw;
+          look.yaw = key === 'lantern' ? 0.24 : key === 'swing' ? 1.04 : key === 'handrail' ? a + 0.84 :
+            key === 'footbridge' ? a + 1.08 : key === 'bench' || key === 'wellseat' ? 2.08 : a + 1.17;
+        }
         look.dist = from?.dist ?? Math.min(9, Math.max(6, look.dist)); look.pitch = from?.pitch ?? Math.max(0.36, look.pitch);
         look.touched = -1e9;
       }

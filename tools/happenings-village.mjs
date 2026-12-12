@@ -6,4 +6,5 @@
 process.env.PREVIEW_DATABASE ||= 'dalecrest_happenings';
 process.env.PORT ||= '4177';
 process.env.VILLAGE_HAPPENINGS = '1';
+process.env.VILLAGE_INTERESTS ??= '1';
 await import('./preview-village.mjs');

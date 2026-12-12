@@ -18,6 +18,34 @@ export function personAtVisitSite(other, site) {
     Math.hypot(other.position.x - site.at[0], other.position.y - site.at[1]) <= 3);
 }
 
+// abed counts someone resting where they are, for a caller who has come to their bedside.
+export const together = (a, b, abed = false) => a.action.target === b.action.target && b.action.phase !== 'travelling'
+  && (abed || b.action.kind !== 'rest') && Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= 4;
+
+export function exchange(action) {
+  if (action?.kind !== 'matter' || !action.peerId) return null;
+  if (action.response === 'to-' + action.peerId) return 'gift';
+  if (['peace', 'amends'].includes(action.response)) return 'peace';
+  return null;
+}
+
+// A recipient standing to meet someone is not also sitting on the bench. The record of first use
+// and both views must agree about who is free, even when several callers arrive at once.
+export function outdoorExchanges(people) {
+  const pairs = new Map();
+  const ready = a => a?.action?.phase === 'working' && !a.action.queued && !a.action.indoors &&
+    a.action.job !== 'repairBed' && a.action.kind !== 'rest' && !pairs.has(a.id);
+  for (const a of people) {
+    const kind = exchange(a.action);
+    if (!kind || !ready(a)) continue;
+    const b = people.find(other => other.id === a.action.peerId);
+    if (!ready(b) || !together(a, b)) continue;
+    pairs.set(a.id, { peer: b, kind, initiator: true });
+    pairs.set(b.id, { peer: a, kind, initiator: false });
+  }
+  return pairs;
+}
+
 export function mayVisitAgain(actor, other, minute) {
   if (!duringWorkHours(minute)) return true;
   const last = Math.max(actor.lastDropIns?.[other.id] ?? -Infinity, other.lastDropIns?.[actor.id] ?? -Infinity);

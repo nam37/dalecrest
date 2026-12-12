@@ -7,7 +7,8 @@ import * as civic from './engine/civic.mjs';
 import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civic-news.mjs';
 import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
-import { lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { restoreLandmarks, useLandmarks } from './engine/landmarks.mjs';
 import { dawnLives, finishLifeConversation, lifeChoices, lifeVerbs, maybeCourt, normalizeLife, tickLives, tooIll } from './engine/lives.mjs';
 import * as standing from './engine/standing.mjs';
 import { atOven, inspectOven, observeGrain } from './engine/observations.mjs';
@@ -47,6 +48,7 @@ import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
+import { recordChoice } from './engine/interests.mjs';
 import { aftermath, nightfall } from './engine/storylines.mjs';
 import './engine/arcs.mjs';
 import './engine/threads.mjs';
@@ -125,6 +127,7 @@ function decisionAfter(verb, label = '') {
 
 // Fills in anything a stored village predates. Safe to repeat.
 function normalize({ world, actors, map }) {
+  restoreLandmarks(world, map);
   // A village founded with today's stores has its barn already.
   if (!world.capacity) { world.capacity = { ...CAPACITY }; world.barn = true; }
   normalizeStores(world);
@@ -171,13 +174,14 @@ function normalize({ world, actors, map }) {
   syncCobblerBench({ actors, map });
 }
 
-export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false } = {}) {
+export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false, interests = false } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
     supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
   if (songwriting) world.songwritingPilot = true;
   if (songwriting && songLeads) world.songLeadsPilot = true;
   if (lively) world.happenings = true;
+  if (lively && interests) world.interests = true;
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
     return {
@@ -504,17 +508,20 @@ function choose(actor, state, menu, diagnostics) {
   if (menu) offer('leisure', 'Spending time on the green', 'green', 44, 0, '', { company: true });
   if (!ill) offerSongwriting(actor, state, offer, weary);
   // Whatever has come up that this resident could act on. See engine/happenings.mjs.
+  let pastimes;
   if (!ill && happenings.on(world)) {
     const add = (id, action, score, reason) => {
       if (menu) menu.set(id, action);
       else choices.push({ ...action, score: score - weary + 4 * random(world), reason });
     };
     happenings.matterChoices(actor, state, add);
-    pastimeChoices(actor, state, add);
+    pastimes = pastimeChoices(actor, state, add);
+    if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
   }
   if (menu) return;
   choices.sort((a, b) => b.score - a.score);
   const { score, ...chosen } = choices[0];
+  recordChoice(actor, pastimes, chosen.pastime);
   chosen.phase = chosen.onSpot ? 'working' : 'travelling';
   actor.action = chosen;
 }
@@ -555,6 +562,7 @@ function travel(actor, state, emit) {
 }
 
 export function availableActions(actor, state, diagnostics) {
+  if (diagnostics) delete diagnostics.pastimes;
   const menu = new Map();
   for (const ballot of civic.ballotOffers(actor, state)) {
     const verb = { support: 'Support', oppose: 'Oppose', abstain: 'Abstain on' }[ballot.choice];
@@ -578,6 +586,7 @@ export function availableActions(actor, state, diagnostics) {
     if (!reachable.get(action.target)) menu.delete(id);
   }
   const review = requestReviewMenu(actor, menu);
+  if (diagnostics && review !== menu) delete diagnostics.pastimes;
   if (diagnostics && actor.trade) {
     if (review !== menu) diagnostics.ownTrade = { status: 'request_review' };
     else if (ill) diagnostics.ownTrade = { status: 'ill', note: 'I am too ill to work at my trade right now.' };
@@ -634,7 +643,8 @@ function atBoundary(actor, state, records, pilot) {
 // the standing instruction for the routine it answers. Returns null when it can no longer start.
 export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
   if (actor.action.kind !== 'waiting') return null;
-  const menu = availableActions(actor, state), action = menu.get(id);
+  const diagnostics = {};
+  const menu = availableActions(actor, state, diagnostics), action = menu.get(id);
   if (!action) return null;
   const minute = state.world.minute, { since, why, previous, blockedVisit } = actor.action;
   // The reply and ballot are committed together, even if this is the last minute of voting.
@@ -643,6 +653,10 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
   // Immediate choices use the current menu. A delayed reply carries the offer the model actually saw.
   if (state.world.moot && (trace.mootWasOffered ?? menu.has('meeting:hall'))) actor.mootWeighed = state.world.moot.at;
   if (trace.preparedMealWasOffered ?? menu.get('food:cooked:hall')?.preparedMealNearby) actor.lastPreparedMealChoice = minute;
+  if (happenings.on(state.world)) {
+    const offer = trace.pastimes === undefined ? diagnostics.pastimes : trace.pastimes;
+    recordChoice(actor, offer, action.pastime, trace.id);
+  }
   if (action.update) actor.helpBook[action.requestId].consideredFact = action.update.factId;
   let visitChange = blockedVisit;
   // The friend may have started somewhere else while the resident was waiting for the decision.
@@ -1243,6 +1257,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   settleGoals(state, emit);
   for (const actor of actors) watchGoals(actor, minute);
   if (happenings.on(world)) aftermath(state, events.slice(first));
+  if (world.landmarks?.length) {
+    const playing = world.landmarks.some(f => f.key === 'swing' && !f.firstUse);
+    useLandmarks(state, playing ? childResidents(world) : []);
+  }
   // Each minute's entries are judged as they happen, so the record is the same however the clock is stepped.
   judge(world, events.slice(first));
 }
