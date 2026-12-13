@@ -113,7 +113,7 @@ export function civicContext(actor, world, menu) {
   const reports = motionsFor(actor, world).flatMap(p => {
     // Keep the full trail of witnesses for a position, meeting or vote. Once
     // a resident has spoken, routine errands don't need the same trial terms.
-    if (menu && p.kind === ALEHOUSE_MOTION && ![...menu.values()].some(action =>
+    if (menu && (p.kind === ALEHOUSE_MOTION || world.happenings) && ![...menu.values()].some(action =>
       action.proposalKey === p.key || action.kind === 'meeting')) return [];
     const news = accountOf(actor, p);
     return news ? [{ proposalKey: p.key, ...news, ownPosition: p.positions?.[actor.id]?.position || null }] : [];

@@ -46,7 +46,7 @@ export const feastOn = minute => {
 
 // ------------------------------------------------------------------- queues
 
-const QUEUES = { bake: 'Waiting for the oven', mill: 'Waiting for the millstones' };
+const QUEUES = { bake: 'oven', fireJug: 'oven', fireJar: 'oven', mill: 'millstones' };
 export const queuesAt = job => Boolean(QUEUES[job]);
 
 // Holds a miller or baker who arrives to find the stones or the oven in use. Returns true while they wait.
@@ -55,11 +55,11 @@ export function waitTurn(actor, actors, minute) {
   if (action.kind !== 'work' || !QUEUES[action.job] || action.carrying) return false;
   // Whoever is further through their shift keeps the stones or the oven. Between equals, the order of the village decides.
   const mine = actors.indexOf(actor);
-  const busy = actors.some((o, i) => o !== actor && o.action.kind === 'work' && o.action.job === action.job && o.action.target === action.target && !o.action.carrying
+  const busy = actors.some((o, i) => o !== actor && o.action.kind === 'work' && QUEUES[o.action.job] === QUEUES[action.job] && o.action.target === action.target && !o.action.carrying
     && o.action.phase === 'working' && !o.action.queued && o.action.remaining > 0
     && (action.queued || o.action.remaining < action.remaining || (o.action.remaining === action.remaining && i < mine)));
   if (busy) {
-    if (!action.queued) { action.queued = minute; action.shiftLabel = action.label; action.label = QUEUES[action.job]; }
+    if (!action.queued) { action.queued = minute; action.shiftLabel = action.label; action.label = 'Waiting for the ' + QUEUES[action.job]; }
     return true;
   }
   if (action.queued) {

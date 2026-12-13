@@ -2,6 +2,7 @@ import { formatDate, formatTime as time } from '../engine/calendar.mjs';
 import { ageOf } from '../engine/lives.mjs';
 import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
+import { householdCrafts } from './crafts.js';
 import { portrait } from './portrait.js';
 import { eventLink, storyText } from './stories.js';
 import { copyLink, dayLink, mootLink, promiseLink, recordPath } from './record-links.js';
@@ -236,6 +237,15 @@ function resident({ person, household, minute, journal, path, recent }) {
     life.push(activity);
   }
   if (life.length) section('Life in Dalecrest', ...life);
+  if (person.writing || person.lastLessonAt != null) {
+    const rows = [];
+    if (person.writing) rows.push(el('p', (person.writing.complete ? 'Learned to write their name' : 'Letters practised') + ' · ' + person.writing.letters));
+    if (person.lastLessonAt != null) rows.push(el('p', 'Last lesson · ' + formatDate(person.lastLessonAt)));
+    for (const mate of person.schoolmates ?? []) rows.push(el('p', 'Practised with ' + mate.name +
+      (mate.sessions > 1 ? ' on ' + mate.sessions + ' days.' : '.')));
+    if (person.signedRoll) rows.push(el('p', 'First signed the moot roll on ' + formatDate(person.signedRoll.minute) + '.'));
+    section('School days at the hall', ...rows);
+  }
   if (person.interests?.length) section('Interests & habits', ...person.interests.map(({ name, detail }) => {
     const row = el('p');
     row.append(el('strong', name), el('br'), detail);
@@ -274,6 +284,12 @@ function household({ household, residents, children, stores, stage, cold, minute
   if (Number.isFinite(stores?.bread)) provisions.push(el('p', stores.bread + (stores.bread === 1 ? ' loaf in the larder' : ' loaves in the larder')));
   for (const [item, quantity] of Object.entries(stores?.food || {})) provisions.push(el('p', larderFoodWords(item, quantity) + ' in the larder'));
   if (stores?.basket) provisions.push(el('p', stores.basket === 'sound' ? 'Foraging basket in use' : 'Split foraging basket needs mending'));
+  for (const { title, piece, detail } of householdCrafts(stores)) {
+    const row = el('p');
+    row.append(Object.assign(el('a', title), { href: promiseLink(piece.orderId) }),
+      ' by ' + piece.name + ' · ' + formatDate(piece.at, 'short'), el('br'), detail);
+    provisions.push(row);
+  }
   if (Number.isFinite(stores?.allowance)) provisions.push(el('p', Math.floor(stores.allowance) + ' loaves due at the storehouse'));
   if (cold) provisions.push(el('p', 'The hearth went without firewood this morning.'));
   if (provisions.length) section('Household stores', ...provisions);

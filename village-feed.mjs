@@ -2,13 +2,14 @@
 // settled goals, so only those travel. Planner instructions, private observations and reports stay on
 // the server, and the world's moot history reaches the page through the affairs summary instead.
 import { pastimeProfile } from './engine/pastimes.mjs';
+import { customsOf } from './engine/customs.mjs';
 
 export const FEED_PARTS = ['memories', 'goalHistory', 'goalBook', 'interestHistory'];
 export const SHOWN_MEMORIES = 4;
 export const SHOWN_GOALS = 2;
 const SETTLED = new Set(['met', 'missed', 'overtaken']);
 const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories', 'shoeWorn', 'songLeads', 'interestHistory'];
-const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'haps', 'nextHappeningId'];
+const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'haps', 'nextHappeningId', 'gatherings'];
 
 export function publicResident(actor, world) {
   const shown = { ...actor };
@@ -28,6 +29,7 @@ export function publicResident(actor, world) {
 
 export function publicVillage(state) {
   const world = { ...state.world };
+  if (world.gatherings) world.customs = customsOf(world, state.actors);
   for (const key of WORLD_PRIVATE) delete world[key];
   return { ...state, world, actors: state.actors.map(actor => publicResident(actor, world)) };
 }

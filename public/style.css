@@ -400,6 +400,8 @@ h3 { font-size: 1.75rem; line-height: 1.1; }
 /* Beneath the plate */
 .section-title { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 3px double var(--rule); }
 .section-title a { font-style: italic; font-size: .95rem; text-underline-offset: 3px; color: var(--rust); }
+.journal-preview .section-title { flex-wrap: wrap; }
+.journal-links { display: flex; gap: 1em; white-space: nowrap; }
 .stores, .journal-preview { padding: 15px 18px; }
 .side-stack { display: grid; gap: 16px; min-width: 0; }
 .journal-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; border-top: 1px dotted var(--rule); padding: 9px 0; }
@@ -542,6 +544,16 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 .following-new { font-weight: 600; color: var(--pine); }
 #following-status { margin-bottom: .7rem; color: var(--muted); }
 #following-empty .record-actions { margin-block: .65rem 0; }
+#happening-now { margin: 0 0 18px; padding: 14px clamp(12px, 3vw, 22px); border-block: 3px double var(--rule); background: #fff8e66b; }
+#happening-now .role { margin-bottom: 9px; }
+.live-activity { display: grid; grid-template-columns: minmax(120px, 1fr) 2fr 2fr; gap: 12px; padding: 8px 0; align-items: baseline; border-top: 1px dotted var(--rule); }
+.live-activity .where { margin: 0; white-space: normal; font: inherit; color: var(--rust); letter-spacing: normal; }
+.live-activity .where:hover, .live-activity .where:focus-visible { color: var(--ink); border-bottom-style: solid; }
+.live-activity .live-label { font-weight: 600; }
+@media (max-width: 690px) {
+  .live-activity { grid-template-columns: 1fr; gap: 2px; }
+  .live-activity .where { padding-block: 3px; }
+}
 #all-events { padding: 10px 22px 14px; }
 
 /* Sandbox */

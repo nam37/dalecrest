@@ -131,6 +131,25 @@ test('a baker who recounts the same stores is not offered a third count within t
   assert.ok(offered());
 });
 
+test('a baker waits after confirming too little flour unless news or a promise gives reason to return', () => {
+  const s = createVillage(), m = resident(s, 'mabel');
+  goHome(m, s);
+  tick(s);
+  const offered = () => availableActions(m, s).has('inspect:oven');
+  const minute = s.world.minute;
+  m.observations = { ovenStores: { site: 'oven', minute: minute - 90, flour: 1, wood: 10, recount: true } };
+  s.world.supplies.flour = 20;
+  assert.equal(offered(), false, 'the real, unseen delivery makes no difference');
+  m.reports = { work: { fromId: 'hugh', fact: { id: 'work-hugh-1', topic: 'work', observerId: 'hugh', minute: minute - 1, produced: { flour: 3 } } } };
+  assert.ok(offered(), 'the miller sent word');
+  delete m.reports;
+  m.helpBook = { r: { id: 'r', askerId: m.id, helperId: 'hugh', status: 'accepted', item: 'flour', since: minute, due: minute + 60 } };
+  assert.ok(offered(), 'a promised delivery is worth checking');
+  delete m.helpBook;
+  m.observations.ovenStores.minute = minute - 360;
+  assert.ok(offered(), 'a later shift can make a new count');
+});
+
 test('a baker with a recent count can set out to bake from home, and finds a shortfall at the oven', () => {
   const village = createVillage(), mabel = resident(village, 'mabel');
   Object.assign(village.world.supplies, { flour: 7, wood: 6 });

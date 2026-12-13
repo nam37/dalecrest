@@ -9,6 +9,7 @@ import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
 import { place, placesOf } from './roads.mjs';
 import { restDay } from './workday.mjs';
+import { shareCustom } from './customs.mjs';
 
 const DAY = 1440;
 const near = (a, b, reach = 4) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= reach;
@@ -545,6 +546,7 @@ defineMatter('tryst', {
     if ([a, b].every(p => p.action.kind === 'matter' && p.action.matterId === m.id && p.action.phase === 'working')) {
       m.stage = 'kept';
       bond(state, a, b, 7, { earned: true, text: 'We kept our hour to ' + m.data.plan + '.' });
+      if (m.data.key === 'ale') shareCustom(state, emit, m.data.place, 'company', a, b);
       trust(state, a, b, 2); trust(state, b, a, 2);
       for (const p of [a, b]) { feel(p, 'content', minute, 8, 'an hour well spent with ' + first(p === a ? b : a)); p.needs.loneliness = Math.max(0, p.needs.loneliness - 30); relieve(p, 35); }
       told(state, emit, { text: a.name + ' and ' + b.name + ' met at ' + m.data.placeName + ' to ' + m.data.plan.replace(' together', '') + ', as they had agreed. ' + TOGETHER_ENDS[m.data.key](a, b, world),

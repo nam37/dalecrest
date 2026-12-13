@@ -9,6 +9,7 @@ import { warmthOf } from './bonds.mjs';
 import { place, placesOf } from './roads.mjs';
 import { registerIncident, helpers, children } from './incidents.mjs';
 import { onEvents } from './storylines.mjs';
+import { breakfastLoaves, breakfastStillShort } from './households.mjs';
 
 const DAY = 1440;
 const { up, whereabouts, warmest, hour, their, they, them, count, open } = helpers;
@@ -382,17 +383,23 @@ defineMatter('newcomer', {
 // ---------------------------------------------------------------- a cottage without breakfast
 
 // A neighbour with bread to spare may take a loaf round. The loaf leaves their own larder.
-const spare = (world, actor) => (world.cottages?.[actor.home]?.larder || 0) >= 3;
+function spare(world, actor) {
+  const home = world.cottages?.[actor.home];
+  return home?.larder >= 3 && home.larder > breakfastLoaves(home, world.minute);
+}
+const restocked = (world, home) => home?.hungry && !breakfastStillShort(home, world.minute);
 defineMatter('hungry', {
-  says: (actor, m, world) => open(m, actor) && spare(world, actor) ? 'The children at ' + m.data.whose + ' cottage went without breakfast this morning. There is bread to spare in my larder.' : null,
+  says: (actor, m, world) => open(m, actor) && spare(world, actor) && !restocked(world, world.cottages[m.data.home]) ? 'The children at ' + m.data.whose + ' cottage went without breakfast this morning. There is bread to spare in my larder.' : null,
   choices(actor, m, state) {
-    if (!open(m, actor) || !spare(state.world, actor) || hour(state.world.minute) > 20) return [];
+    if (!open(m, actor) || !spare(state.world, actor) || hour(state.world.minute) > 20 ||
+        restocked(state.world, state.world.cottages[m.data.home])) return [];
     return [{ key: 'loaf', label: 'Taking a loaf round to ' + m.data.whose + ' cottage', target: m.data.home, minutes: 10,
       describe: 'Take a loaf from your own larder round to ' + m.data.whose + ' cottage, where the children went without breakfast this morning', score: 46 + (has(actor, 'generous') ? 16 : 0), reason: 'Children should not go hungry while I have bread.' }];
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, from = world.cottages?.[actor.home], to = world.cottages?.[m.data.home];
-    if (!to || !spare(world, actor)) return closeMatter(world, m);
+    if (!to || restocked(world, to)) return closeMatter(world, m);
+    if (!spare(world, actor)) return;
     from.larder--; to.larder = (to.larder || 0) + 1;
     const parents = state.actors.filter(p => p.home === m.data.home);
     for (const p of parents) { bond(state, p, actor, 9, { earned: true, text: actor.name + ' brought a loaf when our larder was empty.', back: 3 }); feel(p, 'grateful', world.minute, 24, first(actor) + ' bringing a loaf for the children', actor); }

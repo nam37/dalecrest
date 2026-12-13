@@ -12,12 +12,22 @@ import { enjoysFishing } from './foraging.mjs';
 import { canExplore, extraInterests, interestMenu, interestNotes, interestProfile, introduce, localInterest, recordSitting } from './interests.mjs';
 import { dateOf } from './calendar.mjs';
 import { restDay } from './workday.mjs';
+import { settledVisitor, shareCustom } from './customs.mjs';
+import { atBuilding } from './hall.mjs';
+import { breakfastStillShort } from './households.mjs';
 
 const DAY = 1440;
 const near = (a, b, reach = 5) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= reach;
 const kindAt = (state, kind) => placesOf(state.map, kind)[0]?.id ?? null;
 const home = actor => actor.home;
 const others = (state, actor, reach = 6) => state.actors.filter(a => a !== actor && a.action.phase === 'working' && a.action.kind !== 'rest' && near(a, actor, reach));
+// A worker at the nearby oven cannot join the chorus through a wall.
+function atBench(state, actor) {
+  const inn = place(state.map, actor.action.target);
+  if (inn?.kind !== 'alehouse' || inn.stage !== 2) return [];
+  return others(state, actor).filter(a => atBuilding(a, inn) &&
+    (settledVisitor(a) || a.action.job === 'hostAlehouse' || a.action.kind === 'matter'));
+}
 const say = (state, emit, actor, text, notable = 2, extra = {}) => told(state, emit, { text, ids: [actor.id], kind: 'pastime', notable, cap: 'pastime:' + actor.action.pastime, ...extra });
 const mine = actor => actor.pastimes ??= { n: {}, work: {}, best: {} };
 
@@ -113,10 +123,11 @@ export const PASTIMES = {
     } },
   tales: { label: 'Telling a tale at the alehouse', doing: 'telling tales', where: s => kindAt(s, 'alehouse'), hours: [16, 21], minutes: 45, indoors: true, suits: ['gregarious'],
     done(actor, state, emit) {
-      const { world } = state, heard = others(state, actor), tale = pick(world, TALES), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
+      const { world } = state, heard = atBench(state, actor), tale = pick(world, TALES), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
       if (!heard.length) return say(state, emit, actor, actor.name + ' sat in ' + inn + ' with a tale ready and nobody to tell it to.');
       for (const a of heard) { bond(state, a, actor, 2, { back: 1 }); a.needs.loneliness = Math.max(0, a.needs.loneliness - 12); }
       for (const a of heard) introduce(a, 'tales', world.minute, 'Heard ' + actor.name + ' tell ' + tale + '.');
+      for (const a of heard) shareCustom(state, emit, actor.action.target, 'tales', actor, a);
       actor.needs.loneliness = Math.max(0, actor.needs.loneliness - 25);
       feel(actor, 'cheerful', world.minute, 6, 'a tale well told');
       told(state, emit, { text: actor.name + ' told the tale of ' + tale + ' at ' + inn + ' to ' + (heard.length === 1 ? heard[0].name : heard.length + ' listeners') + '.', ids: [actor.id, ...heard.map(a => a.id)], kind: 'pastime', tone: 'warm', notable: heard.length >= 3 ? 3 : 2 });
@@ -134,12 +145,14 @@ export const PASTIMES = {
     } },
   dice: { label: 'Dicing at the alehouse', doing: 'dicing', where: s => kindAt(s, 'alehouse'), hours: [16, 21.5], minutes: 40, indoors: true, suits: ['restless', 'gregarious'],
     done(actor, state, emit) {
-      const { world } = state, rival = pick(world, others(state, actor)), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
+      const { world } = state, rival = pick(world, atBench(state, actor)), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
       if (!rival) return say(state, emit, actor, actor.name + ' rattled the dice at ' + inn + ' and found nobody to play.', 1);
       const won = chance(world, 0.5), [w, l] = won ? [actor, rival] : [rival, actor], t = tally(world, 'dice', w.id);
       const run = (book(world).diceRun?.id === w.id ? book(world).diceRun.n : 0) + 1;
       book(world).diceRun = { id: w.id, n: run };
       bond(state, actor, rival, 2);
+      introduce(rival, 'dice', world.minute, 'Played dice with ' + actor.name + '.');
+      shareCustom(state, emit, actor.action.target, 'dice', actor, rival);
       for (const a of [actor, rival]) a.needs.loneliness = Math.max(0, a.needs.loneliness - 20);
       told(state, emit, { text: actor.name + ' diced with ' + rival.name + ' at ' + inn + ' for hazelnuts. ' + first(w) + ' went home with ' + first(l) + '’s' + (run >= 3 ? ', the ' + ['third', 'fourth', 'fifth', 'sixth'][Math.min(run, 6) - 3] + ' win running.' : '.'),
         ids: [actor.id, rival.id], kind: 'pastime', notable: run >= 3 ? 3 : 2 });
@@ -207,11 +220,15 @@ export const PASTIMES = {
     } },
   sing: { label: 'Singing at the alehouse', doing: 'singing', where: s => kindAt(s, 'alehouse'), hours: [16.5, 21], minutes: 40, indoors: true, suits: ['gregarious', 'generous'],
     done(actor, state, emit) {
-      const { world } = state, heard = others(state, actor), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
+      const { world } = state, heard = atBench(state, actor), inn = place(state.map, actor.action.target)?.name || 'the alehouse';
       if (!heard.length) return say(state, emit, actor, actor.name + ' sang to the rafters at ' + inn + ', there being nobody else.', 1);
       for (const a of heard) { bond(state, a, actor, 1.5, { back: 1 }); a.needs.loneliness = Math.max(0, a.needs.loneliness - 12); }
       actor.needs.loneliness = Math.max(0, actor.needs.loneliness - 25);
       const joined = heard.length >= 2 && chance(world, 0.5);
+      for (const a of heard) {
+        introduce(a, 'sing', world.minute, 'Heard ' + actor.name + ' sing at ' + inn + '.');
+        shareCustom(state, emit, actor.action.target, 'sing', actor, a);
+      }
       told(state, emit, { text: actor.name + ' started up ' + pick(world, TUNES) + ' at ' + inn + (joined ? ', and the whole bench joined in the burden.' : ', and ' + heard[0].name + ' beat time on the table.'), ids: [actor.id, ...heard.map(a => a.id)], kind: 'pastime', tone: 'warm', notable: 2 });
     } },
 };
@@ -240,6 +257,8 @@ export function pastimeChoices(actor, state, add) {
   const { world, map } = state, h = world.minute % DAY / 60, sky = weatherAt(world.minute, map.seed), today = Math.floor(world.minute / DAY), mine_ = actor.pastimes ?? {};
   // Leisure comes after the day's work: on a day of rest, late in the afternoon, or once a shift is done.
   // Two sittings a day is plenty, with a few hours between.
+  if (actor.needs.hunger >= 55 || actor.needs.fatigue >= 70 || actor.needs.cold >= 70) return;
+  if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return;
   if (!(restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today)) return;
   if (mine_.day === today && mine_.sat >= 2) return;
   if (world.minute - (mine_.at ?? -Infinity) < 150) return;

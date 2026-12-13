@@ -6,6 +6,7 @@ import { FIELD_NAMES, addPlace, pickLot, extendLane, fieldSite } from './sites.m
 import { prepareCottage } from './village-work.mjs';
 import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './stores.mjs';
 import { breadJobs } from './commodities.mjs';
+import { signRoll } from './schooldays.mjs';
 import { witnessProposal } from './civic-news.mjs';
 import { weatherAt } from './seasons.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
@@ -229,11 +230,12 @@ function localBallot(actor, proposal, agenda) {
   return otherPriority ? 'abstain' : 'support';
 }
 
-function enroll(state, externalBallots) {
+function enroll(state, externalBallots, emit) {
   const { world, actors } = state, moot = world.moot;
   for (const actor of actors) {
     if (moot.attendees.includes(actor.id) || actor.action.kind !== 'meeting' || actor.action.target !== 'hall' || actor.action.phase !== 'working') continue;
     moot.attendees.push(actor.id);
+    signRoll(actor, moot.id, world.minute, emit);
     for (const p of moot.agenda) {
       witnessProposal(actor, p, state, { place: 'hall' });
       if (externalBallots) continue;
@@ -360,7 +362,7 @@ export function tick(state, emit, random, onMootInterruption, { externalBallots 
   const moot = world.moot;
   if (!moot.agenda) openMoot(state);
   const attendanceCloses = moot.at + attendanceWindow;
-  if (minute <= attendanceCloses) enroll(state, externalBallots);
+  if (minute <= attendanceCloses) enroll(state, externalBallots, emit);
   if (minute >= attendanceCloses && (moot.ballots.length === moot.agenda.length * moot.attendees.length ||
       minute >= moot.at + 100)) closeMoot(state, emit, random);
 }

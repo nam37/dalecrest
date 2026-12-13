@@ -160,11 +160,43 @@ export const provisionJobs = {
     result: 'cured two portions of fish to keep' }
 };
 
-export const remainingCommonCommodities = { ...provisionCommodities, ...farmCommodities, ...materialCommodities };
+export const craftCommodities = {
+  fleece: { name: 'Fleece', unit: 'bundles', storage: 'hall', initial: 0, capacity: 10 },
+  yarn: { name: 'Woollen yarn', unit: 'skeins', storage: 'hall', initial: 0, capacity: 4 },
+  honey: { name: 'Honey', unit: 'pots', storage: 'hall', initial: 0, capacity: 6 },
+  wax: { name: 'Beeswax', unit: 'cakes', storage: 'hall', initial: 0, capacity: 4 },
+  candles: { name: 'Beeswax candles', unit: 'candles', storage: 'hall', initial: 0, capacity: 8 },
+  clay: { name: 'River clay', unit: 'lumps', storage: 'hall', initial: 0, capacity: 3 },
+};
+
+export const craftJobs = {
+  shearSheep: { site: 'sheep-pasture', label: 'Shearing the grown sheep', task: 'shearing', duration: 78,
+    makes: { fleece: 1 }, maximumOutput: { fleece: 8 }, delivery: 'hall' },
+  gatherWool: { site: 'sheep-pasture', label: 'Collecting loose wool from the hedges', task: 'gathering wool', duration: 35,
+    makes: { fleece: 1 }, delivery: 'hall', result: 'gathered a bundle of wool caught on the pasture hedges' },
+  spinWool: { site: 'cottage', label: 'Spinning wool for blankets', task: 'spinning', duration: 57, indoors: true,
+    takes: { fleece: 1 }, makes: { yarn: 1 }, delivery: 'hall', result: 'spun a bundle of fleece into yarn' },
+  weaveBlanket: { site: 'cottage', label: 'Weaving a woollen blanket', task: 'weaving a blanket', duration: 93, indoors: true,
+    takes: { yarn: 2 }, makes: {}, householdOutput: 'blanket', result: 'wove a woollen blanket' },
+  setHives: { site: 'apple-orchard', label: 'Setting two straw hives in the orchard', task: 'setting hives', duration: 64,
+    takes: { wood: 1 }, makes: {}, localOutput: 'hives', result: 'made a wooden stand and set two straw hives among the apple trees' },
+  gatherHoney: { site: 'apple-orchard', label: 'Taking honey and wax from the hives', task: 'taking honey', duration: 48,
+    makes: { honey: 3, wax: 2 }, delivery: 'hall', result: 'took honey and wax from the orchard hives, leaving stores for winter' },
+  dipCandles: { site: 'cottage', label: 'Dipping beeswax candles for the hall', task: 'candle dipping', duration: 40, indoors: true,
+    takes: { wax: 1 }, makes: { candles: 4 }, delivery: 'hall', result: 'dipped four candles in beeswax' },
+  digClay: { site: 'fishing-bank', label: 'Digging clay on the riverbank', task: 'digging clay', duration: 33,
+    makes: { clay: 2 }, delivery: 'hall', result: 'dug two lumps of river clay' },
+  fireJar: { site: 'oven', label: 'Firing a larder jar', task: 'firing a jar', duration: 62, indoors: true,
+    takes: { clay: 1, wood: 1 }, makes: {}, householdOutput: 'jar', result: 'fired a larder jar' },
+  fireJug: { site: 'oven', label: 'Firing a serving jug', task: 'firing a jug', duration: 62, indoors: true,
+    takes: { clay: 1, wood: 1 }, makes: {}, localOutput: 'jug', result: 'fired a serving jug' },
+};
+
+export const remainingCommonCommodities = { ...provisionCommodities, ...farmCommodities, ...materialCommodities, ...craftCommodities };
 export const commodities = { ...breadCommodities, ...leatherCommodities, ...wildFoodCommodities, ...basketryCommodities,
   ...remainingCommonCommodities };
 export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs,
-  ...provisionJobs, ...farmJobs, ...materialJobs, ...householdSupplyJobs, trade: peddlerTrade, brewAle };
+  ...provisionJobs, ...farmJobs, ...materialJobs, ...householdSupplyJobs, ...craftJobs, trade: peddlerTrade, brewAle };
 
 const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);

@@ -8,6 +8,7 @@ import { canOrderShoes, canPromiseShoes, cobblerJob, cobblerOf, shoeCustomer, sh
 import { knownWildPatch } from './wild-forage.mjs';
 import { knownEastFishingBank } from './foraging.mjs';
 import { basketCustomer, basketJob, basketRequest } from './basketry.mjs';
+import { craftAt, craftCustomer, craftItem, craftRequest, isCraftOrder, noteCraftRequest } from './crafts.mjs';
 import { breadCommodities, breadJobs, breadQuantity } from './commodities.mjs';
 
 const supplies = {
@@ -64,12 +65,17 @@ function knownFacts(actor) {
 
 const newest = (own, reported) => !own || (reported && reported.minute > own.minute) ? reported : own;
 
-export function knownStores(actor) {
-  return newest(actor.observations?.ovenStores, actor.reports?.oven?.fact);
-}
+export { knownStores } from './observations.mjs';
 
-export function socialContext(actor, minute) {
-  const heard = Object.values(actor.reports || {}).map(({ fact, from, heardAt }) => ({
+export function socialContext(actor, minute, menu) {
+  // Retain every witness chain in the resident record. A busy resident needs
+  // the reports behind today's choices and fresh news, not weeks of old stock
+  // counts on every errand. Include explicit evidence for a late confirmation.
+  const offers = menu && [...menu.values()];
+  const needed = new Set(offers?.map(a => a.fact?.id).filter(Boolean));
+  const heard = Object.values(actor.reports || {}).filter(({ fact, heardAt }) =>
+    !menu || needed.has(fact.id) || heardAt > (actor.decidedAt ?? minute - 180) ||
+    (minute - heardAt <= 180 && minute - fact.minute <= 1440)).map(({ fact, from, heardAt }) => ({
     account: fact.text, witnessedBy: fact.observer, observed: villageTime(fact.minute), toldBy: from, heard: villageTime(heardAt)
   }));
   const requests = Object.values(actor.helpBook || {}).filter(r => minute <= r.due).map(r => {
@@ -86,7 +92,9 @@ export function socialContext(actor, minute) {
       } }) };
   });
   const last = actor.observations?.lastWork;
-  const past = (actor.requestMemories || []).slice(-3).reverse().map(r => ({
+  const history = (actor.requestMemories || []).slice(-3).reverse();
+  const past = history.filter((r, i) => !menu || r.confirmation?.heardAt > (actor.decidedAt ?? minute - 180) ||
+    (i === 0 && (r.due >= minute - 1440 || offers.some(a => a.friendId === r.helperId || a.friendId === r.askerId)))).map(r => ({
     requester: r.asker, helper: r.helper, terms: r.terms, due: villageTime(r.due), status: r.status,
     ...(r.status === 'unconfirmed' && { account: 'The deadline passed without word of the outcome.' }),
     ...(r.confirmation && { witnessedBy: r.helper, witnessed: villageTime(r.confirmation.observedAt),
@@ -148,9 +156,17 @@ export function repairConversationChoices(actor, state, menu) {
       friendId: maker.id, onSpot: near(actor, maker), remaining: 2, item: 'basket'
     });
   }
+  const commission = craftRequest(actor, state);
+  if (commission && canContact(actor, commission.maker, world.minute)) {
+    const { maker, item, terms, site } = commission, target = maker.action.target;
+    menu.set(['ask', maker.id, item, site, target].join(':'), {
+      kind: 'conversation', verb: 'ask', label: 'Ask ' + maker.name + ' to ' + terms, target,
+      friendId: maker.id, onSpot: near(actor, maker), remaining: 2, item, orderSite: site,
+    });
+  }
   for (const r of Object.values(actor.helpBook || {})) {
     if (r.helperId !== actor.id || r.status !== 'asked' || r.due < world.minute) continue;
-    if (r.job !== bedJob && !shoeCustomer(state, actor, r) && !basketCustomer(state, actor, r)) continue;
+    if (r.job !== bedJob && !shoeCustomer(state, actor, r) && !basketCustomer(state, actor, r) && !craftCustomer(state, actor, r)) continue;
     const asker = actors.find(other => other.id === r.askerId);
     if (!asker || !canContact(actor, asker, world.minute)) continue;
     const terms = r.job === bedJob ? 'repair the bed' : r.terms;
@@ -380,6 +396,17 @@ export function finishConversation(actor, state, emit) {
     (world.helpRequests ??= {})[id] = agreement;
     actor.lastShoeOrderAt = minute;
     text = actor.name + ' asked ' + other.name + ' to re-sole a pair of worn shoes by ' + villageTime(agreement.due) + '.';
+  } else if (verb === 'ask' && craftItem(item)) {
+    const order = craftRequest(actor, state, item);
+    if (other !== order?.maker || order.site !== actor.action.orderSite) {
+      return missedConversation(actor, minute, emit, 'that order was no longer needed or possible');
+    }
+    const id = [actor.id, other.id, item, minute].join('-');
+    agreement = { id, askerId: actor.id, asker: actor.name, helperId: other.id, helper: other.name,
+      item, job: order.job, site: order.site, terms: order.terms, since: minute, due: minute + 3 * 1440, status: 'asked' };
+    (world.helpRequests ??= {})[id] = agreement;
+    noteCraftRequest(world, agreement);
+    text = actor.name + ' asked ' + other.name + ' to ' + order.terms + ' by ' + villageTime(agreement.due) + '.';
   } else if (verb === 'ask' && item === 'basket') {
     const basket = basketRequest(actor, state);
     if (other !== basket?.maker) return missedConversation(actor, minute, emit, 'a new basket order was no longer needed or possible');
@@ -409,6 +436,9 @@ export function finishConversation(actor, state, emit) {
     }
     if (request.job === basketJob && !basketCustomer(state, actor, request)) {
       return missedConversation(actor, minute, emit, 'the household no longer needed that basket order');
+    }
+    if (isCraftOrder(request) && craftCustomer(state, actor, request) !== other) {
+      return missedConversation(actor, minute, emit, 'that order was no longer needed');
     }
     request.status = verb === 'accept' ? 'accepted' : 'declined';
     agreement = request;
@@ -452,10 +482,12 @@ export function recordPrivateReview(actor, minute, emit) {
 export function settleHelp(actor, { world, actors }, delta, emit) {
   const r = world.helpRequests?.[actor.action.commitmentId];
   if (!r || r.helperId !== actor.id || r.status !== 'accepted' || world.minute > r.due) return;
-  const customer = [cobblerJob, basketJob].includes(r.job) && actors.find(person => person.id === r.askerId);
+  const crafted = isCraftOrder(r);
+  const customer = (crafted || [cobblerJob, basketJob].includes(r.job)) && actors.find(person => person.id === r.askerId);
   const completed = r.job === bedJob ? actor.action.target === r.site && world.cottages?.[r.site]?.brokenBed === false
     : r.job === cobblerJob ? customer?.shoeRepairReady?.orderId === r.id
     : r.job === basketJob ? actor.action.job === basketJob && world.cottages?.[r.site]?.basket?.uses > 0
+    : crafted ? actor.action.job === r.job && actor.action.target === r.site && craftAt(world, r.item, r.site)?.orderId === r.id
       : delta[r.item] >= r.quantity;
   if (!completed) return;
   r.status = 'kept';
@@ -464,7 +496,14 @@ export function settleHelp(actor, { world, actors }, delta, emit) {
   actor.helpBook[r.id].proof = actor.observations.lastWork;
   if (customer) {
     saveRequest(customer, r);
-    learn(customer, world.minute, r.job === basketJob ? 'their household has a sound foraging basket' : 'their shoes are ready at the cobbler’s cottage');
+    if (crafted) {
+      const proof = actor.name + ' delivered the promised ' + r.item + '.';
+      rely(customer, actor.id, 4, world.minute, proof);
+      warm(customer, actor.id, 2, world.minute, proof);
+      remember(customer, world.minute, proof, [customer.id, actor.id], 'work', { requestId: r.id });
+    }
+    learn(customer, world.minute, crafted ? 'the ' + r.item + ' was delivered'
+      : r.job === basketJob ? 'their household has a sound foraging basket' : 'their shoes are ready at the cobbler’s cottage');
   }
   delete world.helpRequests[r.id];
   const text = actor.name + ' completed the promised shift for ' + r.asker + '.';

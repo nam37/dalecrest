@@ -6,6 +6,7 @@ import { actionBody } from './decisions.mjs';
 import { cobblerJob } from './engine/footwear.mjs';
 import { YEAR } from './engine/lives.mjs';
 import { grownChild } from './engine/people.mjs';
+import { tick as tickCivic } from './engine/civic.mjs';
 import { place } from './engine/roads.mjs';
 import { createVillage, stepVillage } from './sim.mjs';
 
@@ -171,6 +172,77 @@ test('both pupils need recent attendance, time to play and a free hall', () => {
   assert.ok(base.children.every(child => !child.writing && child.action.kind !== 'practice'));
   runChildren(base.village, 890);
   assert.equal(base.world.school.lastPractice, undefined);
+});
+
+const savedVillage = state => JSON.parse(JSON.stringify(state));
+function advanceBirthday(village, pupil) {
+  const dawn = Math.ceil((pupil.born + 14 * YEAR - 360) / DAY) * DAY + 360;
+  village.world.minute = dawn - 1;
+  const events = stepVillage(village, { minutes: 1, externalActions: true });
+  assert.ok(events.some(e => e.outcome?.life === 'grown' && e.actorIds.includes(pupil.id)));
+  return village.actors.find(a => a.id === pupil.id);
+}
+
+test('old boards survive two birthdays and a restart without a second credit or invented literacy', () => {
+  const { village, home, children } = taughtPair();
+  runChildren(village, 900);
+  for (const child of children) delete child.schoolmates;
+  const [jo, ed] = children;
+  const copy = savedVillage(village);
+  const older = advanceBirthday(copy, jo);
+  assert.deepEqual(older.writing, jo.writing);
+  assert.equal(older.lastLessonAt, jo.lastLessonAt);
+  assert.equal(older.schoolmates[0].sessions, 1);
+  assert.equal(older.relationships[ed.id], undefined);
+  assert.equal(copy.world.cottages[home].children[0].schoolmates[0].sessions, 1);
+  const restored = savedVillage(copy);
+  const younger = advanceBirthday(restored, ed);
+  const first = restored.actors.find(a => a.id === jo.id);
+  assert.equal(younger.writing.complete, false);
+  assert.equal(younger.relationships[jo.id], 34);
+  assert.equal(first.relationships[ed.id], 34);
+  assert.equal(first.evidence.at(-1).minute, jo.writing.at);
+  assert.equal(first.evidence.at(-1).about, ed.id);
+  assert.equal(younger.schoolTeacher, undefined);
+  const fresh = savedVillage(restored);
+  stepVillage(fresh, { minutes: 1, externalActions: true });
+  assert.equal(fresh.actors.find(a => a.id === ed.id).relationships[jo.id], 34);
+  const reused = savedVillage(copy);
+  reused.actors.find(a => a.id === jo.id).born -= YEAR;
+  assert.equal(advanceBirthday(reused, ed).relationships[jo.id], undefined);
+});
+
+test('finishing a name makes the record once and only a pupil who attends can sign a moot roll', () => {
+  const { village, children, world } = taughtPair();
+  runChildren(village, 900);
+  world.minute = 4 * DAY + 720;
+  for (const child of children) child.lastChoreDay = 4;
+  const events = runChildren(village, 940).filter(e => e.outcome.writing);
+  assert.deepEqual(events.map(e => e.outcome.letters), ['Jo', 'Ed']);
+  assert.equal(children[0].schoolmates[0].sessions, 2);
+  const copy = savedVillage(village);
+  const grown = advanceBirthday(copy, children[0]);
+  const { minute } = copy.world;
+  copy.world.proposals = [];
+  copy.world.moot = { at: minute, tries: 0 };
+  const recorded = [];
+  const tick = () => tickCivic(copy, (type, text, ids, outcome) => {
+    if (outcome?.writing) recorded.push({ text, ids, outcome });
+  }, () => 0.5);
+  grown.action = { kind: 'meeting', phase: 'travelling', target: 'hall', remaining: 45 };
+  tick();
+  assert.equal(grown.signedRoll, undefined);
+  grown.action.phase = 'working';
+  const other = copy.actors[0];
+  other.action = { ...grown.action };
+  other.writing = { letters: 'A', complete: false };
+  tick();
+  tick();
+  assert.equal(recorded.length, 1);
+  assert.deepEqual(recorded[0].ids, [grown.id]);
+  assert.equal(recorded[0].outcome.name, 'Jo');
+  assert.equal(grown.signedRoll.minute, minute);
+  assert.equal(other.signedRoll, undefined);
 });
 
 test('action requests give a parent recent facts about individual children in their own household', () => {

@@ -110,12 +110,30 @@ test('PostgreSQL keeps the long lists apart, writes only those that change and r
     recordSitting(resident, minute, 'angle');
     delete resident.action.decisionTraceId;
     await store.writeResident(pool, resident);
+    // A previously retired live trial keeps its history, without restarting
+    // the countdown on reconfiguration or a subsequent server restart.
+    await pool.query(`UPDATE dalecrest.world SET state=state ||
+      '{"happeningsPilot":{"start":0,"end":30},"happeningsUntil":30}'::jsonb WHERE id=1`);
     process.env.VILLAGE_HAPPENINGS = '1';
     process.env.VILLAGE_INTERESTS = '1';
     await db.initialize();
+    await db.initialize();
+    await pool.query(`INSERT INTO dalecrest.events(minute, kind, actor_ids, description, outcome, salience) VALUES
+      (1,'work','{agnes}','Ordinary work','{"job":"harvest"}',1),
+      (2,'social','{agnes}','A song','{"happening":"pastime"}',2),
+      (3,'social','{agnes}','Old company','{"custom":"formed"}',4),
+      (4,'work','{agnes}','A fresh pot','{"craft":"jar"}',3),
+      (5,'life','{agnes}','Signed the roll','{"writing":"signed"}',3)`);
+    const moments = await db.recentEvents('happenings');
+    assert.deepEqual(moments.slice(0, 4).map(e => e.text), ['Signed the roll', 'A fresh pot', 'Old company', 'A song']);
+    assert.ok(!moments.some(e => e.text === 'Ordinary work' || Object.hasOwn(e, 'outcome')));
+    assert.ok((await db.recentEvents('work')).some(e => e.text === 'Ordinary work'));
     assert.deepEqual((await store.readResident(pool, 'agnes')).interestHistory, resident.interestHistory);
     const feed = publicVillage(await db.snapshot({ parts: FEED_PARTS }));
     assert.equal(feed.world.interests, true);
+    assert.equal(feed.world.happenings, true);
+    assert.equal(feed.world.happeningsUntil, undefined);
+    assert.equal(feed.world.happeningsPilot.end, 30);
     const visible = feed.actors.find(a => a.id === 'agnes');
     assert.equal(visible.interestHistory, undefined);
     assert.match(visible.interests[0].detail, /over another pastime once/);

@@ -1,4 +1,5 @@
 import { hash2 } from './geom.mjs';
+import { familiarSeat } from './customs.mjs';
 import { place } from './roads.mjs';
 import { daylight, weatherAt } from './seasons.mjs';
 import { duringWorkHours, feastOn, repairLoss } from './workday.mjs';
@@ -46,17 +47,23 @@ export function companyVenue(actor, { world, actors, map }, venues) {
   const meal = time < 480 || (time >= 690 && time < 840) || time >= 1050;
   const previous = actor.action.previous ?? (actor.action.remaining <= 0 ? actor.action : null);
   const options = [];
+  const familiar = new Map();
+  for (const id of venues) {
+    const seat = familiarSeat(actor, world, id);
+    if (seat && !busyForVisits(actor, actors, id)) familiar.set(id, seat);
+  }
   for (const id of venues) {
     if (busyForVisits(actor, actors, id)) continue;
     const site = place(map, id);
     if (!site) continue;
     const near = Math.hypot(actor.position.x - site.at[0], actor.position.y - site.at[1]) <= 3;
     const repeat = previous?.target === id && ['leisure', 'social'].includes(previous.kind);
-    if (near && !repeat && (id !== 'green' || !shelter)) return id;
+    if (near && !repeat && (id !== 'green' || !shelter) && (!familiar.size || familiar.has(id))) return id;
     let weight = id === 'green' ? (shelter ? 1 : 5)
       : id === 'hall' ? (meal || shelter ? 5 : 2)
         : (dark || actor.traits.includes('gregarious') ? 10 : 6);
     if (repeat) weight *= 0.4;
+    else weight *= 1 + 4 * (familiar.get(id)?.appeal ?? 0);
     options.push({ id, weight });
   }
   let draw = hash2(map.seed, actor.born, Math.floor(minute / 60)) * options.reduce((n, o) => n + o.weight, 0);

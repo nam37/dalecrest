@@ -28,6 +28,18 @@ export const breadDraw = (actor, world) => ({ bread: Math.max(1, drawable(actor,
 
 const storedPortions = cottage => larderFoods.reduce((sum, item) => sum + batchTotal(cottageBatches(cottage, item)), 0);
 
+// A loaf already set aside for a child can stay in the larder when the adult
+// has another meal available. Use the same head count as the morning meal.
+export function breakfastLoaves(cottage, minute) {
+  const kids = eatingChildren(cottage, minute);
+  return kids ? Math.max(0, kids - storedPortions(cottage)) : 0;
+}
+
+// Missing breakfast is a memory for the day. The need for another trip
+// ends as soon as someone brings home enough for tomorrow.
+export const breakfastStillShort = (cottage, minute) =>
+  cottage?.hungry > 0 && (cottage.larder ?? 0) < breakfastLoaves(cottage, minute);
+
 export function foodDraw(actor, world, item) {
   const cottage = world.cottages?.[actor.home];
   if (!cottage) return 0;
@@ -80,8 +92,12 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
   // A household with children lays in their bread before morning. Anyone else draws it when they eat.
   const kids = eatingChildren(cottage, world.minute);
   if (map && storehouseOf(map) && cottage.larder < kids + 1 && drawable(actor, world) >= 1) {
-    offer('fetchBread', STOREHOUSE, 30 + kids * 8 - weary, 'There ' + (cottage.larder === 1 ? 'is one loaf' : 'are ' + cottage.larder + ' loaves')
-      + ' in the larder at home, and the household’s bread is due at the storehouse.');
+    const needed = cottage.larder < breakfastLoaves(cottage, world.minute);
+    offer('fetchBread', STOREHOUSE, (needed ? 57 : 30) + kids * 8 - weary,
+      needed ? 'The children need bread for breakfast. Our loaves are due at the storehouse.'
+        : 'There ' + (cottage.larder === 1 ? 'is one loaf' : 'are ' + cottage.larder + ' loaves')
+          + ' in the larder at home, and the household’s bread is due at the storehouse.',
+      needed ? { householdBreakfast: true, label: 'Bringing home bread for the children’s breakfast' } : {});
   }
   if (map && storehouseOf(map) && drawable(actor, world) < 1 && foodDraw(actor, world, 'preserved') >= 1) {
     offer('fetchPreserved', STOREHOUSE, 34 + kids * 8 - weary, 'The children need breakfast, and there is preserved food at the storehouse.');

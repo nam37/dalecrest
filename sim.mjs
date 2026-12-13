@@ -8,11 +8,13 @@ import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civ
 import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { recogniseSchoolmates } from './engine/schooldays.mjs';
+import { familiarSeat, recordCompany, shareCustom, tendCustoms } from './engine/customs.mjs';
 import { rememberHall } from './engine/hall.mjs';
 import { restoreLandmarks, useLandmarks } from './engine/landmarks.mjs';
 import { dawnLives, finishLifeConversation, lifeChoices, lifeVerbs, maybeCourt, normalizeLife, tickLives, tooIll } from './engine/lives.mjs';
 import * as standing from './engine/standing.mjs';
-import { atOven, inspectOven, observeGrain } from './engine/observations.mjs';
+import { atOven, BATCH_COUNT, inspectOven, observeGrain } from './engine/observations.mjs';
 import { requestIsOpen } from './engine/request-review.mjs';
 import { appointReporter, reportingGoal, offerReporting, takeFieldNotes } from './engine/reporting.mjs';
 import { finishSongSession, offerSongwriting, prepareSongwriter, songwritingWindow } from './engine/songwriting.mjs';
@@ -25,11 +27,12 @@ import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, 
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
 import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, commodityJobs, coverCommodityReport,
   juniperSeasoning, leatherCommodities, materialCommodities, materialJobs, numberWords, provisionCommodities,
-  remainingCommonCommodities, wildFoodCommodities } from './engine/commodities.mjs';
+  craftJobs, remainingCommonCommodities, wildFoodCommodities } from './engine/commodities.mjs';
+import { beforeFeast, craftBatch, craftItem, deliverCraft, isCraftOrder, lightHall, stockMaterials, useMaterials } from './engine/crafts.mjs';
 import { closeCommodityBalance, openCommodityBalance } from './engine/commodity-balances.mjs';
 import { catalogObstacle, catalogRecipe, catalogWork, customFood, customFoods, finishCatalogWork,
   offerCatalogWork } from './engine/custom-commodities.mjs';
-import { breadDraw, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
+import { breadDraw, breakfastLoaves, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
 import { dawnVisitors, tickVisitors } from './engine/visitors.mjs';
@@ -332,7 +335,7 @@ function choose(actor, state, menu, diagnostics) {
     if (menu) {
       const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') ||
         (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target,
-        extra.job === cobblerJob ? extra.commitmentId : extra.commodity].filter(Boolean).join(':');
+        extra.job === cobblerJob || Object.hasOwn(craftJobs, extra.job) ? extra.commitmentId : extra.commodity].filter(Boolean).join(':');
       menu.set(id, { kind, label, target, remaining: duration, ...extra });
       return;
     }
@@ -390,10 +393,12 @@ function choose(actor, state, menu, diagnostics) {
       const { kind, label, target, remaining, verb, ...extra } = action;
       const shoes = action.item === 'shoes' || actor.helpBook?.[action.requestId]?.job === cobblerJob;
       const basket = action.item === 'basket' || actor.helpBook?.[action.requestId]?.job === basketJob;
-      const ask = shoes ? 40 + (actor.traits.includes('gregarious') ? 6 : 0) : basket ? 51 : 46;
+      const craft = craftItem(action.item) || isCraftOrder(actor.helpBook?.[action.requestId]);
+      const ask = shoes ? 40 + (actor.traits.includes('gregarious') ? 6 : 0) : basket ? 51 : craft ? 55 : 46;
       const score = verb === 'ask' ? ask + (action.onSpot ? 12 : 0) : verb === 'accept' ? 72 : 40;
       offer(kind, label, target, remaining, score - weary, shoes ? 'There is a pair of worn shoes that needs mending.'
         : basket ? 'A sound basket would help bring more forage home in one trip.'
+          : craft ? 'There is a neighbour who needs a piece of work done.'
           : 'There is a broken bed that needs attention.', { verb, ...extra });
     }
   }
@@ -407,14 +412,23 @@ function choose(actor, state, menu, diagnostics) {
   // Every count asks for a fresh choice. Once a recount within the hour has found the same stores, a
   // third tells nothing new: a baker with nothing to bake once counted again and again and spent her
   // hour's tokens. A single recount, such as a requester checking on promised work, is still offered.
-  const countedTwice = seen?.site === oven?.id && seen.recount && world.minute - seen.minute < 60;
+  const recount = seen && seen.site === oven?.id && seen.recount;
+  const countedTwice = recount && world.minute - seen.minute < 60;
   // Anyone else counts the oven once a day at most, unless a request they are party to is open: then a
   // count is how a requester learns whether promised work arrived.
-  const party = Object.values(actor.helpBook || {}).some(r => (r.askerId === actor.id || r.helperId === actor.id) && requestIsOpen(r));
+  const party = Object.values(actor.helpBook || {}).some(r => (r.askerId === actor.id || r.helperId === actor.id) &&
+    requestIsOpen(r) && (r.item === 'flour' || r.item === 'wood') && (r.since >= (seen?.minute ?? -1) ||
+      world.minute - (seen?.minute ?? -Infinity) >= BAKE_FROM_COUNT));
   // A routine baker's count helps when a batch could be made. A request may still need its own check.
   const batch = batchAt('bake', jobs.bake, world, oven?.id);
   const batchFits = !batch.blocked && world.supplies.bread <= world.capacity.bread - batch.makes.bread;
-  const curious = party || (actor.trade === 'bake' ? tradeOpen('bake', world.minute) && batchFits
+  // If two counts confirmed there is not even a batch of flour, give the
+  // mill half a working day. An open request or fresh news can bring us back
+  // sooner. Never look through the mill wall to find out if it has delivered.
+  const milled = actor.reports?.work?.fact;
+  const waitingForFlour = recount && seen.flour < jobs.bake.takes.flour && world.minute - seen.minute < 360 &&
+    known.minute <= seen.minute && !(milled?.minute > seen.minute && milled.produced?.flour > 0);
+  const curious = party || (actor.trade === 'bake' ? !waitingForFlour && tradeOpen('bake', world.minute) && batchFits
     : seen?.site !== oven?.id || world.minute - seen.minute >= 1440);
   if (oven && !countedTwice && curious) {
     const canBake = jobsHere.some(job => job.key === 'bake');
@@ -426,9 +440,12 @@ function choose(actor, state, menu, diagnostics) {
   // household's allowance and eaten at home; salt fish and cooked food are served at the hall.
   if (hunger >= MEAL_FLOOR) {
     const cottage = world.cottages?.[actor.home];
-    if (storehouseOf(map) && drawable(actor, world) >= 1) offer('food', cottage ? 'Drawing the household’s bread at the storehouse' : 'Drawing my bread at the storehouse',
+    const draw = storehouseOf(map) && drawable(actor, world) >= 1;
+    if (draw) offer('food', cottage ? 'Drawing the household’s bread at the storehouse' : 'Drawing my bread at the storehouse',
       STOREHOUSE, 17, hunger * 1.35 - 16 - (cottage?.larder >= 1 ? 8 : 0), 'The day’s bread is due at the storehouse and my hunger is ' + Math.round(hunger) + ' out of 100.', { meal: 'draw' });
-    if (cottage?.larder >= 1) offer('food', 'Eating bread at home', actor.home, 15, hunger * 1.35 - 12,
+    const reserved = cottage?.larder <= breakfastLoaves(cottage, world.minute) &&
+      (draw || world.supplies.cooked > 0 || world.supplies.preserved > 0 || Object.keys(produceFoods).some(item => world.supplies[item] > 0));
+    if (cottage?.larder >= 1 && !reserved) offer('food', 'Eating bread at home', actor.home, 15, hunger * 1.35 - 12,
       'There is bread in the larder at home.', { meal: 'larder', indoors: true });
     if (spareFood(cottage, 'preserved', world.minute) >= 1) {
       offer('food', 'Eating preserved food at home', actor.home, 15, hunger * 1.35 - 12,
@@ -491,7 +508,9 @@ function choose(actor, state, menu, diagnostics) {
     }
     if (!workplaceVisit && ['green', 'hall', 'alehouse'].includes(site.kind) && busyForVisits(actor, actors, site.id)) continue;
     const recent = actor.memories.slice(-5).some(m => m.kind === 'social' && m.actorIds.includes(other.id));
-    const appeal = (actor.relationships[other.id] || 0) * 0.35 + desireWeight(actor, 'social', other.id) + (recent ? 6 : 0)
+    const seat = !workplaceVisit && familiarSeat(actor, world, site.id);
+    const habit = seat && seat.friend.id === other.id && seat.friend.arrived === (other.arrived ?? 0) ? seat.appeal * 6 : 0;
+    const appeal = (actor.relationships[other.id] || 0) * 0.35 + desireWeight(actor, 'social', other.id) + (recent ? 6 : 0) + habit
       - Math.hypot(site.at[0] - actor.position.x, site.at[1] - actor.position.y) * 0.17 + random(world) * 16;
     if (appeal > best) { best = appeal; visit = { label, target: site.id, duration, extra, name: other.name }; }
   }
@@ -698,6 +717,8 @@ function recordWork(actor, minute, emit, text, status, stockDelta, { reason, del
   const outcome = tracksShift(action) || action.commitmentId || completedCommodityWork || delivery ? {
     job: action.catalogTask ?? action.job, site: action.workedAt ?? action.target, workerId: actor.id, helperIds: action.helpers || [],
     status, stockDelta, ...(reason && { reason }),
+    ...(Object.hasOwn(craftJobs, action.job) && { craft: action.parcel || action.job }),
+    ...(action.feastBake && { craft: 'honeyBread', feast: action.feastBake.feast }),
     ...(action.basis && { basis: action.basis.kind }),
     traceId: action.basis?.trace ?? action.decisionTraceId ?? null,
     ...(action.commitmentId != null && { commitmentId: action.commitmentId }),
@@ -781,6 +802,8 @@ function finishShift(actor, state, emit, sky) {
   if (key === 'fetchBread') spec = { ...spec, takes: breadDraw(actor, world) };
   const drawnFood = foodDrawJobs[key];
   if (drawnFood) spec = { ...spec, takes: { [drawnFood]: foodDraw(actor, world, drawnFood) } };
+  const feastBake = key === 'bake' && beforeFeast(actor, world);
+  if (feastBake) spec = { ...spec, takes: { ...spec.takes, honey: 1 } };
   if (juniperSeasoning.jobs.includes(key) && world.supplies.juniper >= juniperSeasoning.quantity) {
     spec = { ...spec, takes: { ...spec.takes, juniper: juniperSeasoning.quantity }, result: spec.result + ' and seasoned it with juniper' };
   }
@@ -789,6 +812,7 @@ function finishShift(actor, state, emit, sky) {
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
   const localObstacle = item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
+  if (!localObstacle && Object.hasOwn(craftJobs, key)) job = { ...job, makes: craftBatch(world, key) };
   const obstacle = job.blocked || localObstacle || stockObstacle(world, job);
   if (obstacle) {
     if (key === 'hunt' || key === 'fish') finishForageShift(actor, world, job.result);
@@ -800,13 +824,18 @@ function finishShift(actor, state, emit, sky) {
     world.fields[target] -= job.makes.grain;
   }
   const stockDelta = {}, ingredients = {};
-  const larder = drawnFood ? cottageBatches(world.cottages[actor.home], drawnFood, true) : undefined;
+  const cottage = drawnFood && world.cottages[actor.home];
+  const larder = drawnFood ? cottageBatches(cottage, drawnFood, true) : undefined;
+  const jar = cottage?.jar?.uses > 0 && drawnFood !== 'preserved';
+  const sources = useMaterials(world, job.takes);
+  if (sources.length) actor.action.sources = sources;
   for (const [item, quantity] of Object.entries(job.takes || {})) {
     stockDelta[item] = -quantity;
-    for (const [source, amount] of Object.entries(takeStock(world, item, quantity, larder))) {
+    for (const [source, amount] of Object.entries(takeStock(world, item, quantity, larder, jar ? 1440 : 0))) {
       ingredients[source] = (ingredients[source] || 0) + amount;
     }
   }
+  if (key === 'bake') inspectOven(actor, place(state.map, target), world, emit, BATCH_COUNT);
   const origins = job.foodSource ? { [job.foodSource]: 1 } : foodMix(ingredients);
   // Stock carried to the hall or Storehouse is available there once the shift delivers it.
   const store = job.delivery ? place(state.map, job.delivery) : storehouseOf(state.map), carried = {};
@@ -824,9 +853,28 @@ function finishShift(actor, state, emit, sky) {
   let result = key === 'keep' ? keepShelves(actor, world, state.actors)
     : Object.hasOwn(breadJobs, key) ? breadWorkResult(key, job)
       : finishVillageWork(actor, state, job) || finishForageShift(actor, world, job.result);
+  if (drawnFood && drawnFood !== 'preserved') cottage.lastLarderFill = minute;
+  if (jar) {
+    cottage.jar.last = minute;
+    result += --cottage.jar.uses ? ', sealed to keep an extra day' : ', the last filling before the jar cracked';
+  }
+  if (feastBake) {
+    actor.action.feastBake = feastBake;
+    result += ', sweetened with honey for ' + feastBake.feast;
+  }
   if (job.wornBuilding) {
     if (key === 'draw') result = 'filled ' + numberWords(job.makes.water) + ' buckets at the well';
     result += ', the ' + job.wornBuilding + ' being in poor repair';
+  }
+  const order = world.helpRequests?.[actor.action.commitmentId];
+  if (isCraftOrder(order) && order.job === key) {
+    actor.action.parcel = order.item;
+    recordWork(actor, minute, emit, actor.name + ' ' + result + ' for ' + order.asker + ' and set out to deliver it.',
+      'produced', stockDelta);
+    Object.assign(actor.action, { label: 'Delivering the ' + order.item + ' for ' + order.asker,
+      target: order.site, phase: 'travelling', remaining: 1, carrying: {}, workedAt: target, indoors: false });
+    delete actor.action.path;
+    return;
   }
   if (Object.keys(carried).length) {
     // Book inputs at the worksite and outputs when the worker reaches the shelves.
@@ -851,6 +899,11 @@ function finishShift(actor, state, emit, sky) {
 // The record of a finished shift, its credit and what the worker now knows.
 function settleShift(actor, state, emit, text, stockDelta, key, delivery, basketUse) {
   const { world } = state;
+  if (Object.hasOwn(craftJobs, key)) stockMaterials(actor, world, stockDelta);
+  if (actor.action.feastBake && stockDelta.bread > 0) {
+    (world.crafts ??= {}).bake = { ...actor.action.feastBake, at: world.minute, id: actor.id, name: actor.name,
+      ...(actor.action.sources && { from: actor.action.sources }), loaves: stockDelta.bread };
+  }
   const repairCustomer = key === shoeJob ? actor : key === cobblerJob
     ? state.actors.find(resident => resident.id === world.helpRequests[actor.action.commitmentId].askerId) : null;
   const repairWait = shoeRepairWait(repairCustomer, world.minute);
@@ -865,6 +918,9 @@ function settleShift(actor, state, emit, text, stockDelta, key, delivery, basket
 
 const GOODS = { cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
   willow: ['bundle of willow rods', 'bundles of willow rods'],
+  fleece: ['bundle of fleece', 'bundles of fleece'], yarn: ['skein of yarn', 'skeins of yarn'],
+  clay: ['lump of clay', 'lumps of clay'], candles: ['candle', 'candles'], wax: ['cake of beeswax', 'cakes of beeswax'],
+  honey: ['pot of honey', 'pots of honey'],
   peas: ['portion of peas', 'portions of peas'], apples: ['apple', 'apples'], mutton: ['portion of mutton', 'portions of mutton'],
   juniper: ['handful of juniper berries', 'handfuls of juniper berries'], bilberries: ['handful of bilberries', 'handfuls of bilberries'], hazelnuts: ['handful of hazelnuts', 'handfuls of hazelnuts'] };
 function goodsWords(goods) {
@@ -875,7 +931,7 @@ function goodsWords(goods) {
 function failDelivery(actor, state, emit, reason) {
   const { action } = actor;
   const delivery = { site: action.target, undelivered: action.carrying };
-  const text = actor.name + ' could not deliver ' + goodsWords(action.carrying) + ' because ' + reason + '.';
+  const text = actor.name + ' could not deliver ' + (action.parcel ? 'the ' + action.parcel : goodsWords(action.carrying)) + ' because ' + reason + '.';
   recordWork(actor, state.world.minute, emit, text, 'blocked', {}, { reason, delivery });
   delete action.carrying;
   delete action.foodOrigins;
@@ -891,6 +947,13 @@ function deliver(actor, state, emit) {
     action.remaining = 1;
     delete action.path;
     return;
+  }
+  if (action.parcel) {
+    const delivered = deliverCraft(actor, state);
+    if (!delivered) return failDelivery(actor, state, emit, 'the order had closed or the customer had moved');
+    delete action.carrying;
+    action.remaining = 0;
+    return settleShift(actor, state, emit, actor.name + ' ' + delivered + '.', {}, action.job, { site: at.id, item: action.parcel });
   }
   const stockDelta = {}, undelivered = {};
   for (const [item, quantity] of Object.entries(action.carrying)) {
@@ -962,8 +1025,8 @@ export function welcomeResidents(state, minimum) {
 // The first person to finish leaves a note on the other diner's current action.
 // Only a second successful serving confirms a shared meal. A walk, an empty
 // larder or an interruption cannot earn credit, and each meal pairs at most once.
-function shareTable(actor, { world, actors }, emit) {
-  const { action } = actor, { minute } = world;
+function shareTable(actor, state, emit) {
+  const { world, actors } = state, { action } = actor, { minute } = world;
   const site = action.target;
   const atTable = seat => seat.kind === 'food' && seat.phase === 'working' && seat.target === site
     && seat.satDown != null && minute - seat.satDown + 1 >= 5;
@@ -985,6 +1048,7 @@ function shareTable(actor, { world, actors }, emit) {
     memory(diner, minute, text, ids, 'social', { source: 'witnessed', place: site });
   }
   emit('social', text, ids, { sharedMeal: true }, site);
+  if (site === 'hall') shareCustom(state, emit, site, 'meal', a, b);
 }
 
 function stepMinute(state, events, externalActions, records, pilot, songDrafts) {
@@ -1001,6 +1065,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   if (dawn) {
     hungryAdults = actors.filter(actor => actor.needs.hunger >= HUNGRY_AT_DAWN).length;
     civic.dawn(state);
+    tendCustoms(state, emit);
     forgetTold(world);
     for (const actor of actors) fade(actor, minute);
     if (happenings.on(world)) { happenings.settleBonds(state); dawnIncidents(state); }
@@ -1033,6 +1098,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (spoiled) emit('village', 'Some cooked food spoiled in the hall’s stores overnight.', [], { spoiled: { cooked: spoiled } }, 'hall');
     missedBreakfasts = dawnLives(state, emit, () => random(world), (child, home) => {
       const grown = grownChild(state, child, home, () => random(world));
+      recogniseSchoolmates(grown, actors);
       grown.desires = inferDesires(grown);
       normalizeGoals(grown, minute);
       actors.push(grown);
@@ -1080,13 +1146,14 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     const resting = action.kind === 'rest' && action.phase === 'working';
     const warm = bite > 0 && byAFire(actor, world);
     const cottage = world.cottages?.[action.target];
-    const poorRest = (bite && !warm && n.cold > 50) || cottage?.brokenBed || (bite && minute >= cottage?.floorDue);
+    const covered = resting && action.target === actor.home && cottage?.blanket;
+    const poorRest = (bite && !warm && !covered && n.cold > 50) || cottage?.brokenBed || (bite && minute >= cottage?.floorDue);
     const recovery = poorRest ? -0.15 : minute >= cottage?.sweepDue ? -0.21 : -0.24;
     // Cold air sharpens the appetite.
     n.hunger = clamp(n.hunger + hungerPerMinute(bite));
     // Nobody sleeps well in a house without a fire.
     n.fatigue = clamp(n.fatigue + (resting ? recovery * (actor.illness ? 0.7 : 1) : (action.kind === 'work' ? 0.074 : 0.043) * (actor.illness ? 1.5 : 1)));
-    n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
+    n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : covered ? -0.12 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
     if (happenings.on(world)) happenings.tickTedium(actor, minute);
     if (action.kind === 'social' && action.friendId && !hostStillThere(action, actors.find(other => other.id === action.friendId), place(map, action.target))) {
@@ -1117,7 +1184,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     }
     if (waitTurn(actor, actors, minute)) {
       if (waitedTooLong(actor, minute)) {
-        endShiftEarly(actor, state, emit, 'blocked', 'the ' + (action.job === 'bake' ? 'oven' : 'millstones') + ' stayed in use too long');
+        endShiftEarly(actor, state, emit, 'blocked', 'the ' + (action.job === 'mill' ? 'millstones' : 'oven') + ' stayed in use too long');
         action.remaining = 0;
       }
       continue;
@@ -1276,8 +1343,11 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
         bond = 4;
       }
     }
+    const beforeMeeting = events.length;
     const met = varied && !raised && meet(actor, other, state, { where, site: here }, emit);
     if (met) {
+      const moment = events[beforeMeeting]?.outcome;
+      if (met !== 'cold' && moment?.happening && moment.tone !== 'sour' && moment.happening !== 'silence') recordCompany(state, emit, actor, other);
       for (const a of [actor, other]) {
         a.needs.loneliness = clamp(a.needs.loneliness - (met === 'cold' ? 10 : 41));
         familiar(a, a === actor ? other.id : actor.id, minute);
@@ -1294,9 +1364,11 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (a.id !== raised?.listenerId) memory(a, minute, text, ids, 'social', details);
     }
     emit(type, text, ids, raised?.details);
+    if (!raised && !shortage) recordCompany(state, emit, actor, other);
     maybeCourt(actor, other, state, emit);
   }
   tickChildren(state, sky, emit);
+  lightHall(state, place(map, 'hall'), emit);
   rememberHall(world, place(map, 'hall'), actors);
   if (externalActions) {
     // An activity that ended this minute is settled now, so routine carries straight on.

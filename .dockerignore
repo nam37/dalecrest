@@ -6,3 +6,6 @@
 !engine/**
 !public/
 !public/**
+!admin-ui/
+!admin-ui/**
+!tools/pilot-report.mjs

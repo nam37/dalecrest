@@ -1,5 +1,5 @@
 import { createMap } from './map.js';
-import { roomReadings, roomCaption } from './rooms.js';
+import { happeningNow, roomReadings, roomCaption } from './rooms.js';
 import { credit, landmarkSite, makingLink, useNote } from './landmarks.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
@@ -17,7 +17,8 @@ import { farmSites, sheepCount } from '/engine/smallholding.mjs';
 import { bindVillageSound } from './village-audio.js';
 import { applyVillageChanges, sameGround } from './village-update.js';
 import { createResidentHeat } from './resident-heat.js';
-import { dayLink, housing, householdLink, mootLink, promiseLink, residentLink } from './record-links.js';
+import { dayLink, housing, householdLink, mootLink, promiseLink, residentAtLink, residentLink } from './record-links.js';
+import { craftStock, householdCrafts, villageCrafts } from './crafts.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, value) => {
@@ -199,16 +200,25 @@ function pupilNotes(pupil) {
   const session = state.world.school?.practice;
   const pair = session?.pupils.includes(pupil.id) ? session.pupils : null;
   if (!writing && !pair && lastLessonAt == null) return [];
-  const notes = block('Letters at the hall');
+  const notes = block(pupil.child ? 'Letters at the hall' : 'School days at the hall');
   if (writing) {
     notes.append(el('div', 'pupil-writing', writing.letters));
     if (writing.complete) notes.append(el('p', 'reason', 'Can write their whole first name.'));
   }
   const partnerId = pair ? pair.find(id => id !== pupil.id) : writing?.partner;
-  const partner = villagePeople.find(person => person.id === partnerId);
+  const saved = pupil.schoolmates?.find(m => m.id === partnerId);
+  const partner = saved || villagePeople.find(person => person.id === partnerId);
   if (pair && partner) notes.append(el('p', 'reason', 'Paired with ' + partner.name + ' for practice.'));
   else if (writing) notes.append(el('p', 'reason', 'Last practised' + (partner ? ' with ' + partner.name : '') + ' on ' + date(writing.at) + '.'));
   if (lastLessonAt != null) notes.append(el('p', 'reason', 'Last lesson attended · ' + date(lastLessonAt)));
+  for (const mate of pupil.schoolmates ?? []) {
+    const row = el('p', 'goal');
+    const person = villagePeople.find(p => p.id === mate.id && p.born === mate.born);
+    row.append(person ? link(person.name, '/#village/' + encodeURIComponent(person.id)) : mate.name,
+      ' · ' + mate.sessions + (mate.sessions === 1 ? ' practice together' : ' practices together'));
+    notes.append(row);
+  }
+  if (pupil.signedRoll) notes.append(el('p', 'reason', 'First signed the moot roll on ' + date(pupil.signedRoll.minute) + '.'));
   return [notes];
 }
 function choose(id) {
@@ -216,6 +226,7 @@ function choose(id) {
   if (!person) return;
   watch(false);
   release();
+  map.watch(null);
   selected=id;
   if (person.child) tab='life';
   const address='#village/'+id+(tab==='heat'?'/heat':'');
@@ -351,6 +362,15 @@ function renderProfile(actor) {
     row.append(el('strong', '', name), el('br'), el('span', 'reason', detail));
     return row;
   })));
+  detail.append(...pupilNotes(actor));
+  const circles = (state.world.customs ?? []).filter(r => r.people.some(p => p.id === actor.id));
+  if (circles.length) detail.append(block('Familiar company', ...circles.map(r => {
+    const friend = r.people.find(p => p.id !== actor.id);
+    const row = el('p', 'goal');
+    row.append(r.title + ' · ', link(friend.name, '/#village/' + encodeURIComponent(friend.id)),
+      el('br'), el('span', 'reason', (state.locations[r.site]?.name || 'Meeting place') + ' · ' + r.days + ' days together · Last ' + date(r.last)));
+    return row;
+  })));
   const { barleyStrip, cottages, fields, minute } = state.world;
   if (barleyStrip?.keeper === actor.id) {
     const { site, moisture, weeds } = barleyStrip;
@@ -376,6 +396,11 @@ function renderProfile(actor) {
   if(actor.illness) household.append(chip('ill','Ill', 'Unwell since '+date(actor.illness.since)), el('p','reason',{hungry:'A fever brought on by hunger',cold:'A chill on the chest',worn:'Exhaustion',age:'An ague of old age'}[actor.illness.cause]+(actor.illness.severity>=2?'. Too ill to work.':'.')));
   if(kids.length) household.append(el('p','goal','Children: '+kids.join(' · ')));
   if(cottage?.basket) household.append(el('p','goal',cottage.basket.uses > 0 ? 'Foraging basket in use' : 'Split foraging basket needs mending'));
+  for (const { title, piece, detail } of householdCrafts(cottage)) {
+    const row = el('p', 'goal');
+    row.append(title + ' by ', link(piece.name, residentAtLink(piece.id, piece.at)), el('br'), el('span', 'reason', detail));
+    household.append(row);
+  }
   if(cottage && Number.isFinite(cottage.woodpile)) {
     const food = [(cottage.larder||0)+' loaves', ...Object.entries(larderFoodStock(cottage)).map(([item, count]) => larderFoodWords(item, count))];
     household.append(el('p','goal','Woodpile at home: '+Math.floor(cottage.woodpile)+' bundles · Larder: '+food.join(', ')
@@ -436,10 +461,12 @@ function renderRooms(rooms) {
 }
 function renderAffairs() {
   const affairs=state.affairs||{works:[],talk:[]}, rows=[];
+  const crafts = villageCrafts(state.world);
+  const orders = Object.values(state.world.helpRequests ?? {}).filter(r => ['jug', 'jar', 'blanket'].includes(r.item));
   const sitting = state.world.moot;
   const panel = $('affairs'), last = affairs.mootHistory?.at(-1);
   const signature = JSON.stringify([affairs.moot, sitting?.attendees?.length, sitting?.ballots?.length,
-    affairs.works, affairs.talk, last?.id, affairs.bylaws, state.world.landmarks]);
+    affairs.works, affairs.talk, last?.id, affairs.bylaws, state.world.landmarks, state.world.customs, orders, crafts]);
   if (panel.dataset.signature === signature) return;
   panel.dataset.signature = signature;
   const opened = new Set([...panel.querySelectorAll('details[open]')].map(detail => detail.dataset.motion));
@@ -459,6 +486,50 @@ function renderAffairs() {
     fill.style.width=Math.round(100*work.done/work.need)+'%'; track.append(fill);
     row.append(el('span','affair-title',work.title+(work.where?' · '+work.where:'')),track,el('span','num',work.done+'/'+work.need));
     rows.push(row);
+  }
+  if (state.world.customs?.length) {
+    const roll = el('details', 'moot-roll');
+    roll.dataset.motion = 'customs';
+    roll.open = opened.has('customs');
+    roll.append(el('summary', '', 'Village customs · ' + state.world.customs.length));
+    for (const r of state.world.customs) {
+      const row = el('p', 'affair-note'), [a, b] = r.people;
+      row.append(el('strong', '', r.title + ' · ' + (state.locations[r.site]?.name || 'Meeting place')), el('br'),
+        link(a.name, '/#village/' + encodeURIComponent(a.id)), ' and ', link(b.name, '/#village/' + encodeURIComponent(b.id)),
+        ' · ' + r.days + ' days together', el('br'), 'First ', link(date(r.first), dayLink(r.first)),
+        ' · Last ', link(date(r.last), dayLink(r.last)));
+      roll.append(row);
+    }
+    rows.push(roll);
+  }
+  if (orders.length || crafts.length) {
+    const roll = el('details', 'moot-roll');
+    roll.dataset.motion = 'crafts';
+    roll.open = opened.has('crafts');
+    roll.append(el('summary', '', 'Village crafts' + (orders.length ? ' · ' + orders.length + ' on order' : '')));
+    for (const r of orders) {
+      const row = el('p', 'affair-note');
+      row.append(link(r.asker + ' asked ' + r.helper + ' to ' + r.terms, promiseLink(r.id)), el('br'),
+        (r.status === 'accepted' ? 'Promised' : 'Awaiting a reply') + ' · Due ' + date(r.due));
+      roll.append(row);
+    }
+    const older = el('details', 'older-crafts');
+    older.dataset.motion = 'older-crafts';
+    older.open = opened.has('older-crafts');
+    let deliveries = 0;
+    for (const { title, piece, detail, household } of crafts) {
+      const row = el('p', 'affair-note');
+      row.append(piece.orderId ? link(title, promiseLink(piece.orderId)) : el('strong', '', title));
+      if (piece.for) row.append(' for ' + piece.for);
+      if (piece.name) row.append(' · ', link(piece.name, residentAtLink(piece.id, piece.at)));
+      row.append(' · ', link(date(piece.at), dayLink(piece.at)), el('br'), detail);
+      (household && ++deliveries > 3 ? older : roll).append(row);
+    }
+    if (deliveries > 3) {
+      older.prepend(el('summary', '', 'Earlier household deliveries · ' + (deliveries - 3)));
+      roll.append(older);
+    }
+    rows.push(roll);
   }
   if (state.world.landmarks?.length) {
     const roll = el('details', 'moot-roll');
@@ -520,6 +591,47 @@ function renderAffairs() {
 const notableEntry = e => (e.salience ?? 3) >= 3;
 const shown = (events, filter) => filter === 'highlights' ? events.filter(notableEntry) : events.filter(e => !filter || e.type === filter);
 let fuller = { filter: null, events: [], version: null, loading: false };
+let nowSignature;
+function renderHappenings() {
+  const live = happeningNow(state.map, state.world, villagePeople);
+  const link = $('happenings-link'), panel = $('happening-now');
+  const count = live.reduce((n, group) => n + group.people.length, 0);
+  const text = 'Happenings' + (count ? ' · ' + count + ' active' : '');
+  if (link.textContent !== text) link.textContent = text;
+  panel.hidden = !count || $('event-type').value !== 'happenings';
+  if (panel.hidden || route !== 'chronicle') return;
+  const signature = JSON.stringify(live);
+  if (signature === nowSignature) return;
+  nowSignature = signature;
+  const heading = el('h2', '', 'Happening now');
+  heading.id = 'happening-title';
+  const rows = live.map(group => {
+    const row = el('div', 'live-activity');
+    const place = state.locations[group.site]?.name;
+    const where = [group.coming && 'On the way', place].filter(Boolean).join(' · ');
+    const names = el('p');
+    for (const person of group.people) {
+      const follow = el('button', 'where', person.name);
+      follow.type = 'button';
+      follow.setAttribute('aria-label', 'Follow ' + person.name + ' in the village');
+      follow.addEventListener('click', () => {
+        watch(false);
+        release();
+        tab = 'life';
+        history.pushState(null, '', '#village/' + person.id);
+        navigate();
+        map.watch({ id: person.id });
+        bringMapIntoView();
+      });
+      if (names.childNodes.length) names.append(', ');
+      names.append(follow);
+    }
+    row.append(el('span', 'eyebrow', where), el('p', 'live-label', group.label), names);
+    return row;
+  });
+  panel.replaceChildren(heading, el('p', 'role', 'Choose a name to follow along in the village.'), ...rows);
+}
+
 async function fullChronicle(filter) {
   const version = state.eventVersion;
   if (fuller.filter === filter && (fuller.loading || fuller.version === version)) return;
@@ -552,6 +664,9 @@ function locate(event) {
     render();
   }
   else map.focus(event);
+  bringMapIntoView();
+}
+function bringMapIntoView() {
   document.querySelector('.map-area').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 function journal(target,events,withDay=false,grouped=false) {
@@ -652,7 +767,10 @@ function render() {
   if(!state)return;
   const {world,actors,events}=state;
   $('title').textContent=names[route];
-  $('summary').textContent={village:actors.length+' residents living and working in a medieval parish.',residents:'The people, trades, and households of Dalecrest.',chronicle:'What has happened lately: the latest 100 notable entries in the village records. Choose a kind to see routine as well.'}[route];
+  renderHappenings();
+  $('summary').textContent={village:actors.length+' residents living and working in a medieval parish.',residents:'The people, trades, and households of Dalecrest.',chronicle:$('event-type').value === 'happenings'
+    ? 'The latest encounters, pastimes, village customs and work made for neighbours.'
+    : 'Up to 100 recent entries. Choose a kind to see everyday events as well as highlights.'}[route];
   // The clock gives the date in full, with its weekday where there is room.
   $('day').textContent=formatDate(world.minute, matchMedia('(max-width: 690px)').matches ? 'full' : 'long');
   $('day').href=dayLink(world.minute);
@@ -720,6 +838,11 @@ function render() {
       amount.append(el('small','',' / '+(world.capacity?.[key]??capacity[key])));
       row.append(el('span','',name),amount);return row;
     }));
+    for (const [name, stock] of craftStock(world)) {
+      const row = el('div', 'supply');
+      row.append(el('span', '', name + ' · hall'), el('strong', '', stock));
+      $('supplies').append(row);
+    }
     const reserve = world.foodReserve;
     if (Number.isFinite(reserve?.readyDays) && Number.isFinite(reserve.unpreparedDays)) {
       $('supplies').append(el('p','affair-note','At dawn · '+reserve.readyDays.toFixed(2)+' days of food ready to eat · '
@@ -753,6 +876,7 @@ function navigate(){
   // #village/agnes opens the village following Agnes.
   const [key,who,record]=location.hash.slice(1).split('/');
   route=Object.hasOwn(names,key)?key:'village';
+  if (route === 'chronicle') $('event-type').value = who === 'happenings' ? 'happenings' : 'highlights';
   if (leaveMissingResident()) return;
   if (route !== 'village') {
     exitMapFullscreen();
@@ -761,7 +885,7 @@ function navigate(){
   else if (record === 'heat' && who) tab = 'heat';
   else if (tab === 'heat') tab = 'life';
   // An address that names a resident is a wish to follow them, so a watch gives way to it.
-  if(who) { selected=who; if(watching) { watching=false; scene=null; director.reset(); map.watch(null); walk?.hold(null); } }
+  if(route === 'village' && who) { selected=who; if(watching) { watching=false; scene=null; director.reset(); map.watch(null); walk?.hold(null); } }
   if (villagePeople.some(person => person.id === selected && person.child)) { tab = 'life'; map.watch({ id: selected }); }
   for(const view of document.querySelectorAll('.view'))view.hidden=view.id!==route;
   for(const link of document.querySelectorAll('nav a')){
@@ -869,7 +993,10 @@ bindVillageSound($('sound'), now => {
   return (viewMode === 'walk' && walk?.soundScene(now)) || map.soundScene(now);
 });
 setInterval(direct,1000);
-$('event-type').addEventListener('change',render);
+$('event-type').addEventListener('change', () => {
+  history.replaceState(null, '', $('event-type').value === 'happenings' ? '#chronicle/happenings' : '#chronicle');
+  render();
+});
 window.addEventListener('hashchange',navigate);
 window.addEventListener('pagehide', disconnect);
 window.addEventListener('pageshow', connect);

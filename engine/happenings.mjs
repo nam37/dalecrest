@@ -349,7 +349,7 @@ export function happeningsContext(actor, world, audit) {
     out.openMatters = open.map(m => m.text);
     if (world.happeningsPilot && audit) audit.happeningMatterIds = open.map(m => m.id);
   }
-  if (actor.keepsakes?.length) out.keepsakes = actor.keepsakes.map(k => k.name);
+  if (actor.keepsakes?.length) out.keepsakes = actor.keepsakes.slice(-2).map(k => k.name);
   if (actor.pursuit) out.pursuit = actor.pursuit.says;
   return out;
 }

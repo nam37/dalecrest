@@ -58,17 +58,33 @@ Select a roof or its name in **Map**, select the building in **Walk**, or use th
 
 On a fair afternoon without a lesson or a rest day, two pupils who attended a lesson within the past week can walk from the green to the hall. They need enough playtime for both walks and 30 minutes together. Each adds one letter of their first name. Chores, hunger, lessons and village business take precedence.
 
+Pupils remember who shared the board. When both grow up, that shared practice gives them a head start as friends. A former pupil who finished their first name can sign the roll at their first moot. Partial names and the dates of real lessons and practice survive birthdays and restarts.
+
 Residents looking for company get one suggestion shaped by the weather, the hour, their recent outings and who is already going. The green still hosts feasts. The alehouse becomes a possibility from 4 pm. A week after the last of three scheduled trial evenings, a gregarious visitor can volunteer again. A new trial needs fresh support and a successful vote. New moots avoid booked pub evenings.
 
-Attendance, writing practice and venue selection run locally. Proposals and votes use the village’s existing decision process and budgets.
+With Happenings active, two people sharing a meal, a visit, a song, a tale or a game at the same venue on different days can start a custom. A return visit around the usual hour becomes more likely. A rift, a departure or a fortnight apart can end the custom. See **Village affairs** or select the room to see who comes back and when.
+
+### Wool, honey and clay
+
+**Village affairs** also shows orders, deliveries and their makers. The goods use real stores. A request needs a willing maker and a delivery to the right home or inn.
+
+* A dry day in May, June or July lets the shepherd shear grown sheep once that year. Loose wool also accumulates through tending the flock. Two skeins of yarn make a blanket that helps a sleeping resident keep warm.
+* Agnes can set two hives in the orchard. After 60 days they can yield honey and wax once each summer. Mabel can use the honey in a batch of bread before a feast. Wax makes candles for evening gatherings in the hall.
+* Mabel gathers river clay and shares the oven with bread bakers. A larder jar keeps newly stored produce for an extra day and cracks after six fills. A serving jug at The Barley Mow lasts eight days of actual use. Households and the keeper can order replacements.
+
+Attendance, writing practice, customs and craft outcomes run locally. Work, conversations, proposals and votes use the village’s existing decision process and budgets.
 
 ## Happenings
 
-Set `VILLAGE_HAPPENINGS=1` and the village gains a life beyond its upkeep. Residents carry feelings about what has happened to them and keepsakes of it. Meetings are no longer only an exchange of news: people joke, quarrel, confide, read the weather, lay wagers and agree to meet. Incidents can arise through the day, such as a ewe in the kitchen garden, a child not home at dusk, a chimney fire, a false tale going round, or a challenge to be met on the green tomorrow at five. Residents can take up pastimes once their work is done, and some set out to make the village a bench or a swing that is there afterwards.
+The live village and [production Compose file](deploy/compose.yaml) use `VILLAGE_HAPPENINGS=1` and `VILLAGE_INTERESTS=1` with no expiry. Open [Chronicle → Happenings](https://dalecrest.trinsicstudios.com/#chronicle/happenings) to follow encounters, school milestones, customs and crafts. The **Happening now** section distinguishes walkers from arrivals. Choose a name to follow that resident in Map or Walk. Generated remarks are off. Running the server directly keeps both features opt-in. Use the same two settings to enable them locally.
 
-Each of these is an option on a resident's menu, and the action model chooses whether to take it, exactly as it chooses their work. The engine decides what comes of it. A resident's panel shows what is on their mind and what they have kept. Leaving the switch unset gives the village as it was: the same seed replays minute for minute.
+Residents carry feelings about what has happened to them and keepsakes of it. Meetings are no longer only an exchange of news: people joke, quarrel, confide, read the weather, lay wagers and agree to meet. Incidents can arise through the day, such as a ewe in the kitchen garden, a child not home at dusk, a chimney fire, a false tale going round, or a challenge to be met on the green tomorrow at five. Residents can take up pastimes once their work is done, and some set out to make the village a bench or a swing that is there afterwards.
 
-For a seven-village-day trial, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
+Each of these is an option on a resident's menu, and the action model chooses whether to take it, exactly as it chooses their work. The engine decides what comes of it. A resident's panel shows what is on their mind and what they have kept. Their choices use the existing decision requests. Recent relevant reports and memories take priority when space is limited.
+
+The live stack has its own installed Compose file and environment. Updating the app image alone leaves an old trial setting in place. On that host, run [dalecrest-set-happenings](deploy/dalecrest-set-happenings) as root with `check <deployed-sha>` to read the four effective settings. Use `enable <deployed-sha>` to back up the installed settings, enable both features, turn off both remark allowances and verify the restarted app. It checks the exact running release, leaves the database running and restores the backup if activation fails. The original pilot dates stay in the historical record.
+
+For a seven-village-day trial on a separate instance, set `VILLAGE_HAPPENINGS=pilot`. The first startup saves the start minute and end minute in `world.happeningsPilot`. Restarts keep that deadline. At the deadline the clock retires pending matters and tedium. Completed events, memories and relationship changes remain in the record. Set the switch to `0` to stop early.
 
 Finished projects stay in the village after a trial. Open **Village affairs → Made by residents** to find the maker and the original Chronicle entry. Choose **Show where** to see the project in Map or Walk. Visitors can share the oak bench or the stone seat, children take turns on the swing, and the first visitor to the well after dark lights the lantern until sunrise. These use visits residents have already chosen. No additional model calls are needed.
 
@@ -86,7 +102,7 @@ Run `node tools/pastime-replay.mjs` to compare the two settings for 14 days with
 
 Generated resident remarks are off by default (`REMARK_TOKENS_PER_HOUR=0`). For the seven-day trial, `PILOT_REMARK_TOKENS_PER_HOUR=2000` gives the worker an allowance per rolling real hour until the saved village deadline. This override applies only in pilot mode. Each speaker is asked to leave unexplained events unexplained. The worker and replay preview screen unfamiliar capitalized words within sentences against the event and its earlier turns. The admin token charts include the worker’s charges.
 
-During the pilot, the public chronicle carries each wild patch’s first discovery and each forager’s first find. It also carries promises kept or broken and the first position on each side of a motion. Repeat discoveries and relays stay in the full record.
+The public chronicle carries each wild patch’s first discovery and each forager’s first find. It also carries promises kept or broken and the first position on each side of a motion. Repeat discoveries and relays stay in the full record.
 
 Review the trial by following a resident across days. Match an earlier event to a memory in a later applied decision's `menu_audit.happeningMemories`, inspect the alternatives in its stored request and link the selected action to a recorded outcome. A recalled memory alone proves exposure. A later choice specific to that matter gives stronger evidence of follow-through. The read-only query in `tools/happenings-pilot-review.sql` finds candidate chains at least a village day apart. Compare hunger, work, decision waits and token charges with the preceding seven village days.
 

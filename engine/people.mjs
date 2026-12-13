@@ -8,6 +8,7 @@ import { daysToHarvest, foodDays, mouths } from './stores.mjs';
 import { NAMES, sexOfName, YEAR } from './lives.mjs';
 import { createAppearance } from './appearance.mjs';
 import { COBBLER_PRACTICE_TO_TRAIN } from './footwear.mjs';
+import { schoolRecord } from './schooldays.mjs';
 
 export const POPULATION_LIMIT = 36;
 export function travelSeason(minute) {
@@ -87,6 +88,7 @@ export function grownChild(state, child, home, random) {
   return {
     id, name: child.name + ' ' + surname, role: trained ? 'Mender' : pick(roles), home, workplace, trade, traits, born: child.born, sex: child.sex,
     appearance: child.appearance ?? createAppearance({ id: child.id ?? id }),
+    ...schoolRecord(child),
     backstory: child.name + ' was born in ' + (child.birthplace || 'Dalecrest') + (parents.length ? ' to ' + parents.map(p => p.name).join(' and ') : '')
       + (child.birthplace ? ', and came to Dalecrest with their family.' : ', and has grown up among its lanes and fields.')
       + (trained ? ' Before coming of age, they learned to sort and choose leather at ' + practice.mentor + '’s bench.' : ''),

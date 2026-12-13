@@ -44,6 +44,38 @@ test('the curated menu preserves a real trade and preferred outing, with a bound
   assert.ok(audit.omitted.every(({ id }) => !Object.hasOwn(audit.protected, id)));
 });
 
+test('a hungry household keeps a real way to provide food in view without losing its duties', () => {
+  const s = createVillage(), [a] = s.actors;
+  a.needs.hunger = 68;
+  const options = new Map([
+    ['catch', { kind: 'work', job: 'fish' }], ['walk', { kind: 'leisure' }],
+    ['moot', { kind: 'meeting' }], ['promise', { kind: 'work', commitmentId: 'r' }],
+  ]);
+  const shape = () => shapeActionMenu(a, s, options);
+  const hungry = shape();
+  assert.equal(hungry.audit.protected.catch, 'food_shortage');
+  assert.ok(hungry.menu.has('promise') && hungry.menu.has('moot'));
+  assert.equal(hungry.menu.has('walk'), false);
+  options.set('sweep', { kind: 'work', job: 'sweep' });
+  options.set('cook', { kind: 'work', job: 'cookFish' });
+  assert.equal(shape().audit.protected.cook, 'food_shortage');
+  assert.ok(!shape().menu.has('sweep') && shape().menu.has('promise'));
+  options.delete('cook');
+  options.set('meal', { kind: 'food' });
+  assert.equal(shape().audit.protected.meal, 'due_meal');
+  a.needs.hunger = 20;
+  options.delete('meal');
+  assert.ok(shape().menu.has('walk'));
+  const home = s.world.cottages[a.home];
+  Object.assign(home, { hungry: 1, children: [{ born: -999999 }], larder: 0 });
+  assert.equal(shape().audit.protected.catch, 'food_shortage');
+  home.larder = 1;
+  assert.ok(shape().menu.has('walk'), 'another parent already provided breakfast');
+  home.larder = 0;
+  options.delete('catch');
+  assert.ok(shape().menu.has('walk'), 'a shortage does not invent food work');
+});
+
 test('the target yields to protected requests, receipts, a due meal, sleep and the moot', () => {
   const village = createVillage(), [actor] = village.actors;
   village.world.minute = 1320;

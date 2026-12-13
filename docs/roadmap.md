@@ -9,7 +9,7 @@
 
 ## State of the plan
 
-**Marked off · 21 November 2026**, against the request archive (`996c2c1`) and resident cards (`836bec3`). Stages 3 and 5 were counted again later that day, after hunting and fishing (`b6dc917`), chronicle notes in the walking view (`563e95d`) and the director. Stages 2 and 3 were counted again on 22 November 2026, when each was built. A ticked box means built, tested and merged. It does not mean measured in the live village: each stage's "Done when" is a separate test, and none has been met. An unticked box is labelled under way or not begun.
+**Reviewed 12 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
 
 | Stage | State | Done | Under way | Not begun |
 | --- | --- | ---: | ---: | ---: |
@@ -19,21 +19,21 @@
 | 3. A village with stakes | Built, awaiting the live measure | 7 | 0 | 0 |
 | 3a. The common store | Built, awaiting the live measure | 6 | 1 | 0 |
 | 3b. A menu worth choosing from | Built, awaiting the live measure and wording pass | 5 | 0 | 1 |
-| 3c. Families and village lessons | Built, awaiting live arrivals | 8 | 1 | 1 |
+| 3c. Families and village lessons | Families live, school memories built | 9 | 1 | 0 |
 | 3d. What feeds the village | Built, awaiting live measures | 5 | 0 | 0 |
 | 3e. Pets | Built, first stray due at the next live dawn | 4 | 0 | 1 |
-| 3f. Foraging and household trades | Foraging and basketmaking built, four trades proposed | 3 | 0 | 4 |
+| 3f. Foraging and household trades | Four trades built, flax proposed | 6 | 0 | 1 |
 | 3g. Commodity catalog and bread chain | Existing supplies migrated. Seasonal food editor in testing | 1 | 4 | 0 |
 | 4. Voices: competing interests and the moot | Built, awaiting a live moot | 5 | 0 | 0 |
 | 4a. Lead characters | Songwriting live, evening plans recorded | 5 | 1 | 2 |
 | 5. Worth watching | In hand | 8 | 0 | 0 |
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
-| 7. A living village culture (A–C) | Clock built, live trial pending | 3 | 0 | 8 |
-| 8. The world comes to Dalecrest (A–C) | Proposed, not begun | 0 | 0 | 10 |
+| 7. A living village culture (A–C) | Clock built, customs and learning under way | 3 | 2 | 6 |
+| 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 83 | 11 | 40 |
+| All stages | | 88 | 16 | 30 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -369,7 +369,7 @@ Saturday held a loop of missed conversations, fixed in `3076912`. Since `fe60da0
 
 On the same production snapshot at village minute 8428, the 11 residents averaged 17.36 feasible options and 9.27 curated options. The largest curated menu had 12 options and every protected choice was present. This comparison built menus locally from the snapshot.
 
-- [x] **Company by place.** The green and alehouse offer a place to spend time. Residents can meet whoever is there on arrival. The model is told the names of company the resident can see nearby.
+- [x] **Company by place.** The green, village hall and alehouse share a single ordinary company choice. Weather, the hour, available seats and remembered visits affect the destination. The hall shows arrivals, activity, quiet periods and the last lesson board. An old alehouse trial can return to a vote after a week and a fresh visit.
 - [x] **People who matter now.** Up to four ordinary named visits give priority to people involved in a goal, request, promise or courtship, then someone nearby, a close bond and neighbours longest unseen.
 - [x] **News worth telling.** Up to two ordinary offers go to people the facts concern or people within speaking distance. Relevance comes before recency. Verified receipts for promised work keep their place alongside replies and requests.
 - [x] **Work that can start.** The resident's own trade, including a reporting round, and a preferred outing stay visible when feasible. A resident whose trade is unavailable gets a reason they could know, such as the day's hours, a recent shelf count, a check still to make at the oven, or illness. The database records which rule applied.
@@ -389,15 +389,15 @@ Bring two families into Dalecrest, each with two parents and four children of di
 The live village had eleven residents, two hall lodgers, no vacant finished cottage and two loaves on the Storehouse shelves when this stage was proposed. At the current allowance, four adults and eight children old enough to eat add thirteen loaves to what the village issues each day.
 
 - [x] **Families arrive together.** Each family takes a finished vacant cottage after the village allows for its existing lodgers. One chronicle entry names the parents and children and records the Storehouse's first delivery to the larder. The second family waits for three consecutive fed dawns in the first household.
-- [ ] **Prepare for live arrivals.** Under way. The carpenter and Storekeeper can put a family cottage before the moot, and one newcomer takes up baking. The separate village rehearsal brought in both households. Check live housing, baking and the larders at dawn before enabling the live pilot. A family now comes when the hall and Storehouse hold enough ready food of any kind, counted in loaves by the hunger it relieves: bread, salt fish and smoked meat, cooked portions, peas and apples, and raw fish, meat and mutton as the portions they cook into. Before 25 November 2026 only bread on the shelves counted.
+- [x] **Live family arrivals.** Both households reached the live parish. At the December review the village had eight children. New households can lodge in the barn or alehouse loft while waiting for a cottage. The arrival check counts food available at the hall and Storehouse.
 - [x] **Children have their own days.** Younger children stay close to home. Older children walk to play on the green and can bring kindling home. A completed trip moves one bundle from the village woodpile to the cottage, at most once per household per day. The clock runs these routines until the child turns fourteen.
-- [x] **Lessons in the hall.** A literate parent keeps their trade and can choose to teach letters and reading on Monday, Wednesday and Saturday mornings. The teacher must be present and the hall free of a moot. School-age children walk to the lesson and the record counts the time each actually attends. A dedicated schoolhouse can come later if the village asks for one.
+- [x] **Lessons in the hall.** A literate parent keeps their trade and can choose to teach letters and reading on Monday, Wednesday and Saturday mornings. The teacher must be present and the hall free of a moot. School-age children walk to the lesson and the record counts the time each actually attends. A dedicated schoolhouse can come later if the village asks for one. Pupils who attended lessons can return in pairs and practise one letter at a time. They keep their letters, schoolmates and lesson dates as adults. Shared practice contributes to friendship when both grow up. A finished first name lets a former pupil sign their first moot roll.
 - [x] **See what children do.** Children can be selected and followed in Map and Walk. Household records show their activities and link to them on the map. Their IDs follow them into adult resident records. The first lesson with pupils appears in the chronicle.
 - [x] **Arrive by ox-cart and lodge until a cottage is built.** Added 25 November 2026. With no cottage free, a family still comes once the food check passes and it is travel season. They come up the road with their goods on a two-wheeled ox-cart and keep house in the barn, drawing fuel from the common store and bread for the children as any household does. One parent asks the moot for a cottage for the family. When it is built, or a cottage stands empty, the whole household moves in together, with the children and the larder. The cart and the two oxen stay by the family’s home. The oxen graze for most of the year and eat a tenth of a bundle of stored hay each a day through the winter months. One family lodges in a place at a time. A cart was ordinary for a family moving in 1312; living in it was not, which is why they lodge.
 - [x] **The alehouse keeps a loft.** Added 25 November 2026. Once the alehouse is finished, its loft takes an arriving family in place of the barn. A village alehouse in 1312 was a house where ale was brewed and sold, and one with a spare chamber putting up a newcomer family for a few weeks is in keeping. An ale-stake over the door marks it in both views. Travellers can use the loft later, with Stage 8A.
 - [x] **The barn stands on the map.** Added 25 November 2026. The village has kept its barley in a barn since the seasonal year. It is now a building near the fields in both views, added once to existing maps.
 - [x] **Children at play.** Added 25 November 2026, after it was built. Both views set children playing on the green running round it in a chasing game, spaced out and now and then turning to run the other way, instead of standing on one spot. A child taking kindling home carries the bundle. Checked in preview with stand-in children, since the live village has none yet.
-- [ ] **Children in the residents’ thinking.** Not begun. Children reach the model today only as reasons on household offers, such as breakfast being due. Name each child in their parents’ requests, with their age and what they did that day: a lesson attended, a breakfast missed, kindling brought home, an afternoon at play. Later, let older children make small choices of their own through the same request path, within the routines the clock runs for them now.
+- [ ] **Children in the residents’ thinking.** Under way. The household description includes each child’s name and age, a missed breakfast and a chore or lesson from that day. Children still follow local routines. Independent choices for older children remain open.
 
 **Preview · 24 November 2026.** Open `/atlas.html?families=1&days=7` for a separate Sandbox village with spare cottages and stocked shelves. Seed 26111 brought in the Ashby household on 1 August and the Elmstead household on 4 August, with no missed breakfasts after either arrival. The preview recorded three lessons and six kindling deliveries. Set `VILLAGE_FAMILY_ARRIVALS=1` on a [separate server preview](../tools/preview-village.mjs) to queue the same two households behind the usual housing and bread checks. At the live preflight there were two hall lodgers, no vacant finished cottage and two loaves on the shelves.
 
@@ -436,10 +436,12 @@ Give residents a place to explore, a useful thing to bring back, and a reason to
 - [x] **Find wild food.** Residents can find juniper along Wood Lane and across the river, bilberries on the lower fell, and hazelnuts in the south wood and far-bank grove. Restless residents can scout unfamiliar ground. A seasonal lead takes priority when they can look for ripe berries or nuts. Passing the Wood Lane patch can give someone a lead, and residents can pass discoveries on in conversation. Juniper can be gathered in any month. Bilberries ripen July through September and hazelnuts September through October. A picked patch regains one handful every three village days while in season. Backfilled from `8e589df`.
 - [x] **Bring it home and show where it grew.** Foragers deliver to the hall. Bilberries and hazelnuts can be eaten, drawn into a household larder and counted by source in meal and food-reserve records. Juniper seasons prepared meat. Both views scatter shrubs irregularly, and the Wood Lane patch sits off the road before the chopping ground. Backfilled from `8e589df` and `6c6659e`.
 - [x] **Willow rods and baskets.** Oswin takes one household order at a time alongside his woodward duties. One successful wild harvest in the past fortnight lets the household ask for a basket. A household with a split basket can ask for a repair. After agreeing, Oswin can cut a bundle at the east-bank stand and deliver it to the Storehouse, then use a bundle to weave or mend the basket at home. A sound basket makes it worth scouting for seasonal crops and lets anyone in the household bring back a second handful if the patch and hall have room. The basket splits after three such loads. [Medieval fish basket woven from willow and hazel](https://museum.wales/collections/online/object/28afeeb4-7349-3a1b-94ef-55f8eb09a72d/Medieval-wooden-fish-basket/).
-- [ ] **Wool and blankets.** Not begun. Add a shearing day to the existing flock. Let a household spin the fleece and Edith weave a blanket to fill a named request, such as one from a family lodging in the barn. Track fleece and the delivered blanket where residents can see who supplied them. [Medieval livestock evidence](https://historicengland.org.uk/research/results/reports/7503/SouthernEnglandAReviewofAnimalRemainsfromSaxonMedievalandPost-MedievalArchaeologicalSites#page=125).
+- [x] **Wool and blankets.** The shepherd shears the grown flock in dry weather and gathers loose wool after repeated flock checks. A spinner brings yarn to the hall. Edith can accept a neighbour’s order, weave two skeins into a blanket and carry it home. The household record names the suppliers. A blanket helps a sleeping resident through a cold night. [Medieval livestock evidence](https://historicengland.org.uk/research/results/reports/7503/SouthernEnglandAReviewofAnimalRemainsfromSaxonMedievalandPost-MedievalArchaeologicalSites#page=125).
 - [ ] **Flax for linen.** Not begun. Try one small plot beside the kitchen garden. Growers sow and harvest the stalks, then prepare fiber for Edith’s loom. Start with one preparation activity and track the fiber used in a length of linen. [Medieval flax working at York](https://www.collections.yorkarchaeologicaltrust.co.uk/files/original/74500/GB2837-PUB-AY-17-11_Textile-Production-at-16-22-Coppergate_P-Walton.pdf#page=43).
-- [ ] **Honey and beeswax.** Not begun. Give one household a couple of straw hives by the orchard. A harvest can supply honey for one of Mabel’s feast-day bakes and wax for a special candle or trade with the peddler. [English honey and wax accounts](https://kclpure.kcl.ac.uk/ws/files/88269533/Bees_in_the_medieval_economy_SAPOZNIK_Accepted21February2018_GREEN_AAM.pdf#page=28).
-- [ ] **River clay and pottery.** Not begun. Use the clay bank already named in Mabel’s biography. Start with one vessel someone can request, such as a larder jar or a replacement jug for the Barley Mow. A kiln can be a moot proposal once there are enough orders to justify it. [Medieval pottery production in rural Suffolk](https://www.mola.org.uk/discoveries/news/millennia-human-history-uncovered-east-anglia-two).
+- [x] **Honey and beeswax.** Agnes can set two straw hives by the apple trees. A mature summer harvest supplies honey for Mabel’s feast bread and wax for candles. Evening company can light one at the hall. Both Map and Walk show the hives and the light. [English honey and wax accounts](https://kclpure.kcl.ac.uk/ws/files/88269533/Bees_in_the_medieval_economy_SAPOZNIK_Accepted21February2018_GREEN_AAM.pdf#page=28).
+- [x] **River clay and pottery.** Mabel gathers river clay and shares the oven with the bread queue. An accepted order uses clay and firewood and is fulfilled on delivery. A jar keeps newly stored produce an extra day. Regular use wears out jars and the Barley Mow’s serving jug. A separate kiln remains a possibility. [Medieval pottery production in rural Suffolk](https://www.mola.org.uk/discoveries/news/millennia-human-history-uncovered-east-anglia-two).
+
+**Verification.** [Craft tests](../crafts.test.mjs) cover delivery, physical stock, seasonal limits and household use. [Customs tests](../customs.test.mjs) cover participation, continuity and fading.
 
 **Seeded verification.** In 28 village days under local choice rules, seed 26111 recorded five finished baskets. Mabel brought two handfuls of bilberries back from the lower fell on each of two outings. [Basketmaking tests](../basketry.test.mjs) also cover saved maps and a split basket being mended.
 
@@ -633,9 +635,9 @@ The first release is ready when an operator can sign in, set and verify a clock 
 
 Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#stage-3g-commodity-catalog-and-bread-chain-l).
 
-### Stage 7. A living village culture (A–C, proposed)
+### Stage 7. A living village culture (A–C)
 
-**Status · 24 November 2026.** The variable-speed clock is built and the live trial is pending. The other parts remain proposals. Models form goals and select consequential choices, and the simulation validates those actions and establishes facts. Culture grows from what residents do and share.
+**Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
 #### 7A. A continuous, variable-speed clock
 
@@ -655,8 +657,8 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 
 - [ ] **Proposed.** Record consequential events as verifiable world history, distinct from each resident's sourced memories and interpretations; nobody automatically knows or agrees on an event.
 - [ ] **Proposed.** Let accounts travel through encounters and the Dalecrest Daily; readers may react, disagree, forget or pass stories along. Robin's reporting must remain grounded in recorded events, not create facts.
-- [ ] **Proposed.** Allow repeated social practices and proposed recurring gatherings to become customs or institutions only through residents' choices, participation and reinforcement; permit customs to fade or be contested.
-- [ ] **Proposed.** Carry cultural knowledge through newcomers, children and deaths via observed practices, conversation and records, rather than a single village-wide AI mind.
+- [ ] **Customs.** Under way. Repeated meals, friendly visits, kept appointments, songs, stories and games can establish a custom at the hall or alehouse. The same two people must participate on different days. The hour and company influence later visits. A rift, departure or fortnight apart can end the custom. Formal institutions and contested gatherings remain open.
+- [ ] **Learning from others.** Under way. Pupils carry their shared lessons into adulthood. Hearing a story or song and playing dice can lead a resident to try the activity later. Passing practices down through generations and newcomers remains open.
 
 #### 7C. Cost-bounded growth and evidence
 
@@ -667,20 +669,20 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 
 **Done when:** Replays with the same choices preserve event order at both rates. A timed live pilot demonstrates continuous progression independent of viewers, shows the active multiplier, and measures waits and token use against the comparison rate. At least one seeded 30–60-day run shows an evidence-linked cultural practice forming, spreading or fading through resident choices. A quiet run is valid evidence.
 
-### Stage 8. The world comes to Dalecrest (A–C, proposed)
+### Stage 8. The world comes to Dalecrest (A–C)
 
-**Status · 24 November 2026: not begun.** This stage introduces travelers, courier letters and trade within one village. Preserve the communal economy inside Dalecrest: no wages, individual currency accounts or general price system. External trade exchanges finite physical goods. The river is an optional, plausible source of *placer gold*, not river silver; its yield is intentionally uncertain and scarce, and no new mountain or mine is required.
+**Status · 12 December 2026.** The first visits and exchanges are in place. Couriers, letters, a trading post and river gold remain proposals.
 
 #### 8A. Travelers, couriers and letters
 
-- [ ] **Proposed.** Travelers arrive by a village road, stay briefly and depart; their presence and actions obey the same physical clock and location rules as residents.
+- [ ] **Visitors.** Under way. The peddler and the reeve visit on the village clock. Other travellers and fully simulated journeys remain open.
 - [ ] **Proposed.** An opt-in visitor can send a bounded letter through a courier to a named resident or the moot; delivery is an event, and the recipient may read, ignore, discuss or reply. Treat submitted text as untrusted claims, never engine instructions.
 - [ ] **Proposed.** Record delivery, source, recipient, consent/moderation limits and subsequent choices so an observer can trace outside influence without inventing causality.
 
 #### 8B. Barter and river gold
 
 - [ ] **Proposed, 27 November 2026. A very rare find while fishing.** The first and smallest step toward river gold, before any panning. Now and then a resident fishing from the bank finds a few flakes of gold in the shallows: roughly one outing in several hundred, and never more than once a season. Draw the find from the map's seed, the day and the resident on its own salt, so it is reproducible and leaves the catch and the rest of a replay as they were. The flakes go to the storehouse by weight, the finder remembers it, and the chronicle records it once. Gold buys nothing until merchants come. It is something to talk about, and a reason a resident might later choose to pan.
-- [ ] **Proposed.** Keep internal food, tools and household provisions in communal stores, with no wages or personal accounts. A communal trading post can exchange actual surplus goods with visiting merchants.
+- [ ] **Barter.** Under way. The peddler exchanges linen for actual preserved food on the green. A permanent trading post and broader merchant trade remain open.
 - [ ] **Proposed.** Pilot small-scale gold panning in the existing river, not a new mine. Model recoverable placer deposits as finite, seed-dependent and rare, with time spent panning competing against food and winter preparation; some river reaches may yield nothing.
 - [ ] **Proposed.** Track recovered gold by physical weight in the communal store and as carried merchant inventory, not abstract currency or minted coins. Allow direct barter first, with gold as an optional high-value external trade good.
 - [ ] **Proposed.** Merchants bring finite goods and needs; negotiate offers and validate available stock, agreed quantities and actual transfers. A moot can contest trading away essential reserves.

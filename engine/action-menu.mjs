@@ -12,10 +12,16 @@ import { knownShelfCount } from './storehouse.mjs';
 import { shoePickupJob, wornShoes } from './footwear.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
 import { busyForVisits, companyVenue } from './visits.mjs';
+import { familiarSeat } from './customs.mjs';
+import { breakfastStillShort } from './households.mjs';
 
 const TARGET_SIZE = 12;
 const VISIT_LIMIT = 4;
 const NEWS_LIMIT = 2;
+const SUPPER = ['cookFish', 'cookMeat', 'cookMutton', 'dressGame'];
+const BREAKFAST = ['fetchPreserved', 'cureFish', 'smokeMeat', 'smokeMutton'];
+const OUTINGS = ['fish', 'hunt', 'mendPole'];
+const FOOD_WORK = new Set([...SUPPER, ...BREAKFAST, ...OUTINGS, 'cut', 'fetchWood', 'harvest', 'draw']);
 
 export function restockingPreference(actor, world, feasible) {
   const goals = activeGoals(actor);
@@ -55,8 +61,15 @@ function shortlistVisits(visits, actor, residents, relevant, state) {
   const warmth = ([, a], [, b]) => warmthOf(actor, b.friendId) - warmthOf(actor, a.friendId);
   const lastMet = ([, a], [, b]) => (actor.met?.[a.friendId] ?? -1) - (actor.met?.[b.friendId] ?? -1);
   const nearby = visits.filter(([, action]) => closeBy(actor, residents.get(action.friendId))).sort(warmth);
+  const regulars = visits.filter(([, action]) => {
+    if (action.workplaceVisit) return false;
+    const seat = familiarSeat(actor, state.world, action.target);
+    const friend = residents.get(action.friendId);
+    return seat && seat.friend.id === friend?.id && seat.friend.arrived === (friend.arrived ?? 0);
+  });
   const first = [
     ...visits.filter(([, action]) => relevant.has(action.friendId)).sort(warmth),
+    ...regulars,
     ...nearby.slice(0, 1),
     ...visits.slice().sort(warmth).slice(0, 1),
     ...visits.slice().sort(lastMet),
@@ -145,6 +158,21 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   protect(restockingPreference(actor, state.world, feasible)?.choice, 'restocking');
   if (dogNeedingScraps(state.world, actor)) protect(rows.find(([, action]) => action.job === 'fetchBread')?.[0], 'pet_care');
 
+  // With no meal to hand, let a hungry household see a way to make one.
+  // Work still needs a willing resident, daylight and actual ingredients.
+  const meal = rows.some(([, a]) => a.kind === 'food');
+  const childrenMissed = breakfastStillShort(state.world.cottages?.[actor.home], minute);
+  const short = actor.needs.hunger >= PILOT.mealAt || childrenMissed;
+  let provision;
+  if (short && !meal) {
+    const choices = childrenMissed && actor.needs.hunger < PILOT.urgent ? [...BREAKFAST, ...SUPPER] : [...SUPPER, ...BREAKFAST];
+    for (const job of [...choices, ...OUTINGS]) {
+      provision = rows.find(([, a]) => a.job === job)?.[0];
+      if (provision) break;
+    }
+    protect(provision, 'food_shortage');
+  }
+
   const visits = shortlistVisits(rows.filter(([, a]) => a.kind === 'social'), actor, residents, relevant, state);
   const ordinaryNews = rows.filter(([id, action]) => action.verb === 'share' && !protectedChoices.has(id))
     .map(([id, action]) => ({ id, action, relevance: newsRelevance(action, residents.get(action.friendId), actor, relevant) }));
@@ -157,10 +185,17 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const venues = new Set(rows.filter(([, a]) => a.company).map(([, a]) => a.target));
   const venue = rows.find(([, a]) => a.alehouseEvening)?.[1].target ?? companyVenue(actor, state, venues);
   const omitted = new Map();
+  const hungry = protectedChoices.size < TARGET_SIZE && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
   const work = [], company = [], visiting = [], telling = [], needs = [], other = [];
   for (const [id, action] of rows) {
     if (protectedChoices.has(id)) continue;
-    if (action.kind === 'social') {
+    // A pressing meal puts casual calls and walks on hold. If there is
+    // food work to do but nothing ready to eat, leave optional chores
+    // for later. Protected duties and a resident's own trade stay in view.
+    if (hungry && (action.kind === 'social' || action.kind === 'leisure' ||
+        provision && action.kind === 'work' && !FOOD_WORK.has(action.job))) {
+      omitted.set(id, 'meal_due');
+    } else if (action.kind === 'social') {
       if (visits.has(id)) visiting.push(id);
       else omitted.set(id, 'visit_limit');
     } else if (action.verb === 'share') {
@@ -192,7 +227,15 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     ...(ownTrade && { ownTrade: { job: actor.trade, status: ownTrade.status } }),
   };
   const companions = companySeen(actor, state, menu);
+  const seat = venue && familiarSeat(actor, state.world, venue);
+  if (seat && [...menu.values()].some(a => a.company && !a.alehouseEvening && a.target === venue)) {
+    audit.familiarSeat = { site: venue, friend: seat.friend.id, last: seat.last, days: seat.days, kind: seat.kind };
+  }
+  const familiar = audit.familiarSeat && seat.days > 1 && residents.get(seat.friend.id);
   return { menu, audit, context: {
+    ...(familiar && (familiar.arrived ?? 0) === seat.friend.arrived && {
+      usualCompany: 'I have met ' + familiar.name + ' at ' + place(state.map, venue).name + ' around this hour on ' + seat.days + ' days.',
+    }),
     ...(ownTrade?.note && { ownTrade: ownTrade.note }),
     ...(companions.length && { nearbyCompany: companions }),
   } };

@@ -169,7 +169,8 @@ export function parishLayout(map) {
   for (const pile of piles) pile.logs = woodLogs(pile);
   const wild = map.places.filter(site => site.kind === 'wildPatch' || site.kind === 'willowStand')
     .map(site => ({ site, plants: wildPatchPlants(site, map) }));
-  return { gardens, piles, sheep, appleTrees, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
+  const hiveStand = orchard && besideBuilding(orchard, 0, Math.min(1, orchard.d / 2 - 0.32), 1.38, 0.58);
+  return { gardens, piles, sheep, appleTrees, hiveStand, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
 }
 
 export function atCobblerBench(position, actor, bench) {

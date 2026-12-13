@@ -132,7 +132,10 @@ export function finishFarmWork(world, job, made) {
     case 'plantApple': orchard.saplings.push(minute + 2 * 365 * DAY); return 'planted an apple sapling';
     case 'pruneApples': orchard.prunedYear = dateOf(minute).year; return 'pruned the apple trees before blossom';
     case 'harvestApples': orchard.fruit.remaining -= made.apples; return 'picked ' + made.apples + (made.apples === 1 ? ' apple' : ' apples');
-    case 'tendSheep': flock.lastTended = minute; return 'checked the sheep and tended their pasture';
+    case 'tendSheep':
+      flock.lastTended = minute;
+      if (flock.ewes + flock.rams + flock.spare > 0) flock.tufts = Math.min(3, (flock.tufts ?? 0) + 1);
+      return 'checked the sheep and tended their pasture';
     case 'cutHay': return 'stored ' + made.hay + ' bundles of hay for ' + (oxCount(world) ? 'the sheep and oxen' : 'the flock');
     case 'takeMutton': flock.spare--; return 'took a sheep from the flock and prepared four portions of mutton';
   }

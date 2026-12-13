@@ -11,6 +11,7 @@ import { indoors } from './ambient.js';
 import { adultAllowance } from '../engine/storehouse.mjs';
 import { COBBLER_ID, cobblerJob } from '../engine/footwear.mjs';
 import { hallFoodNames } from '../engine/fresh-food.mjs';
+import { craftStock } from './crafts.js';
 
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -138,7 +139,7 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
   const where = at ? (inside ? 'Indoors at ' : 'At ') + at : 'Out in the parish';
   what.append(el('div', 'eyebrow', travelling ? 'On the way' : where), el('strong', 'activity', doing(actor, names)));
   if (travelling) what.append(el('p', 'reason', 'On arrival · ' + a.label));
-  if (actor.child && actor.writing) what.append(el('p', 'reason',
+  if (actor.writing) what.append(el('p', 'reason',
     (actor.writing.complete ? 'Can write their name' : 'Letters practised') + ' · ' + actor.writing.letters));
   card.append(head, what);
 
@@ -198,6 +199,8 @@ const buildingUses = {
   barn: 'The village keeps barley here. An arriving family can lodge here while it waits for a cottage.',
   granary: 'Adds space to the village’s common barley reserve.',
   well: 'Water drawn here replenishes the common reserve.',
+  orchard: 'Apple trees and, once a stand is built, a pair of straw hives.',
+  pasture: 'The shepherd checks the flock and shears the grown sheep in dry weather.',
 };
 
 export const isCardBuilding = site => Boolean(site && (site.kind === 'landmark' || Object.hasOwn(buildingUses, site.kind)));
@@ -237,7 +240,7 @@ function roomDetails(card, room) {
   }
   if (room.board) {
     const part = el('div', 'map-card-part'), marks = el('div', 'room-letters');
-    part.append(el('div', 'eyebrow', 'Practice board · ' + room.board.when), marks);
+    part.append(el('div', 'eyebrow', (room.board.earlier ? 'Last letter practice' : 'Practice board') + ' · ' + room.board.when), marks);
     for (const mark of room.board.marks) {
       const line = el('div', '', mark.name);
       line.append(el('span', '', mark.letters));
@@ -272,8 +275,32 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
     return card;
   }
   if (room) roomDetails(card, room);
+  if (room?.customs?.length) {
+    const roll = el('div', 'map-card-part');
+    roll.append(el('div', 'eyebrow', 'Regulars'));
+    for (const custom of room.customs.slice(0, 3)) {
+      const row = el('p', 'reason');
+      const [a, b] = custom.people;
+      row.append(el('strong', '', custom.title), ' · ' + a.name + ' and ' + b.name,
+        el('br'), custom.days + ' days together · Last ' + when(custom.last, world.minute));
+      roll.append(row);
+    }
+    card.append(roll);
+  }
   const stocks = houseStats(site, world);
   const rows = site.kind === 'hall' ? [] : stocks;
+  const { hives, shearing, jug, candle, bake } = world.crafts ?? {};
+  if (site.kind === 'orchard') {
+    rows.push(['Apple trees', world.smallholding?.orchard?.trees ?? 0]);
+    if (hives) rows.push(['Straw hives', hives.count + ' set by ' + hives.name],
+      ['Honey and wax', hives.last != null ? 'Gathered ' + when(hives.last, world.minute) : 'Awaiting the first harvest']);
+  }
+  if (site.kind === 'pasture' && shearing) rows.push(['Last shearing', shearing.count + ' bundles · ' + shearing.name + ' · ' + when(shearing.at, world.minute)]);
+  if (site.kind === 'oven' && bake) rows.push([bake.feast + ' bread', 'Sweetened with honey by ' + bake.name + ' · ' + when(bake.at, world.minute)]);
+  if (site.kind === 'alehouse' && jug?.site === site.id) rows.push(['Serving jug', 'Made by ' + jug.name],
+    ['Condition', jug.uses === 0 ? 'Cracked handle' : jug.last == null ? 'Ready for company' : 'Last passed round ' + when(jug.last, world.minute)]);
+  if (site.kind === 'hall' && candle) rows.push(['Beeswax candle', candle.until > world.minute
+    ? 'Burning until ' + formatTime(candle.until, '12h') : 'Last lit ' + when(candle.at, world.minute)]);
   const condition = world.condition?.[site.id];
   if (Number.isFinite(condition)) rows.push(['Condition', Math.round(condition) + ' / 100']);
   if (!room && people.length) rows.push(['Here now', people.map(person => person.name).join(', ')]);
@@ -315,6 +342,11 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
     return stats;
   }
   if (rows.length) card.append(statsList(rows));
+  if (site.kind === 'hall' && craftStock(world).length) {
+    const materials = el('details', 'map-card-part craft-stores');
+    materials.append(el('summary', '', 'Craft supplies and makers'), statsList(craftStock(world)));
+    card.append(materials);
+  }
   if (site.kind === 'hall' && stocks.length) {
     const stores = el('details', 'map-card-part hall-stores');
     stores.append(el('summary', '', 'Food at the hall'), statsList(stocks));

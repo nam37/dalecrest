@@ -21,7 +21,7 @@ export function judge(world, events) {
   for (const event of events) {
     event.salience ??= salienceOf(event);
     if (event.salience < PUBLIC) continue;
-    // A patch's discovery and each forager's first find are news throughout the pilot.
+    // A patch's discovery and each forager's first find are news while Happenings is active.
     if (world.happenings && event.outcome?.discoveredForage) {
       const firsts = book(world).forageFirsts ??= {};
       const keys = ['patch:' + event.outcome.discoveredForage, ...(event.actorIds ?? []).map(id => 'forager:' + id)];
@@ -63,6 +63,9 @@ export function salienceOf(event) {
   const { type, outcome = {}, text = '' } = event;
   // A happening says how notable it is when it is told. See engine/happenings.mjs.
   if (Number.isFinite(outcome.notable)) return outcome.notable;
+  if (outcome.custom === 'faded' || outcome.craft === 'candle') return 3;
+  if (outcome.status === 'completed' && ['shearSheep', 'setHives', 'gatherHoney', 'honeyBread'].includes(outcome.craft)) return 4;
+  if (outcome.craft && outcome.status === 'produced') return 1;
   if (outcome.lesson && outcome.first) return 6;
   if (outcome.discoveredForage) return 4;
   if (outcome.apprenticeship && outcome.sessions === 1) return 4;

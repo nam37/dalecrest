@@ -6,6 +6,7 @@ import { place, route, walkingSegment, walkingSpeed } from './roads.mjs';
 import { repairLoss, restDay } from './workday.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
 import { cobblerJob, cobblerOf, cobblerPracticeJob } from './footwear.mjs';
+import { noteSchoolmate, recoverSchoolmate, schoolRecord } from './schooldays.mjs';
 
 const DAY = 1440;
 const LESSON_MINUTES = 75;
@@ -22,8 +23,7 @@ const fullName = child => [child.name, child.surname].filter(Boolean).join(' ');
 export function childView(child, home, minute) {
   return { id: child.id, name: fullName(child), child: true, age: ageOf(child, minute), born: child.born,
     appearance: appearanceOf(child), role: 'Child', home, action: child.action, position: child.position,
-    ...(child.lastLessonAt != null && { lastLessonAt: child.lastLessonAt }),
-    ...(child.writing && { writing: child.writing }) };
+    ...schoolRecord(child) };
 }
 
 export function childResidents(world) {
@@ -48,6 +48,7 @@ export function prepareChildren({ world, actors, map }) {
         child.action ??= { kind: 'rest', label: 'Staying at home', target: home, phase: 'working', remaining: 0 };
       }
       child.appearance ??= createAppearance(child);
+      recoverSchoolmate(child, world);
     }
   }
 }
@@ -242,14 +243,21 @@ function practicePair(state, weather, workshop) {
   return pair;
 }
 
-function practiseLetters({ world, map }, pair) {
+function practiseLetters({ world, map }, pair, emit) {
   const { school, minute } = world, hall = place(map, 'hall');
   if (!pair.every(child => child.action.kind === 'practice' && atDoor(child, hall))) return;
   if (++school.practice.together < BOARD_MINUTES) return;
   const marks = pair.map((child, i) => {
     const name = nameLetters(child), done = Array.from(child.writing?.letters || '').length;
     const letters = name.slice(0, done + 1).join(''), complete = done + 1 >= name.length;
-    child.writing = { at: minute, partner: pair[1 - i].id, letters, complete };
+    const partner = pair[1 - i];
+    noteSchoolmate(child, partner, minute);
+    if (complete && !child.writing?.complete) {
+      emit('village', fullName(child) + ' wrote “' + letters + '” in full for the first time while practising with ' + fullName(partner) + '.',
+        [child.id, partner.id], { writing: 'complete', letters, notable: 4 }, 'hall');
+    }
+    child.writing = { at: minute, partner: partner.id, letters, complete,
+      ...(complete && { learnedAt: child.writing?.learnedAt ?? (child.writing?.complete ? child.writing.at : minute) }) };
     return { name: fullName(child), letters, complete };
   });
   school.lastPractice = { minute, marks };
@@ -345,6 +353,6 @@ export function tickChildren(state, weather, emit) {
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
     for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit, pair);
   }
-  if (pair) practiseLetters(state, pair);
+  if (pair) practiseLetters(state, pair, emit);
   if (lesson && (!active || actors.find(actor => actor.id === lesson.teacher)?.action.remaining === 0)) finishLesson(school, lesson, emit);
 }

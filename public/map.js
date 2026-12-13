@@ -1086,6 +1086,25 @@ export function createMap(canvas, onSelect, cards) {
     }
   }
 
+  // A pair of coiled straw hives on the stand built by the orchard keeper.
+  function drawHives(stand) {
+    if (!stand || !world?.crafts?.hives) return;
+    const [x, y] = toScreen(stand.x, stand.y);
+    c.save();
+    c.translate(x, y); c.rotate(stand.a); c.scale(view.scale, view.scale);
+    c.fillStyle = '#68442c';
+    c.fillRect(-stand.w / 2, -stand.d / 2, stand.w, stand.d);
+    for (const u of [-0.34, 0.34]) {
+      for (let i = 0; i < 4; i++) {
+        c.beginPath(); c.arc(u, -0.018 * i, 0.27 - i * 0.058, 0, TAU);
+        c.fillStyle = i % 2 ? '#e1b558' : '#f1ca73'; c.fill();
+        c.lineWidth = 0.025; c.strokeStyle = '#926629'; c.stroke();
+      }
+      c.fillStyle = '#47311e'; c.fillRect(u - 0.06, 0.17, 0.12, 0.07);
+    }
+    c.restore();
+  }
+
   // Night falls as a wash over the whole sheet. Lit windows are added back on top of it.
   function nightfall(sky, lit) {
     if (sky.dark <= 0.01 && sky.dusk <= 0.01) return;
@@ -1097,8 +1116,10 @@ export function createMap(canvas, onSelect, cards) {
     if (sky.dusk > 0.01) { c.fillStyle = 'rgba(255,170,104,' + (sky.dusk * 0.32).toFixed(3) + ')'; c.fillRect(0, 0, w, h); }
     c.globalCompositeOperation = 'lighter';
     if (sky.dark > 0.25) {
-      for (const p of lit) {
-        const [x, y] = toScreen(p.x, p.y), r = 3.4 * view.scale, a = Math.min(1, (sky.dark - 0.25) * 1.6);
+      const candle = world?.crafts?.candle?.until > clock && map.places.find(p => p.id === 'hall');
+      const windows = candle && !lit.includes(candle) ? [...lit, candle] : lit;
+      for (const p of windows) {
+        const [x, y] = toScreen(p.x, p.y), r = (p === candle ? 4.5 : 3.4) * view.scale, a = Math.min(1, (sky.dark - 0.25) * 1.6);
         const g = c.createRadialGradient(x, y, 0, x, y, r);
         g.addColorStop(0, 'rgba(255,196,104,' + (0.62 * a).toFixed(3) + ')'); g.addColorStop(0.35, 'rgba(255,170,80,' + (0.2 * a).toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,160,70,0)');
         c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
@@ -1195,6 +1216,7 @@ export function createMap(canvas, onSelect, cards) {
     for (const { site, plants } of look.parish.wild) drawWildPatch(c, plants, world ? wildAvailable(world, site) : 0, toScreen, view.scale);
     for (const pile of look.parish.piles) drawWoodpile(c, pile, world, look.snow, toScreen, view.scale);
     if (look.parish.bench) drawCobblerBench(c, look.parish.bench, toScreen, view.scale);
+    drawHives(look.parish.hiveStand);
     drawRicks(c, ricksOf(map, world), toScreen, view.scale, look.sun, look.snow);
     for (const animal of visibleSheep(look.parish, world)) drawAnimal(c, animal, still, toScreen, view.scale, look.sun);
     for (const animal of cattle) drawAnimal(c, animal, still, toScreen, view.scale, look.sun);
@@ -1500,8 +1522,8 @@ export function createMap(canvas, onSelect, cards) {
     if (refresh) {
       const scrollTop = compact && shown?.key === key ? cardBody.scrollTop : 0;
       const active = document.activeElement;
-      const stores = shown?.key === key && cardBody.querySelector('.hall-stores');
-      const expanded = stores?.open, focusedStores = stores && stores.contains(active);
+      const stores = shown?.key === key ? [...cardBody.querySelectorAll('details')].map(d =>
+        ({ name: d.className, expanded: d.open, focused: d.contains(active) })) : [];
       const focusedLink = shown?.key === key && cardBody.contains(active) ? active.getAttribute('href') : null;
       const roof = m && indoors(m.actor) ? m.actor.action.target : null;
       cardBody.replaceChildren(m ? cards.resident(m.actor, roof ? actors.filter(a => a !== m.actor && indoors(a) && a.action.target === roof) : [])
@@ -1509,9 +1531,11 @@ export function createMap(canvas, onSelect, cards) {
         : note.building ? cards.building(note.building, actors.filter(a => a.action.phase === 'working' &&
           a.action.remaining > 0 && a.action.target === (note.building.home ?? note.building.id)), rooms.get(note.building.id))
         : cards.event?.(note.events, note) ?? '');
-      const nextStores = note?.building?.kind === 'hall' && cardBody.querySelector('.hall-stores');
-      if (expanded && nextStores) nextStores.open = true;
-      if (focusedStores && nextStores) nextStores.querySelector('summary').focus({ preventScroll: true });
+      for (const details of cardBody.querySelectorAll('details')) {
+        const prior = stores.find(d => d.name === details.className);
+        if (prior?.expanded) details.open = true;
+        if (prior?.focused) details.querySelector('summary')?.focus({ preventScroll: true });
+      }
       cardBody.scrollTop = scrollTop;
       if (focusedLink) [...cardBody.querySelectorAll('a')].find(a => a.getAttribute('href') === focusedLink)?.focus({ preventScroll: true });
       card.setAttribute('aria-label', m ? 'Resident on the map' : note.moot ? 'Moot at the village hall'

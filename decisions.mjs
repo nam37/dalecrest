@@ -23,11 +23,15 @@ import { pastimeContext } from './engine/pastimes.mjs';
 export function recalledFor(actor, world) {
   const people = [...new Set([...activeGoals(actor).map(g => g.about), actor.spouse,
     ...Object.values(actor.helpBook || {}).flatMap(r => [r.askerId, r.helperId])])].filter(id => id && id !== actor.id);
-  const options = { minute: world.minute, people, place: actor.action.target };
+  // Feelings, pending matters and the offered hobbies already supply context.
+  // Keep the strongest memories (including a missed meeting) in the action
+  // request. Recall for the resident's full goal review is unchanged.
+  const limit = happeningsOn(world) ? 3 : 6;
+  const options = { minute: world.minute, people, place: actor.action.target, limit };
   const memories = recall(actor, options);
   const missed = recentMissedMeeting(actor, world.minute);
   if (!missed || memories.includes(missed)) return memories;
-  return [...recall(actor, { ...options, limit: 5 }), missed].sort((a, b) => a.minute - b.minute);
+  return [...recall(actor, { ...options, limit: limit - 1 }), missed].sort((a, b) => a.minute - b.minute);
 }
 
 export const DECISIONS_MODEL = 'gpt-6-luna';
@@ -63,6 +67,8 @@ export function actionDescription(action, names = {}) {
 // weather is what anyone out of doors can see and feel, in a few words. A resident also knows
 // whether their own hearth had firewood this morning.
 export function actionBody(actor, world, menu, names = {}, weather, menuContext = {}, audit) {
+  const lively = happeningsOn(world);
+  const pastimes = lively && [...menu.values()].some(action => action.kind === 'pastime');
   const last = actor.action.previous, hearth = actor.observations?.hearth;
   const outing = preferredOuting(actor, menu);
   const restocking = restockingPreference(actor, world, menu);
@@ -107,9 +113,9 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     needs: Object.fromEntries(Object.entries(actor.needs).map(([need, value]) => [need, Math.round(value)])),
     lastActivity: last && { kind: last.kind, label: last.label, place: names[last.target]?.name || last.target },
     whyThisIsAChoice: actor.action.why,
-    time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute), ...ownWorkContext(actor, world),
+    time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute, lively ? menu : null), ...ownWorkContext(actor, world),
     ...(weather && { weather }), ...(restDay(world.minute) && { dayOfRest: restDay(world.minute) }),
-    ...visitorContext(actor, world, names), ...happeningsContext(actor, world, audit), ...(happeningsOn(world) && pastimeContext(actor, world, menu)), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
+    ...visitorContext(actor, world, names), ...happeningsContext(actor, world, audit), ...(pastimes && pastimeContext(actor, world, menu)), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
     ...(hearth && world.minute - hearth.minute < 1440 && !hearth.lit && { ownHearth: world.cottages?.[actor.home] ? 'Cold since this morning: the woodpile at home ran out.' : 'Cold since this morning: there was no firewood left in the common store for the hall.' }),
     lastOvenCheck: recalledOvenStores(actor, world.minute), recentMemories: recalledFor(actor, world).map(m => villageTime(m.minute) + ': ' + m.text)
   };

@@ -235,6 +235,7 @@ function renderCommodities(catalog) {
 function recipeOutput(recipe, itemName, quantities) {
   if (recipe.householdOutput) return recipe.householdOutput;
   if (recipe.possibleOutputs) return recipe.possibleOutputs.map(itemName).join(' / ');
+  if (typeof recipe.localOutput === 'string') return recipe.localOutput;
   if (recipe.localOutput) return number(recipe.localOutput.ale) + ' cups of ale';
   return (recipe.maximumOutput || recipe.variableOutput ? 'Up to ' : '') + quantities(recipe.makes);
 }

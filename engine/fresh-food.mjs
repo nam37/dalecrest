@@ -58,7 +58,7 @@ export function putFoodBatch(batches, quantity, origins, expires) {
   }
 }
 
-export function takeFoodBatches(batches, quantity, destination) {
+export function takeFoodBatches(batches, quantity, destination, extraLife = 0) {
   const amounts = {};
   let remaining = quantity;
   while (remaining > 0 && batches.length) {
@@ -66,7 +66,7 @@ export function takeFoodBatches(batches, quantity, destination) {
     for (const [source, share] of Object.entries(batch.origins ?? UNKNOWN)) {
       amounts[source] = (amounts[source] || 0) + share * taken;
     }
-    if (destination) putFoodBatch(destination, taken, batch.origins, batch.expires);
+    if (destination) putFoodBatch(destination, taken, batch.origins, batch.expires == null ? undefined : batch.expires + extraLife);
     remaining -= taken;
     batch.quantity -= taken;
     if (batch.quantity === 0) batches.shift();
@@ -84,10 +84,10 @@ export function addStock(world, item, quantity, origins) {
   if (batches) putFoodBatch(batches, quantity, origins, expiry(world, item));
 }
 
-export function takeStock(world, item, quantity, destination) {
+export function takeStock(world, item, quantity, destination, extraLife = 0) {
   world.supplies[item] -= quantity;
   const batches = world.freshFood?.[item];
-  if (batches) return takeFoodBatches(batches, quantity, destination);
+  if (batches) return takeFoodBatches(batches, quantity, destination, extraLife);
   return item === 'bread' ? { bread: quantity } : {};
 }
 

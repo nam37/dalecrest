@@ -12,7 +12,8 @@ import { farmChoices, farmJobs, farmObstacle, finishFarmWork } from './smallhold
 import { alehouseJobs, alehouseWorkChoices, brewObstacle, finishBrew } from './alehouse.mjs';
 import { offerWildForage, wildForage, wildForageJob } from './wild-forage.mjs';
 import { basketChoices, basketJob, basketJobs, basketWorkObstacle, finishBasket } from './basketry.mjs';
-import { basketryCommodities, breadJobs, commodities, farmCommodities, materialJobs, wildFoodCommodities } from './commodities.mjs';
+import { basketryCommodities, breadJobs, commodities, craftCommodities, craftJobs, farmCommodities, materialJobs, wildFoodCommodities } from './commodities.mjs';
+import { craftChoices, craftObstacle, finishCraft } from './crafts.mjs';
 
 export const bedJob = 'repairBed';
 
@@ -24,6 +25,7 @@ export const villageJobs = {
   ...alehouseJobs,
   ...cobblerJobs,
   ...basketJobs,
+  ...craftJobs,
   [wildForageJob]: wildForage,
   [shoeJob]: shoeRepair,
   weed: { label: 'Weeding the barley strip', task: 'weeding', duration: 35, makes: {} },
@@ -46,7 +48,7 @@ export function prepareCottage(world, owner, site) {
 
 // Keep the common stock order in saved villages and reports residents can remember.
 const addedStocks = ['game', 'meat', 'hide', 'fish', 'cooked', 'preserved', 'leather',
-  ...Object.keys(farmCommodities), ...Object.keys(wildFoodCommodities), ...Object.keys(basketryCommodities)];
+  ...Object.keys(farmCommodities), ...Object.keys(wildFoodCommodities), ...Object.keys(basketryCommodities), ...Object.keys(craftCommodities)];
 
 export function normalizeVillageWork({ world, actors, map }) {
   for (const item of addedStocks) {
@@ -129,6 +131,7 @@ export function ownWorkChoices(actor, state, offer, weary) {
   if (daylight) offerWildForage(actor, state, offer, sky, weary);
   basketChoices(actor, state, offer, sky, weary);
   farmChoices(actor, state, offer, weary, daylight);
+  craftChoices(actor, state, offer, sky, weary, daylight);
   householdChoices(actor, { world, map }, offer, weary, world.hearthRate || 0);
   visitorChoices(actor, { world, map }, offer, weary);
   alehouseWorkChoices(actor, state, offer, weary);
@@ -140,6 +143,7 @@ export function villageWorkObstacle(actor, state, sky) {
   if (job === 'brewAle') return brewObstacle(actor, state);
   if (!preparedBatchFits(actor, state, job, false)) return 'the hall already had enough prepared portions';
   if (Object.hasOwn(basketJobs, job)) return basketWorkObstacle(actor, state);
+  if (Object.hasOwn(craftJobs, job)) return craftObstacle(actor, state, sky);
   if (Object.hasOwn(householdJobs, job)) return householdObstacle(actor, world);
   if (Object.hasOwn(visitorJobs, job)) return visitorObstacle(actor, world);
   if (Object.hasOwn(farmJobs, job)) return farmObstacle(world, job);
@@ -178,6 +182,7 @@ export function finishVillageWork(actor, state, spec) {
   }
   if (job === 'brewAle') return finishBrew(world);
   if (job === basketJob) return finishBasket(actor, world);
+  if (Object.hasOwn(craftJobs, job)) return finishCraft(actor, world, spec);
   if (job === 'hostAlehouse') return 'hosted the trial evening at ' + place(map, target).name;
   if (Object.hasOwn(householdJobs, job)) return finishHousehold(actor, world, spec.takes);
   if (Object.hasOwn(visitorJobs, job)) return finishVisitor(actor, { world, map });

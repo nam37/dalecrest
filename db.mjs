@@ -419,9 +419,15 @@ export function listenForVillageChanges(changed) {
 
 // The latest 100 entries of one kind, or of every kind, routine included, for the full chronicle.
 export async function recentEvents(kind) {
+  // This is a view across the existing kinds. Don't publish the private
+  // outcome object to the browser just to distinguish a happening.
+  const happenings = kind === 'happenings';
+  const where = happenings
+    ? `outcome ?| ARRAY['happening','custom','writing','craft'] OR outcome->'terms'->>'item' IN ('blanket','jug','jar')`
+    : '($1::text IS NULL OR kind = $1)';
   const { rows } = await pool.query(`SELECT id, minute, kind AS type, actor_ids AS "actorIds", description AS text, place, salience,
       ${eventRequestKey} AS "requestId", ${eventMootKey} AS "mootId", ${eventAccount} AS account
-      FROM dalecrest.events WHERE ($1::text IS NULL OR kind = $1) ORDER BY id DESC LIMIT 100`, [kind || null]);
+      FROM dalecrest.events WHERE ${where} ORDER BY id DESC LIMIT 100`, happenings ? [] : [kind || null]);
   return rows;
 }
 

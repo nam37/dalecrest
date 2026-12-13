@@ -46,6 +46,26 @@ function box(w, h, d, color, x = 0, y = 0, z = 0) {
   return m;
 }
 
+function buildHives(stand, map) {
+  const g = new THREE.Group();
+  g.position.set(stand.x, heightAt(map, stand.x, stand.y), stand.y);
+  g.rotation.y = -stand.a;
+  for (const x of [-0.58, 0.58]) for (const z of [-0.22, 0.22]) g.add(box(0.07, 0.34, 0.07, '#73502e', x, 0.12, z));
+  g.add(box(stand.w, 0.06, stand.d, '#94643b', 0, 0.3));
+  for (const x of [-0.34, 0.34]) {
+    const radii = [0.26, 0.26, 0.25, 0.235, 0.205, 0.16, 0.10, 0.04];
+    for (let i = 0; i < radii.length - 1; i++) {
+      const coil = new THREE.Mesh(new THREE.CylinderGeometry(radii[i + 1], radii[i], 0.07, 12),
+        mat(i % 2 ? '#bd8a39' : '#e2b852'));
+      coil.castShadow = true;
+      coil.position.set(x, 0.365 + 0.07 * i, 0);
+      g.add(coil);
+    }
+    g.add(box(0.12, 0.06, 0.045, '#39291a', x, 0.375, 0.25));
+  }
+  return g;
+}
+
 function buildCobblerBench(bench, map) {
   const g = new THREE.Group();
   g.position.set(bench.x, heightAt(map, bench.x, bench.y), bench.y);
@@ -868,6 +888,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     if (!map) return;
     cattle = strayCattle(map, world);
     hangApples();
+    const hives = scenery.get('orchard-hives')?.object;
+    if (hives) hives.visible = Boolean(world?.crafts?.hives);
     showWork();
     for (const { pile, stack } of piles) {
       const count = logsIn(pile, world);
@@ -1049,6 +1071,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       const model = makeAnimal('cattle', cattleModels.length);
       cattleModels.push(model); built.add(model.animal);
     }
+    if (parish.hiveStand) reuse('orchard-hives', parish.hiveStand, () => ({ object: buildHives(parish.hiveStand, map) }));
     reuse('trees', [map.trees, parish.appleTrees], buildTrees);
     for (const [key, entry] of scenery) if (!live.has(key)) removeScenery(key, entry);
     updateParish();
@@ -1279,12 +1302,14 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     precipitation(now, dt);
     // Smoke rises from every hearth with someone at it, and its window glows after dark.
     let n = 0;
-    lit.forEach((p, i) => {
+    const candle = world?.crafts?.candle?.until > clock && map.places.find(p => p.id === 'hall');
+    const windows = candle && !lit.includes(candle) ? [...lit, candle] : lit;
+    windows.forEach((p, i) => {
       const side = (p.at[0] - p.x) * -Math.sin(p.a) + (p.at[1] - p.y) * Math.cos(p.a) > 0 ? 1 : -1;
       const base = heightAt(map, p.x, p.y), cx = p.x + Math.cos(p.a) * p.w * 0.28, cz = p.y + Math.sin(p.a) * p.w * 0.28;
       // Smoke stands nearly straight up in still air and lies along the wind when it blows.
       const lean = 0.4 + 2.6 * wind.strength, rise = 2.9 * (1 - 0.5 * wind.strength);
-      for (let j = 0; j < 5 && n < 240; j++) {
+      for (let j = 0; i < lit.length && j < 5 && n < 240; j++) {
         const f = (now * 0.00012 + j / 5 + (i % 7) / 7) % 1, size = (0.07 + f * 0.3) * (1 - f * f);
         puffAt.compose(puffPos.set(cx + f * lean * wind.toward[0] + Math.sin(f * 6 + j) * 0.12, base + 1.5 + f * rise, cz + f * lean * wind.toward[1]), puffTurn, puffSize.set(size, size, size));
         smoke.setMatrixAt(n++, puffAt);
@@ -1293,10 +1318,10 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       if (halo) {
         halo.visible = nightly > 0.05;
         halo.position.set(p.x - Math.sin(p.a) * side * (p.d / 2 + 0.25), base + 0.45, p.y + Math.cos(p.a) * side * (p.d / 2 + 0.25));
-        halo.scale.setScalar(2.4); halo.material.opacity = 0.34 * nightly;
+        halo.scale.setScalar(p === candle ? 3.2 : 2.4); halo.material.opacity = (p === candle ? 0.60 : 0.34) * nightly;
       }
     });
-    for (let i = lit.length; i < halos.length; i++) halos[i].visible = false;
+    for (let i = windows.length; i < halos.length; i++) halos[i].visible = false;
     smoke.count = n; smoke.instanceMatrix.needsUpdate = true;
     sun.position.normalize().multiplyScalar(140).add(look.target);
     sun.target.position.copy(look.target);

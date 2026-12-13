@@ -17,12 +17,18 @@ export function observeGrain(actor, state, job) {
     ' measures in a barn with room for ' + capacity + '.', [actor.id], 'observation', { grainCount: count });
 }
 
+export function knownStores(actor) {
+  const own = actor.observations?.ovenStores, heard = actor.reports?.oven?.fact;
+  return !own || heard?.minute > own.minute ? heard : own;
+}
+
 export function atOven(actor, site) {
   return site?.kind === 'oven' && site.stage === 2 &&
     Math.hypot(actor.position.x - site.at[0], actor.position.y - site.at[1]) <= 0.05;
 }
 
 // One communal stock, observed by one resident at a particular place and minute.
+export const BATCH_COUNT = 'measuring flour and firewood while baking';
 export function inspectOven(actor, site, world, emit, source = 'oven inspection') {
   if (!atOven(actor, site)) return;
   const prior = actor.observations?.ovenStores;

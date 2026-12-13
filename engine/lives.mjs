@@ -135,6 +135,7 @@ export function removeResident(state, actor, how, emit, why) {
     delete spouse.expecting;
   }
   forgetResident(world, actor.id);
+  if (world.gatherings) world.gatherings = world.gatherings.filter(r => !r.pair.some(p => p.id === actor.id));
   // Open requests with them come to nothing.
   for (const [id, r] of Object.entries(world.helpRequests || {})) {
     if (r.askerId !== actor.id && r.helperId !== actor.id) continue;

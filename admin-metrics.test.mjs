@@ -6,6 +6,7 @@ import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summariz
 import { readAleReport, readBasketReport, readBreadReport, readCommodityMonitoring, readLeatherReport, readSuppliesReport,
   readWildFoodReport } from './admin-commodities.mjs';
 import { runCatalogCommand } from './admin-catalog.mjs';
+import { craftCommodities } from './engine/commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
 const menu = ['work:mill:mill', 'leisure:green', 'rest:home'];
@@ -228,11 +229,17 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(4 * day + 3, 'civic', { alehouse: 'held', cups: 4 });
     await event(4 * day + 5, 'civic', { alehouse: 'missed' });
 
+    await event(2 * day + 29, 'work', { job: 'dipCandles', status: 'produced', stockDelta: { wax: -1 } });
+    await event(2 * day + 30, 'work', { job: 'dipCandles', status: 'completed', stockDelta: { candles: 4 } });
+    await event(2 * day + 31, 'village', { craft: 'candle', commonUsed: { candles: 1 } });
+
     const { tokens, residentTokens, remarks, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
     const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0,
       opening: null, closing: null, reconciledFromOpening: false };
     const supply = (day, id) => suppliesReport[day].items.find(item => item.id === id);
-    assert.equal(suppliesReport[0].items.length, 9);
+    assert.equal(suppliesReport[0].items.length, 9 + Object.keys(craftCommodities).length);
+    assert.deepEqual(supply(0, 'wax'), { id: 'wax', ...emptySupply, workUsed: 1 });
+    assert.deepEqual(supply(0, 'candles'), { id: 'candles', ...emptySupply, stocked: 4, otherUsed: 1 });
     assert.equal(suppliesReport[0].partial, false);
     assert.equal(suppliesReport[1].gap, true);
     assert.equal(suppliesReport[2].partial, true);

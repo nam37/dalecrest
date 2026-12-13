@@ -230,6 +230,15 @@ test('a newcomer is called on, and a loaf goes round to a cottage without breakf
   const hungry = openMatter(state, 'hungry', { owner: null, hours: 12, data: { home: poor, whose: 'the Barrows’', open: actors.filter(x => x.home !== poor).map(x => x.id) }, nudge: false });
   waiting(giver, hall, world.minute);
   const loaf = 'matter:' + hungry.id + ':loaf';
+  const donor = world.cottages[giver.home], recipient = world.cottages[poor];
+  const child = { born: world.minute - DAY * 380 };
+  const previous = donor.children;
+  donor.children = [child, child, child, child];
+  assert.ok(!offered(giver, state).has(loaf), 'the four loaves are needed at home');
+  donor.children = previous;
+  Object.assign(recipient, { hungry: 1, children: [child], larder: 1 });
+  assert.ok(!offered(giver, state).has(loaf), 'restocking the larder ends the need for a gift');
+  recipient.larder = 0;
   assert.ok(offered(giver, state).has(loaf));
   assert.ok(startChosen(giver, state, loaf, { id: 'loaf' }));
   const total = () => world.cottages[giver.home].larder + world.cottages[poor].larder, was = total();

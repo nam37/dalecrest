@@ -4,6 +4,7 @@
 import { place, route, walkingSpeed } from './roads.mjs';
 import { nextOutdoorStart } from './seasons.mjs';
 import { villageJobs } from './village-work.mjs';
+import { BATCH_COUNT } from './observations.mjs';
 import { duringWorkHours } from './workday.mjs';
 
 const PREPARED_MEAL_RECONSIDER = 360;
@@ -119,7 +120,10 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   if (actor.lastLowCount?.minute > (actor.decidedAt ?? -1)) return result('found the ' + actor.lastLowCount.item + ' reserve low');
   if (actor.lastSocialNews > (actor.decidedAt ?? -1)) return result('heard news from a neighbour');
   if (state.world.happenings && actor.lastMatterAt > (actor.decidedAt ?? -1) && [...menu.values()].some(a => a.kind === 'matter')) return result('something has come up');
-  if (actor.observations?.ovenStores?.minute > (actor.decidedAt ?? -1)) return result('checked the oven stores');
+  const count = actor.observations?.ovenStores;
+  // The baker handles the stock while working. A deliberate inspection is
+  // still fresh news. A routine batch can repeat only if it is still feasible.
+  if (count?.minute > (actor.decidedAt ?? -1) && count.source !== BATCH_COUNT) return result('checked the oven stores');
   if (!routine) {
     const was = ended.find(e => candidates.includes(e.routine));
     return result(promiseAtRisk(actor, state, menu, null, pilot.lookahead) || (was ? 'instruction ' + was.reason : 'no instruction applies'));
@@ -137,7 +141,9 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
     return verdict;
   }
   if (news(actor, pilot)) return result('learned something new');
-  if (Object.values(actor.needs).filter(n => n >= pilot.urgent).length >= 2) return result('two urgent needs');
+  // Being bored is a reason to take a pastime, never a second emergency
+  // that cancels an otherwise safe standing meal or night's sleep.
+  if (Object.entries(actor.needs).filter(([need, n]) => need !== 'tedium' && n >= pilot.urgent).length >= 2) return result('two urgent needs');
   const action = menu.get(id);
   // The moot is a choice once it is on offer, from shortly before it meets. Until then routine carries
   // on: whoever is still busy is stopped 35 minutes before and chooses with the moot on offer. Having

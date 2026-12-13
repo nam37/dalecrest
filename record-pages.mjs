@@ -35,6 +35,8 @@ async function directory(db, mootId = '', residentId = '') {
       m.state->'places' AS places,
       (SELECT jsonb_build_object('sex', a.state->'sex', 'appearance', a.state->'appearance',
         'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
+        'writing', a.state->'writing', 'schoolmates', a.state->'schoolmates',
+        'lastLessonAt', a.state->'lastLessonAt', 'signedRoll', a.state->'signedRoll',
         'goals', coalesce(a.state->'goalBook', p.value),
         'interestHistory', CASE WHEN w.state->>'happenings'='true' THEN coalesce(a.state->'interestHistory', i.value) END,
         'keepsakes', CASE WHEN w.state->>'happenings'='true' THEN a.state->'keepsakes' END)
@@ -90,6 +92,9 @@ function residentRecord(village, ref, params) {
     const { sex, appearance, goals, keepsakes, neighbour } = village.profile;
     person.sex = sex;
     person.appearance = appearance;
+    for (const field of ['writing', 'schoolmates', 'lastLessonAt', 'signedRoll']) {
+      if (village.profile[field] != null) person[field] = village.profile[field];
+    }
     const interests = pastimeProfile(village.profile.interestHistory, village.minute);
     if (interests.length) person.interests = interests;
     if (neighbour && person.action?.label) {
@@ -171,6 +176,7 @@ function householdRecord(village, id) {
       ...(action && { activity: action.label, travelling: action.phase === 'travelling', location: at && placeName(at, village.actors) }) };
   });
   const stores = cottage && { wood: cottage.woodpile, bread: cottage.larder, allowance: cottage.ration, food: larderFoodStock(cottage),
+    ...(cottage.blanket && { blanket: cottage.blanket }), ...(cottage.jar && { jar: cottage.jar }),
     ...(cottage.basket && { basket: cottage.basket.uses > 0 ? 'sound' : 'split' }) };
   return result({ household, stage: site.stage, minute: village.minute, residents, children, stores,
     cold: (village.cold ?? []).includes(id) }, household.path);

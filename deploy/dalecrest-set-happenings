@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# The live Compose file is installed separately from the application image.
+# Preserve all unrelated settings, including the clock and decision allowances.
+set -euo pipefail
+umask 077
+if [[ $# != 2 || ! "$1" =~ ^(check|enable)$ || ! "$2" =~ ^[a-f0-9]{40}$ ]]; then
+  echo 'Usage: dalecrest-set-happenings {check|enable} expected-release-sha' >&2
+  exit 2
+fi
+stack=/opt/stacks/dalecrest
+state=/opt/git-deploy/dalecrest
+cd "$stack"
+exec 9>"$state/deploy.lock"
+flock -w 120 9
+export DALECREST_RELEASE
+DALECREST_RELEASE=$(cat "$state/deployed-sha")
+[[ "$DALECREST_RELEASE" == "$2" ]] || { echo 'Release changed, check the deployed SHA.' >&2; exit 1; }
+[[ "$(docker inspect -f '{{.Config.Image}}' dalecrest-app)" == "dalecrest-app:$2" ]] || exit 1
+unset VILLAGE_HAPPENINGS VILLAGE_INTERESTS REMARK_TOKENS_PER_HOUR PILOT_REMARK_TOKENS_PER_HOUR
+compose=(docker compose --project-directory "$stack" -f "$stack/compose.yaml")
+"${compose[@]}" config --quiet
+if [[ "$1" == check ]]; then
+  "${compose[@]}" exec -T app node -e '
+    for(const k of ["VILLAGE_HAPPENINGS","VILLAGE_INTERESTS","REMARK_TOKENS_PER_HOUR","PILOT_REMARK_TOKENS_PER_HOUR"])
+      console.log(k,process.env[k]??"absent");
+  ' </dev/null
+  exit
+fi
+
+restart_app() {
+  "${compose[@]}" up -d --no-deps --wait --wait-timeout 90 app </dev/null
+}
+backup=$(mktemp -d "$state/backups/happenings.XXXXXXXX")
+cp -p -- .env compose.yaml "$backup/"
+printf 'Private configuration backup: %s\n' "$backup"
+restore() {
+  local code=$?
+  trap - EXIT
+  if [[ $code != 0 ]]; then
+    echo 'Activation failed. Restoring the previous settings.' >&2
+    cp -p -- "$backup/.env" "$backup/compose.yaml" "$stack/"
+    restart_app
+  fi
+  exit "$code"
+}
+trap restore EXIT
+python3 - <<'PY'
+import os
+import re
+import stat
+from pathlib import Path
+
+def replace(path, text):
+    original = path.stat()
+    tmp = path.with_name('.happenings-' + path.name)
+    with tmp.open('x') as f:
+        f.write(text)
+        os.fchmod(f.fileno(), stat.S_IMODE(original.st_mode))
+        os.fchown(f.fileno(), original.st_uid, original.st_gid)
+    os.replace(tmp, path)
+
+compose = Path('compose.yaml')
+yaml = compose.read_text()
+anchor = '      VILLAGE_HAPPENINGS: ${VILLAGE_HAPPENINGS:-'
+if yaml.count(anchor) != 1:
+    raise SystemExit('Unrecognized Happenings mapping.')
+if 'VILLAGE_INTERESTS:' not in yaml:
+    i = yaml.index('\n', yaml.index(anchor))
+    yaml = yaml[:i] + '\n      VILLAGE_INTERESTS: ${VILLAGE_INTERESTS:-1}' + yaml[i:]
+yaml = yaml.replace(anchor + '0}', anchor + '1}')
+if yaml != compose.read_text():
+    replace(compose, yaml)
+
+env = Path('.env')
+content = env.read_text()
+settings = {'VILLAGE_HAPPENINGS':'1', 'VILLAGE_INTERESTS':'1', 'REMARK_TOKENS_PER_HOUR':'0',
+            'PILOT_REMARK_TOKENS_PER_HOUR':'0'}
+for key, value in settings.items():
+    line = key + '=' + value
+    content, n = re.subn(r'(?m)^[ \t]*(?:export[ \t]+)?' + key + r'[ \t]*=.*$', line, content)
+    if n > 1:
+        raise SystemExit('Duplicate setting: ' + key)
+    if n == 0:
+        content = content.rstrip('\n') + '\n' + line + '\n'
+if content != env.read_text():
+    replace(env, content)
+PY
+"${compose[@]}" config --quiet
+restart_app
+"${compose[@]}" exec -T app node -e '
+  (async () => {
+    const env=process.env;
+    if(env.VILLAGE_HAPPENINGS!=="1" || env.VILLAGE_INTERESTS!=="1" ||
+       env.REMARK_TOKENS_PER_HOUR!=="0" || env.PILOT_REMARK_TOKENS_PER_HOUR!=="0") throw Error("Incorrect service environment.");
+    const res=await fetch("http://127.0.0.1:4173/api/village",{signal:AbortSignal.timeout(6000)});
+    if(!res.ok) throw Error("Village offline.");
+    const {world:w,actors}=await res.json();
+    if(!actors.length || !w.happenings || !w.interests || w.happeningsUntil!=null) throw Error("Happenings did not start permanently.");
+    console.log("Permanent Happenings and Interests active at minute",w.minute,"with",actors.length,"adults. Remark budget is zero.");
+  })().catch(e=>{console.error(e.message);process.exitCode=1});
+' </dev/null
+trap - EXIT
