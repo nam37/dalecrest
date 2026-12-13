@@ -1,5 +1,5 @@
 // Compare releases from the same { world, actors, map } save. No API key or database needed.
-// node tools/winter-replay.mjs snapshot.json [days=155] [variants=1] [--full-barn]
+// node tools/winter-replay.mjs snapshot.json [days=155] [variants=1] [--full-barn] [--without-festival]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { estimateActionTokens } from '../action-turns.mjs';
@@ -12,15 +12,21 @@ import { mulberry, standinChoice } from './interest.mjs';
 
 const args = process.argv.slice(2);
 const fullBarn = args.includes('--full-barn');
-const [file, days = '155', variants = '1'] = args.filter(arg => arg !== '--full-barn');
-assert.ok(file && [days, variants].every(n => Number.isSafeInteger(+n) && +n > 0),
-  'Usage: node tools/winter-replay.mjs snapshot.json [days] [variants] [--full-barn]');
+const withoutFestival = args.includes('--without-festival');
+const [file, days = '155', variants = '1', ...extra] = args.filter(arg => !['--full-barn', '--without-festival'].includes(arg));
+assert.ok(file && !extra.length && [days, variants].every(n => Number.isSafeInteger(+n) && +n > 0),
+  'Usage: node tools/winter-replay.mjs snapshot.json [days] [variants] [--full-barn] [--without-festival]');
 const saved = readFileSync(file, 'utf8');
 const provisioning = new Set(['fish', 'hunt', 'mendPole', 'dressGame', 'cookFish', 'cureFish', 'cookMeat', 'smokeMeat']);
 
 for (let variant = 0; variant < +variants; variant++) {
   const state = JSON.parse(saved), { world, map } = state;
   if (fullBarn) world.supplies.grain = world.capacity.grain;
+  if (withoutFestival) {
+    world.festivalEnabled = false;
+    delete world.festival;
+  }
+  const residents = state.actors.map(a => [a.id, a.arrived]);
   world.seed = (world.seed + 7919 * variant) >>> 0;
   const random = mulberry(977 + 131 * variant);
   configureHappenings(world, '1', true);
@@ -29,14 +35,21 @@ for (let variant = 0; variant < +variants; variant++) {
     emptyWithFlourAndWood: 0, preservedFullMinutes: 0, preservedPeak: 0, curedFishStocked: 0, curedFishTurnedAway: 0,
     fishingTrips: 0, netTrips: 0, salmonPortions: 0, huntingTrips: 0, fishLanded: 0, gameTaken: 0, provisioningMinutes: 0,
     adultMinutes: 0, hunger70: 0, hunger85: 0, missedBreakfasts: 0,
-    coldHearthMornings: 0, minutesWithoutWood: 0, decisions: 0, estimatedTokens: 0 };
+    coldHearthMornings: 0, minutesWithoutWood: 0, decisions: 0, estimatedTokens: 0,
+    festival: { enabled: !withoutFestival, menus: 0, minutes: 0, kept: 0, outcomes: {} } };
   for (let i = 0; i < +days * 1440; i++) {
     // Count actual time away, including travel, failed outings and processing.
     for (const { action } of state.actors) {
       if (provisioning.has(action.job)) totals.provisioningMinutes++;
+      if (action.kind === 'festival') totals.festival.minutes++;
     }
     const events = stepVillage(state, { minutes: 1, externalActions: true });
     for (const { outcome } of events) {
+      if (outcome?.festival) {
+        const { task, keptPlan } = outcome.festival, { outcomes } = totals.festival;
+        outcomes[task] = (outcomes[task] ?? 0) + 1;
+        if (keptPlan) totals.festival.kept++;
+      }
       // Count the inputs at the oven and the goods that actually reached the shelves.
       const delta = outcome?.stockDelta;
       if (outcome?.job === 'mill') totals.flourMilled += delta?.flour ?? 0;
@@ -88,6 +101,7 @@ for (let variant = 0; variant < +variants; variant++) {
       const diagnostics = {}, feasible = availableActions(actor, state, diagnostics);
       const { menu, audit, context } = shapeActionMenu(actor, state, feasible, diagnostics.ownTrade);
       if (!menu.size) continue;
+      if ([...menu.values()].some(a => a.kind === 'festival')) totals.festival.menus++;
       const body = actionBody(actor, world, menu, locationsOf(map, state.actors), weatherAt(world.minute, map.seed).text, context, audit);
       totals.estimatedTokens += estimateActionTokens(body);
       const choice = standinChoice(actor, state, menu, random);
@@ -95,5 +109,6 @@ for (let variant = 0; variant < +variants; variant++) {
     }
     world.haps?.say?.splice(0);
   }
-  console.log(JSON.stringify({ ...totals, adultsRemaining: state.actors.length }));
+  const departed = residents.filter(([id, arrived]) => !state.actors.some(a => a.id === id && a.arrived === arrived)).map(([id]) => id);
+  console.log(JSON.stringify({ ...totals, adultsRemaining: state.actors.length, departed }));
 }

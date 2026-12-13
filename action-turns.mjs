@@ -110,9 +110,10 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   // The request's minute also distinguishes the current moot from an earlier one.
   const mootWasOffered = mootAttendanceOpen(village.world.moot, Number(trace.observed_minute))
     && choices.some(option => option.value === 'meeting:hall');
-  const preparedMealWasOffered = request.input?.[0]?.content?.[0]?.data?.preparedMealNearby === true;
+  const observed = request.input?.[0]?.content?.[0]?.data;
+  const preparedMealWasOffered = observed?.preparedMealNearby === true;
   const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered,
-    pastimes: trace.menu_audit?.pastimes ?? null });
+    wellbeing: observed?.wellbeing, pastimes: trace.menu_audit?.pastimes ?? null });
   if (!started) return { status: 'unavailable' };
   await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
     WHERE actor_id=$1 AND status='applied' AND ended_minute IS NULL`, [actor.id, minute]);

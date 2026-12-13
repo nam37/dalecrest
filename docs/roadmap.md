@@ -24,16 +24,18 @@
 | 3e. Pets | Built, first stray due at the next live dawn | 4 | 0 | 1 |
 | 3f. Foraging and household trades | Four trades built, flax proposed | 6 | 0 | 1 |
 | 3g. Commodity catalog and bread chain | Existing supplies migrated. Seasonal food editor in testing | 1 | 4 | 0 |
+| 3h. Stamina and morale | Meters, backfill and resident choices implemented | 3 | 0 | 0 |
+| 3i. Winter food and the salmon run | Winter changes on main, further measurements under way | 2 | 1 | 0 |
 | 4. Voices: competing interests and the moot | Built, awaiting a live moot | 5 | 0 | 0 |
 | 4a. Lead characters | Songwriting live, evening plans recorded | 5 | 1 | 2 |
 | 5. Worth watching | In hand | 8 | 0 | 0 |
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
-| 7. A living village culture (A–C) | Clock built, customs and learning under way | 3 | 2 | 6 |
+| 7. A living village culture (A–D) | Customs and learning under way, Salmon Festival in local trials | 7 | 3 | 6 |
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 88 | 16 | 30 |
+| All stages | | 97 | 18 | 30 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -459,6 +461,26 @@ Use one definition for the goods Dalecrest already works with and the trades it 
 
 Done when the migrated bread chain agrees with its baseline, `/admin` can account for stock and completed work using village records, and an operator can safely change and restore a supported setting in a preview.
 
+### Stage 3h. Stamina and morale (M)
+
+**Status · 12 December 2026.** A resident can be exhausted and still look forward to tomorrow. Track two positive scores from 0 to 100 separately from cold, hunger, fatigue and loneliness. [Design and backfill](design.md#resident-stamina-and-morale)
+
+- [x] **Two distinct experiences.** Stamina tracks mental and physical strength. Rest and quiet interests help it recover. Morale reflects confidence in how things are going. It changes more slowly with needs, and responds to relationships, fulfilled promises, disappointments and interests the resident actually pursues.
+- [x] **Continuity and visibility.** Estimate missing starting values from up to two days of activity and seven days of personal history. Keep existing scores, including zero. Show the readings on Watching cards and resident records, and explain recent changes.
+- [x] **Choices and safeguards.** Residents can choose rest, company, meaningful work or a quiet interest. A newly low reading can prompt a fresh choice before repeating work. Keep opportunities to eat, feed a family, obtain fuel and fulfil promises on a crowded menu. The winter comparisons are in Stage 3i.
+
+**Live check still due.** Verify the first backfill against the preview, then follow voluntary choices, hunger, decision waits and cost in the running village.
+
+### Stage 3i. Winter food and the salmon run (M)
+
+**Status · 12 December 2026.** The November stores cannot reliably last until the April harvest. The winter starvation fix reached main in `2875dca`. The [seasonal run](../engine/salmon.mjs), visible shoals and catch tally followed in `f045681` and `7296990`. The village still has to land, preserve and distribute its food.
+
+- [x] **Give fishing a winter role.** From 12 November through Christmas one shared net can go out once a day. Snow, room in the hall and a variable run matter. An empty net is possible. Cure four available fish together, reserve shelf space and count the delivery once.
+- [x] **Protect the route to a meal.** Conserve full portions, offer ways to replenish the stores, use hot embers for another batch and keep cottage fuel and children's breakfasts in view.
+- [ ] **Measure survival and hardship.** Under way. Follow the seasonal catch in the Chronicle. Compare missed breakfasts, time at hunger 85 or above, cold hearths, departures, deliveries and action costs through the spring harvest. Check actual decisions after rollout.
+
+In three matched 165-day replays from 3 November 1312, the winter update reduced missed child breakfasts from 1,297 to 147 in total and all 18 starting adults stayed in each run. Adding the first decision changes raised missed breakfasts to 216. A trial that preserved meal choices brought that to 184. These are local runs using scripted decisions. They measure the combined changes and cannot isolate the contribution of the net or predict Luna's choices.
+
 ### Stage 4. Voices: competing interests and the moot (L)
 
 Apply the pilot's mechanism to a second problem, and let the village decide things by people taking positions.
@@ -635,7 +657,7 @@ The first release is ready when an operator can sign in, set and verify a clock 
 
 Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#stage-3g-commodity-catalog-and-bread-chain-l).
 
-### Stage 7. A living village culture (A–C)
+### Stage 7. A living village culture (A–D)
 
 **Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
@@ -668,6 +690,31 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 - [ ] **Proposed.** Compare seeded villages over 30–60 simulated days: can observers trace a custom or shared belief from an event through transmission to later choices, and do villages develop different practices without scripted outcomes?
 
 **Done when:** Replays with the same choices preserve event order at both rates. A timed live pilot demonstrates continuous progression independent of viewers, shows the active multiplier, and measures waits and token use against the comparison rate. At least one seeded 30–60-day run shows an evidence-linked cultural practice forming, spreading or fading through resident choices. A quiet run is valid evidence.
+
+#### 7D. The 18th Annual Dalecrest Salmon Festival
+
+**Implementation plan · 12 December 2026.** The festival runs when Happenings is enabled. The village dates its festival to 1295. The first observatory year is the eighteenth. Residents know the custom and why the winter catch matters. Earlier celebrations belong to village tradition. Keep the historical record free of invented witnesses, catches and newspaper editions. [Calendar, effects and replay instructions](design.md#the-dalecrest-salmon-festival)
+
+1. [x] **Calendar and persistence.** Use the first Sunday after the salmon return on 12 November. In 1312 that is 19 November. Open plans a fortnight earlier. Keep the roll through saves and restarts. Next year is the nineteenth.
+2. [x] **Resident plans and preparations.** Let people make plans from 5 November. From 12 November they may carve a wooden salmon, hang a reed garland or rehearse a reel. Use the ordinary action menu and local preferences. Record only completed work.
+3. [x] **A voluntary party.** From 2 to 8 pm residents can dance, play or sit quietly by the green, change their plans or stay away. Keep the net, meals, fuel and household duties available. A poor run can still have a celebration.
+4. [x] **Personal consequences and memories.** Anticipation, effort, thanks, enjoyment and missed plans affect stamina and morale differently. Show the village roll, actual decorations in both views and memories after the party. Give Robin what he can witness and let the Daily choose its story.
+5. [ ] **Verification and release.** Under way. [Tests](../salmon-festival.test.mjs) cover an empty gathering, scarce supplies, late replies, an interrupted action, persistence and future years. The local browser checks covered Map, Walk, Happenings and resident records. Compare live decisions, attendance, costs and winter hardship with the matched winters below.
+
+**Local comparison · 12 December 2026.** Six pairs of 165-day [winter replays](../tools/winter-replay.mjs) ran from the same 18-resident save on 3 November 1312 through 17 April 1313. Both sides used the winter food fix, stamina, morale and scripted decisions. The comparison switched only the festival. Counts below are totals across six winters unless stated otherwise.
+
+| Measure | Without festival | With festival |
+| --- | ---: | ---: |
+| Starting adults who left | 0 | 0 |
+| Missed child breakfasts | 372 | 280 |
+| Share of adult time at hunger 85 or above | 0.729% | 0.773% |
+| Unlit hearths at morning counts | 1 | 5 |
+| Salmon portions landed by net | 1,134 | 1,140 |
+| Estimated tokens per decision | 1,670 | 1,676 |
+
+Between 10 and 14 residents attended each time. The scripted chooser made a plan for every adult, so it is a weak guide to actual interest. A separate rehearsal using residents’ local preferences had 16 planners, 15 contributors and 17 attendees. These trials show that a resident can come without signing up. They leave winter hardship and Luna's choices open for review.
+
+Done when the record can explain who chose to prepare or attend, how they felt and what the village remembers, even if nobody held a party.
 
 ### Stage 8. The world comes to Dalecrest (A–C)
 
@@ -737,6 +784,7 @@ More than one village with a road between them. This multiplies everything above
 - Stage 6 needs the records from Stages 1 and 2 and reads best after Stage 5's daily account.
 - Stage 6a can start with Stage 0’s activity records and the clock helper from Stage 7A. Rehearse the panel in a preview before connecting it to the live village.
 - Stage 7 measures how clock speed affects decision waits and costs in a single village.
+- Stage 7D uses Stage 3h's personal scores, Stage 3i's fishing season, Stage 7B's shared experiences and the existing Daily. Keep winter provisioning available throughout.
 - Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.
 - Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.
 

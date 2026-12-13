@@ -64,7 +64,7 @@ export function happeningNow(map, world, people) {
   for (const person of people) {
     const a = person.action;
     if (!a?.label || !(a.remaining > 0) || a.queued || !['working', 'travelling'].includes(a.phase)) continue;
-    const activity = ['matter', 'pastime', 'teach', 'lesson', 'practice', 'meeting', 'compose', 'song_lead'].includes(a.kind)
+    const activity = ['matter', 'pastime', 'festival', 'teach', 'lesson', 'practice', 'meeting', 'compose', 'song_lead'].includes(a.kind)
       || a.kind === 'salmonWatch' || a.salmonNet || a.largeCure
       || a.feast || a.alehouseEvening || Object.hasOwn(craftJobs, a.job);
     if (!activity && !regulars.has(person.id)) continue;

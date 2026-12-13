@@ -8,7 +8,7 @@ const tools = {
   cut: 'axe', build: 'mallet', mend: 'mallet', harvest: 'sickle', weed: 'hoe', bait: 'rod',
   bake: 'peel', draw: 'pail', waterBarley: 'pail', fish: 'rod', mill: 'sack', weave: 'shuttle',
   keep: 'board', report: 'board', fetchWood: 'bundle', cobbleShoes: 'mallet',
-  gift: 'parcel', herbs: 'sprig', bowls: 'bowl',
+  gift: 'parcel', herbs: 'sprig', bowls: 'bowl', garland: 'sprig', music: 'pipe', carve: 'offcut',
 };
 
 // What someone has in hand on the way somewhere: the goods of a delivery, or the tool of the work they
@@ -27,6 +27,7 @@ function carried(action) {
 // Read the public action, never the private matter or the wording of a label.
 function gesture(action) {
   if (action.kind === 'salmonWatch') return 'watch';
+  if (action.kind === 'festival') return action.festivalTask === 'visit' ? 'listen' : action.festivalTask;
   if (action.kind === 'compose') return 'report';
   if (action.kind === 'pastime') {
     if (action.pastime === 'angle') return 'fish';
@@ -79,6 +80,18 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     else if (carry) armR = -0.35;
   } else if (seated === 'swing') {
     armR = armL = -3; spreadR = 0.29;
+  } else if (working && job === 'dance') {
+    const beat = (still ? 0 : now) * 0.0062 + (index % 2) * Math.PI;
+    legSwing = 0.51 * Math.sin(beat);
+    armR = -1.39 - 0.49 * Math.cos(beat); armL = -1.37 + 0.49 * Math.cos(beat);
+    spreadR = -0.65; lift = 0.022 * Math.abs(Math.sin(beat)); sway = 0.12 * Math.cos(beat);
+  } else if (working && job === 'music') {
+    armR = -1.99; armL = -1.68; spreadR = 0.27;
+    sway = 0.065 * Math.cos(t * 3.1); nod = 0.14 + 0.045 * Math.sin(t * 6.2);
+  } else if (working && job === 'garland') {
+    armR = -2.34 + 0.42 * Math.sin(t * 2.1); armL = -2.32; nod = -0.21;
+  } else if (working && job === 'carve') {
+    armR = -1.24; armL = -1.1 + 0.23 * Math.sin(t * 4.9); nod = 0.3; lean = -0.19;
   } else if (working && (job === 'gift' || job === 'receive')) {
     const reach = 0.5 + 0.5 * Math.sin((still ? 0 : now) * 0.0016);
     armR = -0.96 - 0.51 * reach; armL = job === 'gift' ? -0.74 : armR;

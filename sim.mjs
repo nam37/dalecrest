@@ -9,6 +9,7 @@ import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
 import { tickSalmon, recordSalmon } from './engine/salmon.mjs';
+import { festivalActionOpen, festivalChoices, finishFestival, recallFestival, tickFestival } from './engine/festival.mjs';
 import { recogniseSchoolmates } from './engine/schooldays.mjs';
 import { familiarSeat, recordCompany, shareCustom, tendCustoms } from './engine/customs.mjs';
 import { rememberHall } from './engine/hall.mjs';
@@ -54,6 +55,7 @@ import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
 import { recordChoice } from './engine/interests.mjs';
+import { startWellbeing, sustain, noteExperiences, localPreference } from './engine/wellbeing.mjs';
 import { aftermath, nightfall } from './engine/storylines.mjs';
 import './engine/arcs.mjs';
 import './engine/threads.mjs';
@@ -153,6 +155,7 @@ function normalize({ world, actors, map }) {
     appointReporter(actor);
     observeWornShoes(actor, world.minute);
     actor.needs.cold ??= 0;
+    startWellbeing(actor);
     normalizeMemories(actor);
     normalizeLife(actor, world.minute);
     normalizeGoals(actor, world.minute);
@@ -555,10 +558,19 @@ function choose(actor, state, menu, diagnostics) {
     happenings.matterChoices(actor, state, add);
     pastimes = pastimeChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
+    // Merely considering the festival must not change the village's random stream.
+    if (world.festival) festivalChoices(actor, state, (id, action, score, reason) => {
+      if (menu) menu.set(id, action);
+      else choices.push({ ...action, score: score - weary, reason });
+    });
   }
   if (menu) return;
   choices.sort((a, b) => b.score - a.score);
-  const { score, ...chosen } = choices[0];
+  // Keep the existing response to meals, illness, warming up and urgent needs.
+  // The model-driven village makes its own decision from the feasible menu.
+  const pressing = night || ill || chilled || hunger >= standing.PILOT.mealAt ||
+    Math.max(fatigue, loneliness, actor.needs.cold ?? 0) >= standing.PILOT.urgent;
+  const { score, ...chosen } = pressing ? choices[0] : localPreference(actor, choices);
   recordChoice(actor, pastimes, chosen.pastime);
   chosen.phase = chosen.onSpot ? 'working' : 'travelling';
   actor.action = chosen;
@@ -707,7 +719,8 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
     reason: decisionAfter('Chose this', previous?.label) };
   actor.plan = null;
   actor.lastModelPlanAt = actor.decidedAt = minute;
-  const kept = standing.keep(actor, state, action, trace.id, pilot);
+  // A delayed answer was chosen with the reserves in the original observation.
+  const kept = standing.keep(actor, state, action, trace.id, pilot, trace.wellbeing);
   return { action: actor.action, waited: minute - since, why, routine: kept ? standing.routineOf(action, minute) : null, ...(ballot && { ballot }) };
 }
 
@@ -1011,6 +1024,7 @@ function spotOf({ actors, map }, actorIds, site) {
 
 function registerArrival({ world, actors }, resident) {
   normalizeLife(resident, world.minute);
+  startWellbeing(resident);
   resident.desires = inferDesires(resident);
   normalizeGoals(resident, world.minute);
   actors.push(resident);
@@ -1081,6 +1095,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
   tickSalmon(world, emit);
+  tickFestival(state, emit);
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
   const larderSpoiled = spoilCottageProduce(world);
@@ -1122,6 +1137,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (spoiled) emit('village', 'Some cooked food spoiled in the hall’s stores overnight.', [], { spoiled: { cooked: spoiled } }, 'hall');
     missedBreakfasts = dawnLives(state, emit, () => random(world), (child, home) => {
       const grown = grownChild(state, child, home, () => random(world));
+      startWellbeing(grown);
       recogniseSchoolmates(grown, actors);
       grown.desires = inferDesires(grown);
       normalizeGoals(grown, minute);
@@ -1166,6 +1182,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   for (const actor of actors) {
     const n = actor.needs;
     const action = actor.action;
+    if (action.kind === 'festival' && !festivalActionOpen(action, world)) action.remaining = 0;
     if (externalActions && action.kind === 'meeting' && civic.ballotOffers(actor, state).length) action.remaining = 0;
     const resting = action.kind === 'rest' && action.phase === 'working';
     const warm = bite > 0 && byAFire(actor, world);
@@ -1180,6 +1197,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     n.cold = clamp(n.cold + (!bite ? -0.25 : warm ? -0.4 : covered ? -0.12 : bite * (indoors(action) ? 0.07 : sky.rain || sky.snow ? 0.15 : 0.11)));
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
     if (happenings.on(world)) happenings.tickTedium(actor, minute);
+    sustain(actor);
     if (action.kind === 'social' && action.friendId && !hostStillThere(action, actors.find(other => other.id === action.friendId), place(map, action.target))) {
       action.remaining = 0;
     }
@@ -1237,6 +1255,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (action.kind === 'compose') {
       const draft = finishSongSession(actor, minute, emit);
       if (draft) songDrafts?.push(draft);
+    } else if (action.kind === 'festival') {
+      finishFestival(actor, state, emit);
     } else if (action.kind === 'matter' || action.kind === 'pastime') {
       const finish = action.kind === 'matter' ? happenings.finishMatter : finishPastime;
       const traceId = action.decisionTraceId;
@@ -1371,7 +1391,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     const met = varied && !raised && meet(actor, other, state, { where, site: here }, emit);
     if (met) {
       const moment = events[beforeMeeting]?.outcome;
-      if (met !== 'cold' && moment?.happening && moment.tone !== 'sour' && moment.happening !== 'silence') recordCompany(state, emit, actor, other);
+      if (met !== 'cold' && moment?.happening && moment.tone !== 'sour' && moment.happening !== 'silence') {
+        recordCompany(state, emit, actor, other);
+        recallFestival(actor, other, world, emit);
+      }
       for (const a of [actor, other]) {
         a.needs.loneliness = clamp(a.needs.loneliness - (met === 'cold' ? 10 : 41));
         familiar(a, a === actor ? other.id : actor.id, minute);
@@ -1388,16 +1411,15 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (a.id !== raised?.listenerId) memory(a, minute, text, ids, 'social', details);
     }
     emit(type, text, ids, raised?.details);
-    if (!raised && !shortage) recordCompany(state, emit, actor, other);
+    if (!raised && !shortage) {
+      recordCompany(state, emit, actor, other);
+      recallFestival(actor, other, world, emit);
+    }
     maybeCourt(actor, other, state, emit);
   }
   tickChildren(state, sky, emit);
   lightHall(state, place(map, 'hall'), emit);
   rememberHall(world, place(map, 'hall'), actors);
-  if (externalActions) {
-    // An activity that ended this minute is settled now, so routine carries straight on.
-    for (const actor of actors) if (actor.action.remaining <= 0 && actor.action.kind !== 'waiting') atBoundary(actor, state, records, pilot);
-  }
   // Goals the record now settles are settled, and anything consequential calls for a review.
   settleGoals(state, emit);
   for (const actor of actors) watchGoals(actor, minute);
@@ -1407,7 +1429,13 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     useLandmarks(state, playing ? childResidents(world) : []);
   }
   // Each minute's entries are judged as they happen, so the record is the same however the clock is stepped.
-  judge(world, events.slice(first));
+  const recent = events.slice(first);
+  noteExperiences(actors, minute, recent);
+  if (externalActions) {
+    // A shift and its outcomes count before deciding whether to repeat it.
+    for (const actor of actors) if (actor.action.remaining <= 0 && actor.action.kind !== 'waiting') atBoundary(actor, state, records, pilot);
+  }
+  judge(world, recent);
 }
 
 // With externalActions the Decisions API chooses at each real choice and the engine never picks an

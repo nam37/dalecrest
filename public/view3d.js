@@ -9,6 +9,8 @@ import { roomReadings } from './rooms.js';
 import { chains } from '/map.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
 import { riverModels } from './walk-salmon.js';
+import { createFestivalGreen } from './festival-green.js';
+import { makeFestivalLine } from './walk-festival.js';
 import { makeFigure, poseFigure } from '/figure.js';
 import { light, hearths, indoors, yearLook, skyOver, blend } from '/ambient.js';
 import { windAt } from '/engine/seasons.mjs';
@@ -501,10 +503,14 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   // Anglers step down from the landing to the water's edge.
   const anglers = createAnglers();
   const gatherings = createGatherings();
+  const festival = createFestivalGreen();
+  const dressGreen = makeFestivalLine({ scene, mat, ground, dispose });
   const landmarks = makeLandmarks({ scene, box, mat, ground, dispose });
   function updateLandmarks() {
     gatherings.update(map, world, actors);
     landmarks.update(map, gatherings.sites);
+    festival.update(map, world, actors);
+    dressGreen(festival.decoration);
   }
   // Children at play run about the green.
   const play = createPlay();
@@ -1362,7 +1368,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       const at = motion.at(actor.id, now);
       if (!at) return;
       const base = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, step), step), actor, parish.bench);
-      const p = gatherings.place(actor.id, base, step, playTime, position);
+      const p = festival.place(actor.id, gatherings.place(actor.id, base, step, playTime, position), step, playTime);
       let f = figures.get(actor.id);
       if (!f) {
         f = makeFigure(actor, index);
@@ -1417,7 +1423,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       const goal = new THREE.Vector3(hold.x, ground(hold.x, hold.z) + (hold.landmark === 'swing' ? 0.93 : 0.5), hold.z);
       if (!look.ready || look.target.distanceTo(goal) > 40) { look.target.copy(goal); look.ready = true; }
       else look.target.lerp(goal, Math.min(1, dt * 2.5));
-      if (!hold.landmark && !hold.room && now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
+      if (!hold.landmark && !hold.room && !hold.festival && now - look.touched > 3500 && !calm.matches) look.yaw += dt * 0.045;
       ringMark.visible = windowMark.visible = false;
       followed = null;
     } else if (followed) {
@@ -1463,16 +1469,17 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     camera.lookAt(look.target);
     for (const s of names.children) {
       const d = s.position.distanceTo(camera.position);
-      s.visible = !s.userData.hidden && (s.userData.always || d < s.userData.reach) &&
+      s.visible = !s.userData.hidden && (s.userData.always || (!hold?.festival && d < s.userData.reach)) &&
         !(s.userData.reach > 20 && (hold?.room || (hold?.landmark && d < 6)));
       // Names keep a steady size on screen: they shrink as the camera closes in and grow as it pulls away.
       const size = s.userData.size * (s.userData.reach > 20 ? Math.max(0.42, d / 11) : Math.max(0.3, d / 5));
       s.scale.set(size * s.userData.aspect, size, 1);
     }
     for (const g of posted.children) {
+      g.visible = !hold?.festival;
       const { note, pennant, ripple, newest, key } = g.userData, d = g.position.distanceTo(camera.position), held = hold?.key === key;
       const size = note.userData.size * Math.max(0.42, d / 7);
-      note.visible = held || d < note.userData.reach;
+      note.visible = g.visible && (held || d < note.userData.reach);
       note.scale.set(size * note.userData.aspect, size, 1);
       // A note rides higher as the camera draws back, so it clears the roofs.
       note.position.y = 0.95 + Math.min(1.6, d * 0.035);
@@ -1667,7 +1674,17 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         const { x, y, id } = event.place;
         const [sx, sz] = map ? outside(x, y) : [x, y];
         hold = { x, z: y, id, key: Math.round(sx) + ',' + Math.round(sz), since: performance.now(), before: was?.before ?? { dist: look.dist, pitch: look.pitch },
-          room: Boolean(event.room), landmark: event.landmark?.key, event: event.text ? event : null, mark: { x, y, id, events: [event] } };
+          room: Boolean(event.room), landmark: event.landmark?.key, festival: event.festival,
+          event: event.text && !event.festival ? event : null, mark: { x, y, id, events: [event] } };
+        if (event.festival) {
+          hold.before.yaw ??= look.yaw;
+          // In portrait, include the east end of the line when the swing
+          // has displaced the decorations from the middle of the green.
+          const centre = festival.decoration?.point(0.5).x ?? x;
+          hold.x += (centre - x) * 0.18;
+          look.yaw = camera.aspect < 1 ? Math.PI / 2 : 1.36;
+          from = { dist: Math.max(8, Math.min(14, 7.9 / camera.aspect)), pitch: 0.49 };
+        }
         if (event.room) {
           // Frame the door and its walkers from the lane, clear of the caption.
           hold.before.yaw ??= look.yaw;

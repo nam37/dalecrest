@@ -19,6 +19,20 @@ FROM dalecrest.actors
 ORDER BY ordinal;
 ```
 
+#### Resident stamina and morale
+
+Each adult carries two independent scores in their saved record, outside `needs`. A high score is good. The meters on the map, in the Resident pane and in the directory read the same values from the village stream. A resident page uses the values at the time the record was opened. Children gain these scores when they come of age.
+
+Each village minute, stamina moves towards a level set chiefly by fatigue, with smaller effects from hunger, cold and loneliness. Work, travel and illness cost strength. Rest speeds recovery. Morale responds more slowly to the same four needs, especially loneliness. A day under steady conditions closes half the gap between current morale and that level. Personal events such as keeping a promise or missing a goal change morale immediately. A completed pastime can lift morale, especially after trying something new or finishing a project. Quiet pastimes can also restore stamina. A disappointing experience can lower morale. Merely seeing an activity on the menu earns nothing.
+
+Luna sees the same rounded scores as the visitor. [The menu](../engine/action-menu.mjs) keeps rest in view at 40 stamina or less. At 50 morale or less it can reserve a spare daytime slot for familiar company, after considering meals and duties. Only reachable, eligible options qualify. A resident can still choose to work. Goal reviews consider strength when setting the pace of a goal and confidence when deciding how much to take on. Feelings cannot substitute for evidence about another person.
+
+Before repeating work or a reporting round, [the routine check](../engine/standing.mjs) compares current readings with those shown when the resident chose. Crossing either low threshold calls for a fresh choice, with the reason visible on the card. A new decision to continue under those conditions can be repeated. The check leaves sleep and meals alone. An old work instruction with no readings gets a fresh choice if either score is low.
+
+[Local play](../engine/wellbeing.mjs) applies gradual preferences to the existing scores for possible activities. Low stamina favors rest and quiet interests. Low morale raises the appeal of a pastime, a familiar face or work the resident enjoys. Strength and confidence favor sustained effort. The extra pull of work fades as fatigue rises. The ordinary rules still handle urgent needs, meals, illness, warming up and nightfall. The [controlled replay](../wellbeing.test.mjs) varies only Hugh’s two scores on the same afternoon and checks each urgent need separately.
+
+On upgrade, [the estimator](../wellbeing-history.mjs) uses up to 48 village hours of exertion and rest and seven days of morale history, bounded by the resident’s arrival. It uses recorded needs at decision boundaries, activities, personal outcomes and completed pastime sessions. A goal recorded in both personal history and the event log counts once. Where snapshots are missing the estimate relies on available readings, including current needs. Startup holds the clock lock and fills only missing scores. The [read-only preview](../tools/preview-wellbeing.mjs) lists how many needs samples were available. Original events and decisions stay intact.
+
 ### 3. Luna chooses at each real choice, and the clock does not wait
 
 With the OpenAI provider enabled, the Decisions API chooses what a resident does whenever there is something to decide. The request includes feasible activities, the resident's goals and needs, recent memories, and the last flour and firewood count they personally made at an oven. That count includes its age. A resident can choose a reachable oven inspection without knowing what it will reveal. Baking requires a prior check at that oven, physical presence and a remembered supply sufficient for a batch. If those supplies have since run out, the baker discovers the obstacle on starting the shift and counts again. Other activities still use the existing site, capacity and availability rules. Luna selects one menu ID. Under the village clock's database lock, Dalecrest rechecks the offered action and records its start. The simulation resolves movement, encounters and subsequent outcomes. [Trace an oven inspection](decision-tracing.md#trace-an-oven-inspection)
@@ -106,6 +120,50 @@ A visitor who arrives with no resident in the address is shown around by the dir
 ### 10. The village keeps a calendar
 
 A count of days ("Day 3") told a visitor how long the server had been running, not when the village is. The clock is still a count of village minutes, and `engine/calendar.mjs` turns it into a date. Dalecrest was founded on Tuesday, 1 August 1312, the start of harvest, and each village day is the next day of the Julian calendar that England kept, with its real weekdays and leap years. The founding date is one constant. Nothing is stored, so an existing village simply gains its dates. The page shows the date on the clock, in chronicle headings and wherever a past moment is mentioned. The seasons follow this calendar.
+
+#### The Dalecrest Salmon Festival
+
+In Dalecrest’s oral tradition the first festival took place in 1295. The first one the observatory can record is the eighteenth, on Sunday, 19 November 1312. The [festival calendar](../engine/festival.mjs) always picks the first Sunday **after** the salmon run opens on 12 November. A poor catch can still have a festival. The season belongs to Happenings (`VILLAGE_HAPPENINGS=1`), while [the net and the fish](../engine/foraging.mjs) work independently of it.
+
+The dates set opportunities. A resident chooses a plan in the hall, a preparation or an outing separately, at most once each per year. Nobody needs to sign up to help or attend, and changing one's mind at the green is fine. Every activity uses actual travel and village time. A late decision has to pass the current checks again. A seasonal choice never creates a standing instruction.
+
+| In 1312 | What becomes possible |
+| --- | --- |
+| 5 November | Plans open at 6 am. In the afternoons a resident can take 12 minutes to plan to dance, play or sit by the green. |
+| 12 November | During the last week, residents can also carve a wooden salmon, hang river reeds or rehearse a tune. The map and Walk display each finished decoration. |
+| 19 November, 2 to 8 pm | Anyone eligible can dance, play a reel or visit quietly. The roll names people once their activity finishes. At closing, only residents who made a plan and missed the whole gathering are disappointed. |
+| Until 6 am on 23 November | The decorations stay up. Two attendees meeting on friendly terms can remember the occasion together. Then the green clears and the Chronicle keeps the history. |
+
+Preparations and party visits fit between 2 and 8 pm. Illness, a pressing need, an unprovided breakfast, less than two units of firewood at the cottage or an accepted promise due within four hours keep festival options out of the way. The model sees up to two invitations in free or recreational slots. It knows the tradition and the resident's own intentions. Local residents weigh their interests, temperament, reserves and how far ahead they like to plan. Reed garlands and offcuts take time to work. They consume no winter fish, food or firewood. The gathering serves no automatic meal.
+
+These are changes on **completion**, on top of the usual effects of time and effort. Scores stay between 0 and 100. A resident’s festival record keeps the actual change in each meter, even if another event takes the place of the latest change. The same recorded outcomes are used for historical estimates.
+
+| Experience | Minutes | Stamina | Morale |
+| --- | ---: | ---: | ---: |
+| Made a plan | 12 | 0 | +2 |
+| Carved a salmon | 40 | +3 | +4 |
+| Hung a garland | 30 | −4 | +4 |
+| Rehearsed a reel | 32 | −2 | +3 |
+| Danced | 36 | −10 | +6 |
+| Played music | 40 | −5 | +5 |
+| Visited quietly | 32 | +3 | +4 |
+| Kept the chosen plan | | 0 | +2 |
+| Thanked in person for a decoration | | 0 | +3 |
+| Missed a planned outing | | 0 | −3 |
+| Reminisced with another attendee | | 0 | +1 each |
+
+Dancing also adds five fatigue. A quiet visitor can thank a nearby maker once. A later shared memory can happen once per attendee. Both encounters can strengthen a bond. The village record distinguishes plans, contributions, attendance and the closing tally. Robin can see a performance in progress or count decorations on a reporting round. The Daily receives the notebook and public evidence through its existing editorial process.
+
+**One local rehearsal.** Agnes planned to play a reel (+2 morale), hung a garland (−4 stamina, +4 morale) and received Maud’s thanks (+3 morale). When Agnes played, she spent 5 stamina and gained 7 morale, including 2 for keeping her plan. Henry arrived without signing up and danced. Robin counted five wooden salmon and six garlands on 13 November. His notes still said five after Oswin hung the sixth fish on the 17th. These choices came from the residents’ local preferences. The calendar assigns no roles.
+
+To compare winter outcomes, run both commands from the same saved village containing `world`, `actors` and `map`, taken before plans open. The two runs use matching seeds and scripted choices, with the same winter food rules, stamina and morale. No database or paid decisions are involved.
+
+```sh
+node tools/winter-replay.mjs snapshot.json 165 6 --without-festival
+node tools/winter-replay.mjs snapshot.json 165 6
+```
+
+Compare original residents lost, missed child breakfasts, adult minutes at hunger 85 or above, cold hearths, net landings and estimated decision tokens. Festival time includes journeys. Changing one choice can change the rest of a winter, so compare individual runs alongside totals. [Roadmap and release evidence](roadmap.md#7d-the-18th-annual-dalecrest-salmon-festival)
 
 ### 11. The year has weather, and winter burns the woodpile
 

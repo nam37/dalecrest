@@ -34,6 +34,8 @@ async function directory(db, mootId = '', residentId = '') {
         THEN w.state->'mootHistory' ELSE '[]'::jsonb END) sitting WHERE sitting->>'id'=$1) AS "closedMoot",
       m.state->'places' AS places,
       (SELECT jsonb_build_object('sex', a.state->'sex', 'appearance', a.state->'appearance',
+        'stamina', a.state->'stamina', 'morale', a.state->'morale', 'wellbeingChange', a.state->'wellbeingChange',
+        'festival', CASE WHEN w.state->>'happenings'='true' THEN a.state->'festival' END,
         'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
         'writing', a.state->'writing', 'schoolmates', a.state->'schoolmates',
         'lastLessonAt', a.state->'lastLessonAt', 'signedRoll', a.state->'signedRoll',
@@ -92,7 +94,7 @@ function residentRecord(village, ref, params) {
     const { sex, appearance, goals, keepsakes, neighbour } = village.profile;
     person.sex = sex;
     person.appearance = appearance;
-    for (const field of ['writing', 'schoolmates', 'lastLessonAt', 'signedRoll']) {
+    for (const field of ['stamina', 'morale', 'wellbeingChange', 'festival', 'writing', 'schoolmates', 'lastLessonAt', 'signedRoll']) {
       if (village.profile[field] != null) person[field] = village.profile[field];
     }
     const interests = pastimeProfile(village.profile.interestHistory, village.minute);

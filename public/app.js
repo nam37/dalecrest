@@ -1,6 +1,7 @@
 import { createMap } from './map.js';
 import { happeningNow, roomReadings, roomCaption } from './rooms.js';
 import { salmonStory } from '../engine/salmon.mjs';
+import { festivalEntries, festivalStage, festivalSummary, renderFestival } from './festival.js';
 import { credit, landmarkSite, makingLink, useNote } from './landmarks.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
@@ -8,6 +9,7 @@ import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
 import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
+import { wellbeingMeters, updateWellbeing, changeText } from './wellbeing.js';
 import { eventLink, highlights, incidentFor, reportSummary, stockReport, storyText } from './stories.js';
 import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
@@ -279,7 +281,11 @@ function renderProfile(actor) {
   }
   const traits=el('div','trait-list');
   for(const t of actor.traits) traits.append(el('span','trait',t));
-  $('profile').replaceChildren(who(actor),traits);
+  const profile = $('profile');
+  const meters = profile.dataset.actor === actor.id && profile.querySelector('.wellbeing');
+  if (meters) updateWellbeing(meters, actor);
+  profile.dataset.actor = actor.id;
+  profile.replaceChildren(who(actor), traits, meters || wellbeingMeters(actor));
   picker.value=actor.id;
   for(const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
   const detail=$('detail');
@@ -354,6 +360,13 @@ function renderProfile(actor) {
     detail.append(now);
     if(actor.plan)detail.append(block(actor.plan.method==='choice'?'Priority · '+actor.plan.focus:'Today’s intention',el('p','goal',actor.plan.reason)));
   }
+  if (state.world.festival && actor.festival?.year === state.world.festival.year) {
+    detail.append(block('Salmon Festival', ...festivalEntries(actor).map(({ label, effect }) => {
+      const row = el('p', 'goal', label);
+      if (effect) row.append(el('small', 'festival-effect', effect));
+      return row;
+    })));
+  }
   const incident = incidentFor(activity, state.events);
   const event = incident || state.events.find(e => e.type !== 'plan' && e.actorIds.includes(actor.id));
   if (event) detail.append(block(incident ? 'What happened' : 'Latest chronicle event', el('p','memory-text',reportSummary(event)),
@@ -424,6 +437,9 @@ function renderProfile(actor) {
   const moods=(actor.moods||[]).filter(m=>m.until>state.world.minute);
   if(moods.length) detail.append(block('On their mind',...moods.map(m=>el('p','goal',(moodWords[m.kind]||m.kind)+(m.whom?' towards '+m.whom:'')+': '+m.cause+'.'))));
   if(state.world.happenings && actor.keepsakes?.length) detail.append(block('Keepsakes',...actor.keepsakes.map(k=>el('p','goal',k.name[0].toUpperCase()+k.name.slice(1)+(k.note?' · '+k.note:'')))));
+  const change = changeText(actor, minute);
+  if (change) detail.append(block('Recent change', el('p', 'goal', change),
+    el('p', 'reason', date(actor.wellbeingChange.minute) + ' · ' + time(actor.wellbeingChange.minute))));
   const needs=block('Current needs');
   for(const [key,val] of Object.entries(actor.needs)){
     const n=Math.round(val), row=el('div',n>=70?'need urgent':'need'), track=el('span','track'), fill=el('i');
@@ -597,12 +613,14 @@ function renderHappenings() {
   const live = happeningNow(state.map, state.world, villagePeople);
   const link = $('happenings-link'), panel = $('happening-now');
   const run = state.world.happenings && salmonStory(state.world);
-  const count = live.reduce((n, group) => n + group.people.length, 0) + Number(Boolean(run));
+  const festival = state.world.happenings && state.world.festival;
+  const occasion = festival && festivalSummary(festival, state.actors);
+  const count = live.reduce((n, group) => n + group.people.length, 0) + Number(Boolean(run)) + Number(Boolean(festival));
   const text = 'Happenings' + (count ? ' · ' + count + ' active' : '');
   if (link.textContent !== text) link.textContent = text;
   panel.hidden = !count || $('event-type').value !== 'happenings';
   if (panel.hidden || route !== 'chronicle') return;
-  const signature = JSON.stringify([run, live]);
+  const signature = JSON.stringify([run, occasion, live]);
   if (signature === nowSignature) return;
   nowSignature = signature;
   const heading = el('h2', '', 'Happening now');
@@ -637,6 +655,11 @@ function renderHappenings() {
       el('p', 'live-label', run.total), el('p', '', run.detail));
     rows.unshift(row);
   }
+  if (festival) {
+    const row = el('div', 'live-activity');
+    row.append(el('span', 'eyebrow', festivalStage[festival.phase]), el('p', 'live-label', festival.title), el('p', '', occasion));
+    rows.unshift(row);
+  }
   panel.replaceChildren(heading, ...(live.length ? [el('p', 'role', 'Choose a name to follow along in the village.')] : []), ...rows);
 }
 
@@ -662,6 +685,19 @@ function showLandmark(site) {
 function showRoom(site) {
   locate({ room: site, minute: state.world.minute, place: { x: site.x, y: site.y, id: site.id } });
 }
+$('festival-green').addEventListener('click', () => {
+  const green = state.map.places.find(p => p.id === 'green'), f = state.world.festival;
+  if (!green || !f) return;
+  watch(false);
+  release();
+  const place = { x: green.x, y: green.y, id: green.id };
+  if (viewMode === 'walk' && walk) {
+    held = { place, minute: state.world.minute, text: f.title, festival: true };
+    walk.hold(held);
+    render();
+  } else map.watch({ x: green.x, y: green.y, scale: 34 });
+  bringMapIntoView();
+});
 // Turns the village to the spot where a chronicle entry happened, in whichever view is open.
 function locate(event) {
   if (route !== 'village') { history.pushState(null, '', '#village' + (selected ? '/' + selected : '')); navigate(); }
@@ -758,7 +794,11 @@ function residentDirectory() {
 function roster() {
   residentDirectory();
   const signature=JSON.stringify(state.actors.map(a=>[a.id,a.arrived,a.name,a.role,a.backstory,doing(a),a.sex,a.appearance]));
-  if(signature===rosterSignature)return;
+  if(signature===rosterSignature) {
+    const meters = $('roster').querySelectorAll('.wellbeing');
+    state.actors.forEach((a, i) => updateWellbeing(meters[i], a));
+    return;
+  }
   rosterSignature=signature;
   const cards=state.actors.map(a=>{
     const card=el('article','resident-card'),btn=el('button','record-button','View in village');
@@ -767,7 +807,7 @@ function roster() {
     const profile = link('Read profile',residentLink(a));
     profile.setAttribute('aria-label','Read profile of '+a.name);
     actions.append(profile,btn);
-    card.append(who(a),el('p','card-doing',doing(a)),el('p','bio',a.backstory),actions);return card;
+    card.append(who(a),wellbeingMeters(a),el('p','card-doing',doing(a)),el('p','bio',a.backstory),actions);return card;
   });
   $('roster').replaceChildren(...cards);
 }
@@ -834,6 +874,7 @@ function render() {
       } else caption(actor ? {kicker:'Following', ...residentCaption(actor, state.locations, events)} : null);
     } else if(!loadingWalk) caption(watching&&scene?narration():null);
     renderProfile(actor);renderRooms(extras.rooms);renderAffairs();
+    renderFestival($('festival'), world, actors);
     const kids = villagePeople.length - actors.length;
     const part=(className,textContent)=>Object.assign(document.createElement('span'),{className,textContent});
     $('map-count').replaceChildren(part('pop-word','Pop. '),part('pop-part',actors.length+' residents'),...(kids ? [part('pop-sep',' · '),part('pop-part',kids+(kids === 1 ? ' child' : ' children'))] : []));

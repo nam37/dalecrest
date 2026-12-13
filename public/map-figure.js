@@ -91,6 +91,13 @@ function drawTool(c, tool, angle) {
         oval(c, 0.25, i * 0.11, 0.11, 0.057, i ? '#86a55a' : '#c7c965');
       }
       break;
+    case 'pipe':
+      stroke(c, [-0.25, 0.35].map(x => [x, x * 0.2]), '#694526', 0.075);
+      stroke(c, [[0.28, 0.055], [0.34, 0.068]], '#e9b05f', 0.094);
+      break;
+    case 'offcut':
+      stroke(c, [[-0.14, 0], [0.16, -0.05]], '#be7539', 0.11);
+      break;
     case 'bowl':
       oval(c, 0.06, 0.04, 0.11, 0.11, '#a8673c');
       break;

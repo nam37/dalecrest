@@ -91,7 +91,12 @@ function tool(kind) {
       leaf.scale.set(2.5, 0.86, 0.9); leaf.rotation.z = i * 0.43;
       g.add(shaft(0.07, 0.004), leaf);
     }
-  } else if (kind === 'bowl') g.add(mesh(new THREE.SphereGeometry(0.034, 10, 8), wood, 0.018, -0.02));
+  } else if (kind === 'pipe') {
+    const pipe = shaft(0.19, 0.011);
+    pipe.position.x = -0.024;
+    g.add(pipe, mesh(new THREE.BoxGeometry(0.015, 0.026, 0.026), soft('#e0bc78'), 0.064, 0));
+  } else if (kind === 'offcut') g.add(mesh(new THREE.BoxGeometry(0.105, 0.032, 0.037), soft('#d19352'), 0.02, 0));
+  else if (kind === 'bowl') g.add(mesh(new THREE.SphereGeometry(0.034, 10, 8), wood, 0.018, -0.02));
   else if (kind === 'board') g.add(mesh(new THREE.BoxGeometry(0.085, 0.012, 0.064), wood, 0.04, 0, 0),
     mesh(new THREE.BoxGeometry(0.075, 0.003, 0.052), soft('#ede2be'), 0.04, 0.008, 0));
   else if (kind === 'bundle') {
@@ -170,7 +175,7 @@ const ease = (current, target, k) => current + (target - current) * k;
 // How some tools sit in the hand, as an angle above level ground, whatever the arm and the body are
 // doing: a rod held up over the water, a peel and a bundle carried level, a pail hanging, a board
 // tipped to the eye. Tools not named here swing with the arm.
-const AIM = { rod: 0.6, peel: 0, pail: 0, bundle: 0, shuttle: 0.1, board: 0.35, basket: 0, bolt: 0, parcel: 0, sprig: 0.5 };
+const AIM = { rod: 0.6, peel: 0, pail: 0, bundle: 0, shuttle: 0.1, board: 0.35, basket: 0, bolt: 0, parcel: 0, sprig: 0.5, pipe: -0.22, offcut: 0.3 };
 // A long-handled tool is carried over the shoulder on the way to work.
 const SHOULDERED = new Set(['axe', 'hoe', 'sickle', 'mallet', 'rod', 'net', 'peel']);
 
@@ -221,7 +226,7 @@ export function poseFigure(figure, state) {
   const aim = state.carry && SHOULDERED.has(rig.held) ? 1.9 : rig.held === 'net' ? -0.42 - armR * 0.25 : AIM[rig.held];
   if (rig.held) rig.tools.get(rig.held).rotation.z = aim === undefined ? 0 : aim - right.rotation.z - rig.body.rotation.z;
   right.rotation.x = ease(right.rotation.x, spreadR, k);
-  left.rotation.x = ease(left.rotation.x, state.seated === 'swing' ? -spreadR : 0.13, k);
+  left.rotation.x = ease(left.rotation.x, state.seated === 'swing' || state.job === 'dance' ? -spreadR : 0.13, k);
   rig.body.rotation.z = ease(rig.body.rotation.z, lean, k);
   rig.body.rotation.x = ease(rig.body.rotation.x, sway, k);
   rig.body.position.y = (state.seated ? 0.135 : 0.2) + lift;

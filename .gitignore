@@ -1,3 +1,4 @@
 .local/
+.codex-attachments/
 .env
 node_modules/

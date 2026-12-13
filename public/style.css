@@ -200,6 +200,34 @@ h1 { font-size: clamp(2.2rem, 3.6vw, 3.5rem); line-height: 1.02; }
 /* The village: plate and margin */
 .village-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px); gap: 16px; margin-top: 16px; align-items: stretch; }
 .below-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 380px); gap: 16px; margin-top: 16px; align-items: start; }
+#festival {
+  display: grid; grid-template-columns: auto minmax(0,1fr) clamp(260px, 24vw, 356px);
+  gap: 6px clamp(14px, 2vw, 32px); align-items: center; margin-top: 16px; padding: 15px 20px;
+  border-block: 3px double var(--rule); background: #fbf6e663;
+}
+#festival::before { content: ""; width: clamp(90px, 10vw, 145px); grid-row: 1 / span 2; align-self: start; aspect-ratio: 148/98; background: url(/festival-mark.svg) center / contain no-repeat; }
+.festival-invitation h2 { color: var(--pine); margin: .18em 0; font-size: clamp(1.5rem, 2vw, 2.1rem); line-height: 1.1; text-wrap: balance; }
+.festival-date { color: var(--ink-soft); }
+.festival-effect { display: block; color: var(--pine); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.festival-custom { border-left: 1px solid var(--rule); padding-left: 18px; color: var(--ink-soft); }
+.festival-custom .where { margin: 6px 0 0; }
+.festival-roll { grid-column: 2 / -1; }
+.festival-roll summary { color: var(--rust); cursor: pointer; }
+.festival-roll dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 24px; margin: .8rem 0 0; font-size: .95rem; }
+.festival-roll dt { color: var(--pine); font-weight: 600; }
+.festival-roll dd { margin: 0 0 .6rem; }
+.festival-roll a { text-underline-offset: .2em; text-decoration-color: var(--rule); }
+@media (max-width: 900px) {
+  #festival { grid-template-columns: auto 1fr; }
+  .festival-custom { grid-column: 2; border-left: 0; padding-left: 0; }
+  .festival-roll dl { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 580px) {
+  #festival { display: block; padding: 14px; }
+  #festival::before { float: right; width: 70px; margin-left: 8px; }
+  .festival-roll, .festival-custom { margin-top: 8px; }
+  .festival-roll dl { grid-template-columns: 1fr; }
+}
 .map-panel, .resident-panel, .stores, .journal-preview, .resident-card, #all-events {
   background: var(--leaf);
   border: 1px solid var(--rule);
@@ -334,6 +362,9 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 #map[hidden] ~ .map-card { display: none; }
 .map-card.compact-watch-card { display: flex; flex-direction: column; max-height: var(--watch-card-height); }
 .compact-watch-card .map-card-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.map-card.watch-summary { padding-block: 8px; }
+.watch-summary .map-card-body > :is(.map-card-part, .map-card-others) { display: none; }
+.watch-summary .map-card-head h3 { font-size: 1.12rem; }
 .hall-stores summary { cursor: pointer; color: var(--rust); font-size: .93rem; }
 .map-card::after { content: ""; position: absolute; left: var(--notch, 50%); bottom: -7px; width: 12px; height: 12px; margin-left: -6px; background: var(--leaf); border: solid #a99a72; border-width: 0 1px 1px 0; transform: rotate(45deg); pointer-events: none; }
 .map-card.below::after { bottom: auto; top: -7px; border-width: 1px 0 0 1px; }
@@ -381,6 +412,27 @@ h3 { font-size: 1.75rem; line-height: 1.1; }
 .role { margin-top: 2px; font-style: italic; color: var(--muted); }
 .trait-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 18px 14px; }
 .trait { border: 1px solid var(--rule); background: #f3ecd4; color: var(--ink-soft); padding: 1px 8px; font-size: .86rem; font-style: italic; text-transform: lowercase; }
+/* A leafy sprig for stamina and a sun for morale. These reserves fill up
+   as things improve, the opposite of the narrow need gauges below. */
+.wellbeing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+.reserve { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px; font-size: .96rem; line-height: 1.2; }
+.reserve.stamina { --tint: #356452; --emblem: url("data:image/svg+xml,%3Csvg viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M9 8Q8 3 14 1Q15 6 9 8M8 12Q2 11 2 5Q8 6 8 12M9 12Q12 6 19 8Q16 13 9 12M6 16Q1 16 0 11Q5 11 6 16M7 16Q12 12 16 15Q12 19 7 16'/%3E%3Cpath d='M4 19Q9 13 10 6' fill='none' stroke='black' stroke-width='1.6'/%3E%3C/svg%3E"); }
+.reserve.morale { --tint: #a56220; --emblem: url("data:image/svg+xml,%3Csvg viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='10' cy='10' r='5'/%3E%3Cpath d='M10 0l1.4 3.8H8.6zM10 20l-1.4-3.8h2.8zM0 10l3.8-1.4v2.8zM20 10l-3.8 1.4V8.6zM3 3l3.7 1.7-2 2zM17 3l-1.7 3.7-2-2zM3 17l1.7-3.7 2 2zM17 17l-3.7-1.7 2-2z'/%3E%3C/svg%3E"); }
+.reserve-name { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.reserve-name::before { content: ""; width: 1em; height: 1em; background: var(--tint); mask: var(--emblem) center / contain no-repeat; }
+.reserve-value { color: var(--tint); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
+.morale .reserve-value { color: #925219; }
+.reserve::after { content: ""; grid-column: 1 / -1; height: 7px; background: linear-gradient(to right, var(--tint) var(--amount), #e6dcc0 var(--amount)); }
+#profile .wellbeing { margin: 0 18px 16px; }
+.map-card .wellbeing { margin-top: 9px; }
+.map-card .reserve { font-size: .9rem; }
+.resident-card .wellbeing { align-self: stretch; margin: 0 0 12px; }
+.record-part .wellbeing { max-width: 22rem; margin: .5rem 0 .8rem; }
+@media (forced-colors: active) {
+  .reserve { --tint: CanvasText !important; }
+  .reserve-name::before, .reserve::after { forced-color-adjust: none; }
+  .reserve::after { background: linear-gradient(to right, Highlight var(--amount), Canvas var(--amount)); outline: 1px solid CanvasText; }
+}
 .tabs { display: flex; padding: 0 16px; border-block: 1px solid var(--rule); gap: 14px; background: #f6efd9; }
 .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; font-family: var(--caps); letter-spacing: .09em; color: var(--muted); padding: 8px 4px 6px; }
 .tabs button[aria-pressed=true] { color: var(--rust); border-bottom-color: var(--rust); }
@@ -662,6 +714,11 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
   .map-key { left: 10px; bottom: 10px; max-width: calc(100% - 64px); }
   .scene-caption { left: 10px; bottom: 10px; max-width: calc(100% - 64px); padding: 6px 10px 7px; }
   .scene-caption #caption-line { font-size: .94rem; }
+  /* Give Watch its own row when even the short date would sit behind it. */
+  @container plate (max-width: 345px) {
+    .plate-tools { grid-template-areas: "views views" "freeze sound" "watch watch"; justify-items: end; }
+    .plate-tools .view-toggle { padding-inline: 5px; }
+  }
 }
 @media (max-width: 380px) {
   .map-card-stats { grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); }

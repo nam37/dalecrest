@@ -305,6 +305,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
       <li><a href="#stage-3e"><span class="n">3e</span> Pets <i class="pip built"></i></a></li>
       <li><a href="#stage-3f"><span class="n">3f</span> Foraging and trades <i class="pip hand"></i></a></li>
       <li><a href="#stage-3g"><span class="n">3g</span> Commodity catalog <i class="pip hand"></i></a></li>
+      <li><a href="#stage-3h"><span class="n">3h</span> Stamina and morale <i class="pip built"></i></a></li>
+      <li><a href="#stage-3i"><span class="n">3i</span> Winter food <i class="pip hand"></i></a></li>
       <li><a href="#stage-4"><span class="n">4</span> Voices and the moot <i class="pip built"></i></a></li>
       <li><a href="#stage-4a"><span class="n">4a</span> Lead characters <i class="pip"></i></a></li>
       <li><a href="#stage-5"><span class="n">5</span> Worth watching <i class="pip hand"></i></a></li>
@@ -360,6 +362,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li class="built"><a href="#stage-3e"><span class="stone">3e</span><b>Pets</b><small>Built · awaiting a stray</small></a></li>
     <li class="hand"><a href="#stage-3f"><span class="stone">3f</span><b>Foraging and trades</b><small>Four trades built</small></a></li>
     <li class="hand"><a href="#stage-3g"><span class="stone">3g</span><b>Commodity catalog</b><small>Bread chain first</small></a></li>
+    <li class="built"><a href="#stage-3h"><span class="stone">3h</span><b>Stamina and morale</b><small>Implemented</small></a></li>
+    <li class="hand"><a href="#stage-3i"><span class="stone">3i</span><b>Winter food</b><small>The salmon run</small></a></li>
     <li class="built"><a href="#stage-4"><span class="stone">4</span><b>Voices</b><small>Built · measuring</small></a></li>
     <li><a href="#stage-4a"><span class="stone">4a</span><b>Lead characters</b><small>Evening plans</small></a></li>
     <li class="hand"><a href="#stage-5"><span class="stone">5</span><b>Watching</b><small>In hand</small></a></li>
@@ -917,6 +921,29 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <p class="donewhen"><b>Done when</b> bread agrees with its baseline, /admin can account for stock and completed work, and an operator can change and restore a supported setting in a preview.</p>
   </article>
 
+  <article class="stage" id="stage-3h">
+    <header><span class="numeral">3h</span><h3>Stamina and morale</h3><span class="meta">Size M</span><span class="stamp built">Implemented</span></header>
+    <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
+    <p>A resident can be exhausted and still look forward to tomorrow. <a href="design.md#resident-stamina-and-morale">Design and backfill</a></p>
+    <ul class="checks">
+      <li data-s="done"><div class="what"><strong>Two distinct experiences.</strong> Stamina tracks physical and mental strength. Morale reflects confidence in how things are going. Both respond to the four needs and personal experience.</div></li>
+      <li data-s="done"><div class="what"><strong>Continuity and visibility.</strong> Estimate missing scores from the resident’s history and preserve existing readings. Show them on Watching cards and resident records.</div></li>
+      <li data-s="done"><div class="what"><strong>Choices and safeguards.</strong> Let residents reconsider work, rest, company and interests. Protect meals, household duties, fuel and promises.</div></li>
+    </ul>
+    <p>Live checks still due include the first backfill, voluntary choices, hunger, decision waits and cost.</p>
+  </article>
+  <article class="stage" id="stage-3i">
+    <header><span class="numeral">3i</span><h3>Winter food and the salmon run</h3><span class="meta">Size M</span><span class="stamp hand">Measuring</span></header>
+    <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
+    <p>The winter starvation fix reached main in <code>2875dca</code>. The seasonal run, visible shoals and catch tally followed in <code>f045681</code> and <code>7296990</code>.</p>
+    <ul class="checks">
+      <li data-s="done"><div class="what"><strong>Give fishing a winter role.</strong> Share one net from 12 November through Christmas. Allow empty nets, salt four fish at a time and reserve space on the shelves.</div></li>
+      <li data-s="done"><div class="what"><strong>Protect the route to a meal.</strong> Conserve full portions, share hot embers and keep winter fuel and children’s breakfasts in view.</div></li>
+      <li data-s="part"><div class="what"><strong>Measure survival and hardship.</strong> Compare missed breakfasts, severe hunger, cold hearths, departures and costs until spring. Review live choices independently.</div></li>
+    </ul>
+    <p>Across three 165-day replays, missed child breakfasts fell from 1,297 to 147 with the winter update. The first decision changes yielded 216 and a trial preserving meal choices yielded 184. These replays used scripted choices.</p>
+  </article>
+
   <!-- ============ Stage 4 ============ -->
   <article class="stage" id="stage-4">
     <header>
@@ -1085,7 +1112,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
 
   <!-- ============ Stage 7 ============ -->
   <article class="stage" id="stage-7">
-    <header><span class="numeral">7</span><h3>A living village culture</h3><span class="meta">Parts A–C</span><span class="stamp hand">Customs<br>under way</span></header>
+    <header><span class="numeral">7</span><h3>A living village culture</h3><span class="meta">Parts A–D</span><span class="stamp hand">Customs<br>under way</span></header>
     <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
     <p><b>Status · 12 December 2026.</b> The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.</p>
     <h4>7A. A continuous, variable-speed clock</h4>
@@ -1113,6 +1140,17 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
       <li data-s="todo"><div class="what">Compare seeded villages over 30–60 simulated days: can observers trace a custom or shared belief from an event through transmission to later choices, and do villages develop different practices without scripted outcomes?</div></li>
     </ul>
     <p class="donewhen"><b>Done when</b> Replays with the same choices preserve event order at both rates. A timed live pilot demonstrates continuous progression independent of viewers, shows the active multiplier, and measures waits and token use against the comparison rate. At least one seeded 30–60-day run shows an evidence-linked cultural practice forming, spreading or fading through resident choices. A quiet run is valid evidence.</p>
+    <h4 id="salmon-festival">7D. The 18th Annual Dalecrest Salmon Festival</h4>
+    <p>The festival runs when Happenings is enabled. The custom dates to 1295. Earlier celebrations belong to village tradition. <a href="design.md#the-dalecrest-salmon-festival">Calendar, effects and replay instructions</a></p>
+    <ul class="checks">
+      <li data-s="done"><div class="what"><strong>Calendar and persistence.</strong> The first Sunday after the run opens is 19 November 1312. Keep the roll across restarts. Next year is the nineteenth.</div></li>
+      <li data-s="done"><div class="what"><strong>Resident plans and preparations.</strong> Plans open on 5 November. From the twelfth residents may carve a salmon, hang a garland or rehearse a reel. Count completed work.</div></li>
+      <li data-s="done"><div class="what"><strong>A voluntary party.</strong> From 2 to 8 pm, dance, play music, sit by the green or stay home. Protect the net, meals, fuel and family duties.</div></li>
+      <li data-s="done"><div class="what"><strong>Personal consequences and memories.</strong> Anticipation, effort, appreciation, enjoyment and missed plans affect strength and spirits. Show actual decorations and credit the makers. Give Robin evidence he can witness.</div></li>
+      <li data-s="part"><div class="what"><strong>Verification and release.</strong> Local checks cover sparse stores, no attendance, late replies, restarts, the next year and both views. Compare live decisions, attendance, costs and winter hardship with the matched winters below.</div></li>
+    </ul>
+    <p><strong>Local comparison · 12 December 2026.</strong> Six matched pairs of 165-day replays used the same 18-resident save, winter food rules, stamina, morale and scripted decisions from 3 November 1312 through 17 April 1313. All starting adults stayed. With the festival, missed child breakfasts fell from 372 to 280, adult time at hunger 85 or above rose from 0.729% to 0.773% and unlit hearths at morning counts rose from one to five. Net landings rose from 1,134 to 1,140 portions and estimated tokens per decision from 1,670 to 1,676.</p>
+    <p>Ten to fourteen attended in each scripted winter. Everyone made plans in those trials. Using residents’ local preferences instead, 16 made plans, 15 contributed and 17 attended. Live interest and winter hardship still need checking.</p>
   </article>
 
   <!-- ============ Stage 8 ============ -->
@@ -1193,6 +1231,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li>Stage 6 needs the records from Stages 1 and 2 and reads best after Stage 5's daily account.</li>
     <li>Stage 6a can start with Stage 0’s activity records and the clock helper from Stage 7A. Rehearse the panel in a preview before connecting it to the live village.</li>
     <li>Stage 7 measures how clock speed affects decision waits and costs in a single village.</li>
+    <li>Stage 7D uses Stage 3h’s scores, Stage 3i’s fishing season, Stage 7B’s shared experiences and the existing Daily. Winter provisioning continues throughout.</li>
     <li>Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.</li>
     <li>Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.</li>
   </ul>

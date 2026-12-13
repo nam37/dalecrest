@@ -11,6 +11,7 @@
 import { remember, memoryKey } from './memory.mjs';
 import { evidenceAbout } from './bonds.mjs';
 import { villageTime } from './exchanges.mjs';
+import { wellbeingOf } from './wellbeing.mjs';
 
 const DAY = 1440;
 export const MAX_GOALS = 4;
@@ -182,6 +183,7 @@ export function reviewInput(actor, state, names = {}, recalled = []) {
     resident: { id: actor.id, name: actor.name, role: actor.role, traits: actor.traits, background: actor.backstory },
     time: villageTime(minute), whyThisReview: actor.reviewDue?.why || 'needs direction',
     needs: Object.fromEntries(Object.entries(actor.needs).map(([k, v]) => [k, Math.round(v)])),
+    wellbeing: wellbeingOf(actor),
     goals: activeGoals(actor).map(goal), settledSinceLastReview: settled,
     observations: recalled.map(m => ({ key: memoryKey(actor, m), when: villageTime(m.minute), text: m.text, importance: m.importance, source: m.source })),
     evidence,

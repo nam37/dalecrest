@@ -17,6 +17,7 @@ import { restoreLandmarks } from './engine/landmarks.mjs';
 import { claimRemark, queueRemarks, settleRemark, remarkBudget, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
 import { historySchema, collectPresence, writePresence } from './village-history.mjs';
+import { backfillWellbeing } from './wellbeing-history.mjs';
 import { eventMootKey, recordIndexes } from './record-pages.mjs';
 import { clockPace } from './engine/clock.mjs';
 import { residentPartsSchema, readResidents, readResident, writeResident, writeResidentParts, hotState, residentJson } from './resident-store.mjs';
@@ -194,6 +195,7 @@ export async function initialize() {
       }
       // A village founded before the map existed keeps its residents and gains the ground under them.
       const world = stored.rows[0].state;
+      await backfillWellbeing(db, world.minute);
       const migrate = !world.landmarks || Boolean(world.haps?.features);
       if (migrate) {
         const records = await db.query(`SELECT id::text, minute, description AS text, actor_ids[1] AS "by",

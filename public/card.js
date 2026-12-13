@@ -2,6 +2,7 @@
 // village records say about why. It reports what is stored and does not guess at motives.
 import { dateOf, formatDate, formatTime } from '../engine/calendar.mjs';
 import { portrait } from './portrait.js';
+import { wellbeingMeters } from './wellbeing.js';
 import { incidentFor } from './stories.js';
 import { mootLink, residentAtLink, residentLink } from './record-links.js';
 import { makingLink, useNote } from './landmarks.js';
@@ -33,6 +34,8 @@ const whys = {
   'learned something new': 'They have heard something new.',
   'something has come up': 'Something has come up that concerns them.',
   'two urgent needs': 'Two needs are pressing at once.',
+  'low stamina before another shift': 'They had little strength left to take on another shift.',
+  'low morale before another shift': 'Low spirits gave them reason to reconsider another shift.',
 };
 function placeReference({ name, kind }) {
   if (kind === 'cottage' && name.endsWith('’s cottage')) return name;
@@ -141,7 +144,9 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
   if (travelling) what.append(el('p', 'reason', 'On arrival · ' + a.label));
   if (actor.writing) what.append(el('p', 'reason',
     (actor.writing.complete ? 'Can write their name' : 'Letters practised') + ' · ' + actor.writing.letters));
-  card.append(head, what);
+  card.append(head);
+  if (!actor.child) card.append(wellbeingMeters(actor));
+  card.append(what);
 
   // The reason is whatever the records hold: a fresh choice, a routine resting on an earlier
   // choice, or the village's own rules speaking in the first person.

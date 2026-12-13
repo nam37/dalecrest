@@ -62,6 +62,9 @@
                 <li><i class="key-follow"></i><span>The resident you have selected. When they are indoors, a ring marks their window.</span></li>
                 <li><i class="key-deciding">?</i><span>A resident deciding what to do next.</span></li>
               </ul>
+              <h3>Reading a resident’s card</h3>
+              <p class="help-intro"><strong>Stamina</strong> shows how much physical and mental strength someone has left. <strong>Morale</strong> shows their confidence in how things are going. Both run from 0 to 100. A full bar is good. Under Current needs, a full bar means the need is urgent.</p>
+              <p class="help-intro">Low stamina can make a quiet pastime appealing. Low spirits might send someone to see a friend. If either dips during work, the resident may think twice about another shift.</p>
               <h3>Moving about</h3>
               <ul class="help-list">
                 <li>Drag to pan. Click the map, then scroll to zoom, or use + and −.</li>
@@ -88,6 +91,19 @@
           <div id="detail"></div>
         </aside>
       </div>
+      <section id="festival" aria-labelledby="festival-title" hidden>
+        <div class="festival-invitation">
+          <div class="eyebrow"></div>
+          <h2 id="festival-title"></h2>
+          <p class="festival-date"></p>
+        </div>
+        <div class="festival-custom">
+          <p>Since 1295, Dalecrest has honoured the salmon that help feed it through winter.</p>
+          <p class="festival-plans"></p>
+          <button id="festival-green" type="button" class="where">See the green</button>
+        </div>
+        <details class="festival-roll"><summary></summary><dl></dl></details>
+      </section>
       <div class="below-layout">
         <section class="journal-preview"><div class="section-title"><h2>Village chronicle</h2><span class="journal-links"><a id="happenings-link" href="#chronicle/happenings">Happenings</a><a href="#chronicle">View all</a></span></div><div id="recent-events"></div></section>
         <div class="side-stack"><section class="stores"><div class="section-title"><h2>Common stores</h2></div><div id="supplies"></div></section>

@@ -68,6 +68,10 @@ The goals are the resident's own: true to their role, temperament and circumstan
 know. Do not assume events the input does not record. Keep a goal that still serves them; change it only for a
 reason in the input.
 
+Stamina is strength for immediate effort. Morale is confidence in the days ahead. Both run from 0 to 100.
+Match the pace of a goal to stamina and its ambition to morale. A tired resident can still be hopeful.
+Low spirits alone say nothing about a neighbour's conduct. Keep scores out of the resident's statement.
+
 "statement" is one plain sentence in the resident's own voice about the most important change, as they might say
 it to a neighbour, without modern idiom. It is published under their name as what they say they intend. Leave it
 empty if nothing changed.`;

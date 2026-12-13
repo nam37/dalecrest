@@ -19,6 +19,8 @@ import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
 import { drawSalmon } from './map-salmon.js';
+import { createFestivalGreen } from './festival-green.js';
+import { drawFestival } from './map-festival.js';
 import { wildlife } from './wildlife.js';
 import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { storehouseOf } from '../engine/storehouse.mjs';
@@ -730,6 +732,7 @@ export function createMap(canvas, onSelect, cards) {
   // Anglers step down from the landing to the water's edge.
   const anglers = createAnglers();
   const gatherings = createGatherings();
+  const festival = createFestivalGreen();
   // Children at play run about the green.
   const play = createPlay();
   // Dogs and cats, placed from where their owners are drawn.
@@ -819,7 +822,7 @@ export function createMap(canvas, onSelect, cards) {
     else {
       const p = watching.id ? motion.at(watching.id, time) : watching;
       if (!p) return;
-      gx = p.x; gy = p.y; gs = Math.min(34, Math.max(least(), (whole || view.scale) * (watching.id ? 2 : 2.2)));
+      gx = p.x; gy = p.y; gs = Math.min(34, Math.max(least(), watching.scale ?? (whole || view.scale) * (watching.id ? 2 : 2.2)));
       const [sx, sy] = toScreen(gx, gy);
       if (watching.settled && Math.abs(sx - w / 2) < w * 0.22 && Math.abs(sy - h / 2) < h * 0.22) return;
     }
@@ -1327,6 +1330,11 @@ export function createMap(canvas, onSelect, cards) {
     c.font = 'italic ' + size + 'px ' + face;
     const written = [];
     roomLabels = [];
+    if (festival.decoration) {
+      const line = festival.decoration, centre = line.point(0.5);
+      const [x, y] = toScreen(centre.x, centre.y);
+      written.push({ x, y: y - view.scale * 0.52, half: line.width * view.scale * 0.5, size: view.scale * 1.2 });
+    }
     // The selected resident's name is drawn over the map afterwards. Its place is kept clear first.
     const picked = actors.find(a => a.id === selectedId), pickedAt = picked && motion.at(picked.id, time);
     if (pickedAt) {
@@ -1388,6 +1396,7 @@ export function createMap(canvas, onSelect, cards) {
     if (w > 560) rose();
     title();
     for (const site of gatherings.sites) if (!site.lit) drawLandmark(c, site, toScreen, view.scale, still, gatherings.rider);
+    drawFestival(c, festival.decoration, toScreen, view.scale);
     overcast(sky);
     nightfall(sky, lit);
     for (const site of gatherings.sites) if (site.lit) drawLandmark(c, site, toScreen, view.scale, still);
@@ -1406,7 +1415,7 @@ export function createMap(canvas, onSelect, cards) {
       const at = motion.at(actor.id, time);
       if (!at) continue;
       const base = atCobblerBench(play.place(actor.id, anglers.place(actor.id, at, stepped), stepped), actor, look.parish.bench);
-      const p = gatherings.place(actor.id, base, stepped, still, position);
+      const p = festival.place(actor.id, gatherings.place(actor.id, base, stepped, still, position), stepped, still);
       drawnAt.set(actor.id, p);
       if (look.snow >= 0.25 && !indoors(actor)) tracks.step(actor.id, p, clock);
       const home = indoors(actor) && insideAt(actor.action.target);
@@ -1513,11 +1522,11 @@ export function createMap(canvas, onSelect, cards) {
     if ((!m && !note) || (note?.moot && mootButton.hidden)) { card.hidden = true; shown = null; return; }
     const automatic = Boolean(m && !manual), needsRoom = automatic || Boolean(note?.moot || note?.building);
     const room = rooms.has(note?.building?.id) && note.building;
-    const compact = needsRoom && (compactWatch.matches || Boolean(room));
+    const compact = Boolean(room) || (Boolean(m || needsRoom) && (compactWatch.matches || h < 520));
     const changedLayout = compact !== card.classList.contains('compact-watch-card');
     if (changedLayout) card.classList.toggle('compact-watch-card', compact);
     // On phones, leave clear space for the controls and the caption even when the card needs to scroll.
-    const toolsBottom = needsRoom && tools ? tools.offsetTop + tools.offsetHeight : 0;
+    const toolsBottom = (needsRoom || compact) && tools ? tools.offsetTop + tools.offsetHeight : 0;
     const firstRow = compact ? toolsBottom + 8 : 8;
     const lastRow = compact && caption && !caption.hidden ? caption.offsetTop - 12 : h - 8;
     if (compact) card.style.setProperty('--watch-card-height', Math.max(0, lastRow - firstRow) + 'px');
@@ -1546,13 +1555,23 @@ export function createMap(canvas, onSelect, cards) {
         : note.building ? 'Building on the map' : 'Chronicle note on the map');
       shown = { key, resident: m ? id : null, note }; cardStale = false; card.hidden = false;
     }
-    if (refresh || changedLayout) cardSize = [card.offsetWidth, card.offsetHeight];
+    if (refresh || changedLayout) {
+      card.classList.remove('watch-summary');
+      const overflow = compact ? Math.max(0, cardBody.scrollHeight - cardBody.clientHeight) : 0;
+      cardSize = [card.offsetWidth, card.offsetHeight + overflow];
+    }
     if (pin.getAttribute('aria-pressed') !== String(kept)) {
       pin.setAttribute('aria-pressed', String(kept));
       pin.title = kept ? 'Unpin card' : 'Pin card';
     }
     const [ax, ay] = m ? [m.x, m.y] : toScreen(note.x, note.y), rise = m ? m.rise ?? s : 30;
-    const [cw, measuredHeight] = cardSize, ch = compact ? card.offsetHeight : measuredHeight, gap = 14;
+    const [cw, measuredHeight] = cardSize, gap = 14;
+    // If the full card would cover the resident, the Watching caption already
+    // carries the activity and reason. Pinning restores the scrollable details.
+    const available = Math.max(ay - rise - gap - firstRow, lastRow - ay - gap);
+    card.classList.toggle('watch-summary', compact && automatic && !m.actor.child &&
+      caption && !caption.hidden && measuredHeight > available);
+    const ch = compact ? card.offsetHeight : measuredHeight;
     let left = Math.max(8, Math.min(w - cw - 8, ax - cw / 2));
     const above = ay - rise - gap - ch, under = ay + gap;
     const clearsTools = !compact && toolsBottom && left + cw > tools.offsetLeft && above < toolsBottom
@@ -1560,15 +1579,19 @@ export function createMap(canvas, onSelect, cards) {
     const below = above < firstRow || clearsTools;
     const preferred = below ? Math.min(lastRow - ch, under) : above;
     let top = compact ? Math.max(firstRow, Math.min(lastRow - ch, preferred)) : preferred;
-    // Keep the door and approaching walkers in view if there's space beside the roof.
-    const space = room && Math.hypot(room.w, room.d) * view.scale / 2 + gap;
-    const inView = room && ax >= 0 && ax <= w;
+    // Keep the door or the resident in view when the card fits beside them.
+    const space = room ? Math.hypot(room.w, room.d) * view.scale / 2 + gap :
+      compact && m && ch > available ? 18 : 0;
+    const inView = space && ax >= 0 && ax <= w;
     const right = inView && ax + space + cw <= w - 60;
-    const side = right || (inView && ax - space - cw >= 8);
+    const clear = compact && dial ? dial.offsetTop + dial.offsetHeight + 10 : firstRow;
+    const side = right || (inView && ax - space - cw >= 8 && (room || clear + ch <= lastRow));
     if (side) {
       left = right ? ax + space : ax - space - cw;
-      const clear = !right && dial ? dial.offsetTop + dial.offsetHeight + 10 : firstRow;
-      top = Math.max(firstRow, Math.min(lastRow - ch, Math.max(clear, ay - ch / 2)));
+      top = Math.max(firstRow, Math.min(lastRow - ch, Math.max(right ? firstRow : clear, ay - ch / 2)));
+    } else if (compact && m && dial && top < clear) {
+      const besideDial = dial.offsetLeft + dial.offsetWidth + 10;
+      if (besideDial + cw <= w - 60 && ax >= besideDial) left = Math.max(left, besideDial);
     }
     card.classList.toggle('beside-right', Boolean(right));
     card.classList.toggle('beside-left', Boolean(side && !right));
@@ -1798,6 +1821,7 @@ export function createMap(canvas, onSelect, cards) {
       map = next; locations = names;
       look.parish = parishLayout(map);
       gatherings.update(map, world, actors);
+      festival.update(map, world, actors);
       if (pinnedMark?.building) {
         const site = pinnedMark.building.kind === 'cobblerBench' ? look.parish.bench :
           gatherings.sites.find(p => p.id === pinnedMark.building.id) ?? map.places.find(p => p.id === pinnedMark.building.id);
@@ -1838,6 +1862,7 @@ export function createMap(canvas, onSelect, cards) {
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
       rooms = extras?.rooms ?? roomReadings(map, world, actors);
       gatherings.update(map, world, actors);
+      festival.update(map, world, actors);
       if (pinnedMark?.building?.kind === 'landmark') {
         const site = gatherings.sites.find(p => p.id === pinnedMark.building.id);
         if (site) pinnedMark = buildingMark(site);

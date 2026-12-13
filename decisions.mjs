@@ -17,6 +17,8 @@ import { dogNeedingScraps } from './engine/pets.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './engine/alehouse.mjs';
 import { happeningsContext, on as happeningsOn } from './engine/happenings.mjs';
 import { pastimeContext } from './engine/pastimes.mjs';
+import { festivalContext } from './engine/festival.mjs';
+import { wellbeingOf, lowStamina, lowMorale, quietPastime } from './engine/wellbeing.mjs';
 
 // The memories put before the action model: what bears on the people the resident's goals, marriage and
 // open requests concern and on where they are, weighed against recency and importance.
@@ -35,6 +37,19 @@ export function recalledFor(actor, world) {
 }
 
 export const DECISIONS_MODEL = 'gpt-6-luna';
+
+// Give this resident the advice relevant now. Keep the offers themselves
+// stable so a reply can still be applied if their reserves have changed.
+export function wellbeingGuidance(readings) {
+  if (!readings) return '';
+  const tired = lowStamina(readings), discouraged = lowMorale(readings);
+  const lean = tired && discouraged ? ' Rest or a quiet interest could restore strength and spirits.'
+    : tired ? ' Low stamina favors rest or a quiet interest.'
+    : discouraged ? ' Low morale favors familiar company, an interest or a manageable task.'
+    : readings.stamina >= 65 && readings.morale >= 65 ? ' Consider pursuing a demanding goal.'
+    : ' Weigh the effort a goal needs.';
+  return ' Stamina is strength, morale is confidence (100 high).' + lean + ' Urgent needs and commitments first.';
+}
 
 const choices = [
   { value: 'work', description: 'Work at a trade or replenish village supplies.' },
@@ -112,6 +127,8 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
       volunteered: true, ...(trial.batch && { aleReady: villageTime(trial.batch.readyAt) }) } }),
     ...(world.moot && !ballot && { mootMeets: villageTime(world.moot.at) }),
     needs: Object.fromEntries(Object.entries(actor.needs).map(([need, value]) => [need, Math.round(value)])),
+    wellbeing: wellbeingOf(actor),
+    salmonFestival: festivalContext(actor, world, menu),
     lastActivity: last && { kind: last.kind, label: last.label, place: names[last.target]?.name || last.target },
     whyThisIsAChoice: actor.action.why,
     time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute, lively ? menu : null), ...ownWorkContext(actor, world),
@@ -123,6 +140,10 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const options = Array.from(menu, ([value, action]) => ({
     value, description: actionDescription(action, names)
   }));
+  if (pastimes && lowStamina(actor)) {
+    const quiet = [...menu.values()].filter(quietPastime).map(action => action.label);
+    if (quiet.length) observation.quietPastimes = quiet;
+  }
   const review = options.some(o => o.value.startsWith('retain:'))
     ? ' Reconsider whether you still need the help using the new information. Use only the offered choices. A reported delivery tells you how much was added. Supplies can be used afterward.' : '';
   const preference = outing ? ' Favor the preferred activity when the resident’s needs and responsibilities allow and timing suits.' : '';
@@ -135,7 +156,8 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
-        : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' + children + supper + resupply + review + lead }]
+        : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' +
+          (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + resupply + review + lead }]
   });
 }
 
@@ -144,7 +166,8 @@ export function decisionBody(observation) {
     model: DECISIONS_MODEL,
     input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'priority', choices,
-      instructions: 'Select this villager’s most plausible priority for the next few village hours. Use their goals, temperament, past encounters, available supplies and hour of day. Needs closer to 100 are more urgent.' }]
+      instructions: 'Select this villager’s most plausible priority for the next few village hours. Use their goals, temperament, past encounters, available supplies and hour of day. Needs closer to 100 are more urgent.' +
+        wellbeingGuidance(observation.wellbeing) }]
   });
 }
 

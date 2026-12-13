@@ -38,6 +38,16 @@ The village map is generated from a seed and then belongs to the village. A lodg
 
 Open the village with no resident chosen and it is **Watching**: the view goes to whoever is in the middle of something, moves to a place when news arrives there, and says underneath what you are looking at and the recorded reason for it. Click a resident or move the map to take over, and press **Watch** to hand it back. **Show where** beside a chronicle entry turns the map or the walking view to the spot where it happened.
 
+Adult residents have two scores from 0 to 100. **Stamina** measures the physical and mental strength they have left. **Morale** reflects how they feel about their prospects. Higher is better for both. Find them on the map cards, above the Resident tabs, in the residents list and on individual records. The Life tab shows the most recent change due to an event within the last village day.
+
+These scores shape choices. A tired resident might rest or take up a quiet pastime. A discouraged resident with strength to spare might seek a friend or get on with work they enjoy. An earlier decision to keep working comes up for reconsideration when strength or spirits run low. Food, warmth, sleep and commitments still matter.
+
+Before the first start with these scores, `node --env-file=.env tools/preview-wellbeing.mjs` gives a read-only preview on an existing database. Startup fills missing scores once, using up to two village days for stamina and seven for morale. Estimates depend on the records available. No earlier events are rewritten and the preview makes no model calls. [How the scores change](docs/design.md#resident-stamina-and-morale)
+
+With Happenings on, the **18th Annual Dalecrest Salmon Festival** falls on Sunday, 19 November 1312. Plans open on 5 November. A week later, residents can carve wooden salmon, hang reed garlands or practise a reel. At the gathering from 2 to 8 pm they can dance, play music, visit quietly or spend the afternoon elsewhere. A dance can lift morale and leave someone tired. A quiet visit can restore both scores.
+
+During the season, open **Village roll** below the map to see who contributed. **See the green** takes you there in either Map or Walk. The Resident pane shows personal plans and outcomes. **Chronicle → Happenings** follows activity in progress and **Feast days** keeps the record. [Calendar, effects and replay instructions](docs/design.md#the-dalecrest-salmon-festival)
+
 Open the Sandbox at `/atlas.html` on a running server to found a village from any seed in the browser and advance it by days. Set `VILLAGE_SEED` before the first start to choose the seed of a new database.
 
 Open the **Help request archive** from the chronicle, or **Request history** from a resident's panel. Each delivered request has a permanent link with its terms, deadline and recorded events. Follow it in your browser to see what changed on your next visit. [Live request archive](https://dalecrest.trinsicstudios.com/requests.html)

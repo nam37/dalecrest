@@ -62,12 +62,26 @@ export function takeFieldNotes(actor, { actors, map, world }, emit) {
       ...(lead && { lead, importance: 4 }) });
     emit('fieldnote', text, ids, lead ? { notebook: { kind: lead.kind, basis: lead.basis, personId: lead.personId } } : undefined, site.id);
   };
+  // The decorations outlast their makers. A reporter on the green can
+  // count the pieces once per season, without inferring who made them.
+  const festival = world.happenings && world.festival;
+  if (site.id === 'green' && festival && actor.observations?.festival?.year !== festival.year) {
+    const fish = festival.contributions.filter(c => c.task === 'carve').length;
+    const reeds = festival.contributions.filter(c => c.task === 'garland').length;
+    if (fish || reeds) {
+      const seen = [fish && fish + ' wooden salmon', reeds && reeds + (reeds === 1 ? ' reed garland' : ' reed garlands')];
+      actor.observations ??= {};
+      actor.observations.festival = { minute: world.minute, year: festival.year, fish, reeds };
+      write('On the green, Robin counted ' + seen.filter(Boolean).join(' and ') + ' hung for the ' + festival.title + '.', [actor.id]);
+    }
+  }
   for (const other of actors) {
     const seen = other.action;
     if (other === actor || seen.phase !== 'working' || seen.target !== site.id || seen.remaining <= 0 ||
         Math.hypot(other.position.x - actor.position.x, other.position.y - actor.position.y) > 1) continue;
     let activity;
-    if (seen.job === 'hunt') activity = seen.label.toLowerCase();
+    if (seen.kind === 'festival') activity = seen.label.replace(/^./, c => c.toLowerCase());
+    else if (seen.job === 'hunt') activity = seen.label.toLowerCase();
     else if (seen.kind === 'work' || seen.kind === 'inspect') activity = seen.label.toLowerCase().split(' for ')[0];
     else if (seen.kind === 'meeting') activity = 'attending the moot';
     else if (seen.kind === 'food') activity = seen.meal === 'draw' ? 'drawing the day’s bread' : seen.meal ? 'stopping for a meal' : 'stopping for bread';

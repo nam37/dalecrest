@@ -6,7 +6,7 @@ COPY *.mjs ./
 COPY engine/ ./engine/
 COPY public/ ./public/
 COPY admin-ui/ ./admin-ui/
-COPY tools/pilot-report.mjs ./tools/
+COPY tools/pilot-report.mjs tools/preview-wellbeing.mjs ./tools/
 USER node
 RUN npm test
 ENV HOST=0.0.0.0 PORT=4173 NODE_ENV=production

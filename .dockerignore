@@ -9,3 +9,4 @@
 !admin-ui/
 !admin-ui/**
 !tools/pilot-report.mjs
+!tools/preview-wellbeing.mjs

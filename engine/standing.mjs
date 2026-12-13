@@ -6,6 +6,7 @@ import { nextOutdoorStart } from './seasons.mjs';
 import { villageJobs } from './village-work.mjs';
 import { BATCH_COUNT } from './observations.mjs';
 import { duringWorkHours } from './workday.mjs';
+import { lowStamina, lowMorale, wellbeingOf } from './wellbeing.mjs';
 
 const PREPARED_MEAL_RECONSIDER = 360;
 
@@ -33,19 +34,21 @@ const goalsKey = actor => JSON.stringify(actor.goals || []);
 export function routineOf(action, minute) {
   // A feast is a one-off gathering. It shares a destination with an ordinary
   // walk, but should never authorize one when the celebration ends.
-  if (!action || action.commitmentId || action.feast || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime'].includes(action.kind)) return null;
+  if (!action || action.commitmentId || action.feast || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime', 'festival'].includes(action.kind)) return null;
   if (action.kind === 'rest' && isNight(minute)) return 'sleep';
   if (action.kind === 'food') return 'meal';
   return 'again:' + matchOf(action);
 }
 
 // Keeps a fresh choice as the standing instruction for its routine.
-export function keep(actor, state, action, trace, pilot = PILOT) {
+export function keep(actor, state, action, trace, pilot = PILOT, observed = actor) {
   const minute = state.world.minute, routine = routineOf(action, minute);
   if (!routine) return null;
   actor.instructions ??= {};
   const lasts = pilot.lasts[routine] ?? pilot.lasts.again;
-  return actor.instructions[routine] = { match: matchOf(action), label: action.label, trace, since: minute, until: minute + lasts, uses: 0, goals: goalsKey(actor) };
+  const reserves = (action.kind === 'work' || action.kind === 'report') && wellbeingOf(observed);
+  return actor.instructions[routine] = { match: matchOf(action), label: action.label, trace, since: minute, until: minute + lasts,
+    uses: 0, goals: goalsKey(actor), ...(reserves && { reserves }) };
 }
 
 // Arrival also counts as the first minute of the activity. Use the same waypoints and pace as travel.
@@ -156,6 +159,12 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
       menu.get('food:cooked:hall')?.preparedMealNearby &&
       minute - (actor.lastPreparedMealChoice ?? -Infinity) >= PREPARED_MEAL_RECONSIDER) {
     return result('a prepared meal is available nearby');
+  }
+  // Give the resident another say when conditions have changed since they
+  // chose this work. Choosing it again at a low reading renews the instruction.
+  if (action.kind === 'work' || action.kind === 'report') {
+    if (lowStamina(actor) && !lowStamina(ins.reserves)) return result('low stamina before another shift');
+    if (lowMorale(actor) && !lowMorale(ins.reserves)) return result('low morale before another shift');
   }
   return { follow: { routine, id, action, instruction: ins }, ended };
 }

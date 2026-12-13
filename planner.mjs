@@ -2,7 +2,8 @@ import { FOCUSES } from './sim.mjs';
 import { recalledOvenStores } from './engine/observations.mjs';
 import { socialContext, villageTime } from './engine/exchanges.mjs';
 import { snapshot, savePlan, claimAction, recordReply, recordTransportFailure, pendingDecision, applyRecordedDecision } from './db.mjs';
-import { sendDecision, DECISIONS_MODEL } from './decisions.mjs';
+import { sendDecision, DECISIONS_MODEL, wellbeingGuidance } from './decisions.mjs';
+import { wellbeingOf } from './engine/wellbeing.mjs';
 import { hourlyActionBudget } from './action-turns.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createLanes } from './planner-lanes.mjs';
@@ -71,7 +72,7 @@ export async function planOnce() {
     const knownPeople = actors.filter(a => a.id !== actor.id).map(a => ({ name: a.name, affinity: actor.relationships[a.id] }));
     const observation = {
       name: actor.name, role: actor.role, background: actor.backstory, traits: actor.traits,
-      goals: actor.goals, desires: actor.desires, needs: actor.needs, currentActivity: actor.action.label,
+      goals: actor.goals, desires: actor.desires, needs: actor.needs, wellbeing: wellbeingOf(actor), currentActivity: actor.action.label,
       recentMemories: actor.memories.slice(-4), knownPeople,
       time: villageTime(world.minute), lastOvenCheck: recalledOvenStores(actor, world.minute), ...socialContext(actor, world.minute)
     };
@@ -79,7 +80,8 @@ export async function planOnce() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, stream: false, think: false, format: schema, options: { num_ctx: 4096, num_predict: 170 },
         messages: [
-          { role: 'system', content: 'Choose a priority for the next few hours as this medieval villager. Needs near 100 are urgent. Choose one allowed focus. Give one brief, specific first-person intention, with a truthful reason grounded in the observations. Do not claim an action already happened. Reply with a JSON object containing focus and reason.' },
+          { role: 'system', content: 'Choose a priority for the next few hours as this medieval villager. Needs near 100 are urgent.' + wellbeingGuidance(observation.wellbeing) +
+            ' Choose one allowed focus. Give one brief, specific first-person intention, with a truthful reason grounded in the observations. Do not claim an action already happened. Reply with a JSON object containing focus and reason.' },
           { role: 'user', content: JSON.stringify(observation) }
         ] }),
       signal: AbortSignal.timeout(90000)

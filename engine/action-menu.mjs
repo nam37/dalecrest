@@ -5,6 +5,8 @@ import { lifeVerbs, tooIll } from './lives.mjs';
 import { place } from './roads.mjs';
 import { dogNeedingScraps } from './pets.mjs';
 import { isNight, PILOT } from './standing.mjs';
+import { lowStamina, lowMorale } from './wellbeing.mjs';
+import { festivalShortlist } from './festival.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { villageJobs } from './village-work.mjs';
 import { isOwnTrade } from './workday.mjs';
@@ -219,7 +221,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const venues = new Set(rows.filter(([, a]) => a.company).map(([, a]) => a.target));
   const venue = rows.find(([, a]) => a.alehouseEvening)?.[1].target ?? companyVenue(actor, state, venues);
   const hungry = protectedChoices.size < target && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
-  const work = [], company = [], visiting = [], telling = [], needs = [], other = [];
+  const work = [], company = [], visiting = [], telling = [], needs = [], other = [], festival = [];
   for (const [id, action] of rows) {
     if (protectedChoices.has(id) || omitted.has(id)) continue;
     // A pressing meal puts casual calls and walks on hold. If there is
@@ -228,7 +230,8 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     if (hungry && (action.kind === 'social' || action.kind === 'leisure' ||
         provision && action.kind === 'work' && !FOOD_WORK.has(action.job))) {
       omitted.set(id, 'meal_due');
-    } else if (action.kind === 'social') {
+    } else if (action.kind === 'festival') festival.push(id);
+    else if (action.kind === 'social') {
       if (visits.has(id)) visiting.push(id);
       else omitted.set(id, 'visit_limit');
     } else if (action.verb === 'share') {
@@ -248,6 +251,31 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
       if (group[i]) selected.add(group[i]);
       if (selected.size >= target) break;
     }
+  }
+  // Start with the usual menu. A break or a friend may replace an ordinary
+  // social option, never dinner, a shift or a household duty. Keep rest
+  // available even if all the other places are needed for essential work.
+  function offerCare(id, reason) {
+    if (!id) return;
+    if (!selected.has(id) && selected.size >= target) {
+      const spare = [...selected].reverse().find(key => !protectedChoices.has(key) &&
+        (visiting.includes(key) || company.includes(key) || telling.includes(key)));
+      if (spare) selected.delete(spare);
+      else if (reason === 'festival' || (reason === 'low_morale' && betweenHarvests)) return;
+    }
+    protect(id, reason);
+    selected.add(id);
+  }
+  if (lowStamina(actor)) offerCare(rows.find(([, action]) => action.kind === 'rest')?.[0], 'low_stamina');
+  if (lowMorale(actor) && !isNight(minute) && !actor.illness && !short && protectedChoices.size < target) {
+    const friend = visiting.filter(id => warmthOf(actor, feasible.get(id).friendId) > 0).sort((a, b) =>
+      warmthOf(actor, feasible.get(b).friendId) - warmthOf(actor, feasible.get(a).friendId))[0];
+    offerCare(friend ?? company[0], 'low_morale');
+  }
+  // Use a spare or recreational spot only. An invitation cannot displace a
+  // meal, an inspection, a trip to the river, or the resident's own trade.
+  if (festival.length && !short) {
+    for (const id of festivalShortlist(actor, minute, festival, feasible)) offerCare(id, 'festival');
   }
   const menu = new Map(rows.filter(([id]) => selected.has(id)));
   const audit = {

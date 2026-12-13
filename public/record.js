@@ -4,6 +4,8 @@ import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
 import { householdCrafts } from './crafts.js';
 import { portrait } from './portrait.js';
+import { wellbeingMeters, changeText } from './wellbeing.js';
+import { festivalEntries } from './festival.js';
 import { eventLink, storyText } from './stories.js';
 import { copyLink, dayLink, mootLink, promiseLink, recordPath } from './record-links.js';
 import { fetchRecord, followedTitle, followSnapshot, readFollows, recordFollows, recordKinds, updatesFor, writeFollows } from './follows.js';
@@ -214,6 +216,11 @@ function resident({ person, household, minute, journal, path, recent }) {
       link('Heat map', '/#village/' + encodeURIComponent(person.id) + '/heat'));
   }
   const life = [];
+  if (living) {
+    const change = changeText(person, minute);
+    life.push(wellbeingMeters(person));
+    if (change) life.push(el('p', change + ' · ' + formatDate(person.wellbeingChange.minute, 'day') + ' at ' + time(person.wellbeingChange.minute), 'reason'));
+  }
   const age = living ? Number.isFinite(person.born) && ageOf(person, minute) : person.age;
   if (Number.isFinite(age)) life.push(el('p', 'Age ' + Math.max(0, age)));
   if (person.arrived > 0) {
@@ -237,6 +244,12 @@ function resident({ person, household, minute, journal, path, recent }) {
     life.push(activity);
   }
   if (life.length) section('Life in Dalecrest', ...life);
+  const festival = festivalEntries(person);
+  if (festival.length) section('Salmon Festival, ' + person.festival.year, ...festival.map(({ minute, label, effect }) => {
+    const row = el('p');
+    row.append(dated(minute), ' · ' + label + (effect ? ' · ' + effect : ''));
+    return row;
+  }));
   if (person.writing || person.lastLessonAt != null) {
     const rows = [];
     if (person.writing) rows.push(el('p', (person.writing.complete ? 'Learned to write their name' : 'Letters practised') + ' · ' + person.writing.letters));
