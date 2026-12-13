@@ -18,7 +18,7 @@ import { childResidents } from '/engine/children.mjs';
 import { forageNames, larderFoodStock, larderFoodWords } from '/engine/fresh-food.mjs';
 import { farmSites, sheepCount } from '/engine/smallholding.mjs';
 import { bindVillageSound } from './village-audio.js';
-import { applyVillageChanges, sameGround } from './village-update.js';
+import { village } from './village-connection.js';
 import { createResidentHeat } from './resident-heat.js';
 import { dayLink, housing, householdLink, mootLink, promiseLink, residentAtLink, residentLink } from './record-links.js';
 import { craftStock, householdCrafts, villageCrafts } from './crafts.js';
@@ -953,7 +953,6 @@ function navigate(){
   $('page-title').hidden=route==='village' && Boolean(state);
   render();
 }
-let stream, retry;
 function connection(online) {
   const badge = $('connection'), label = $('connection-label'), text = online ? 'World online' : 'Reconnecting';
   badge.classList.toggle('online', online);
@@ -962,46 +961,6 @@ function connection(online) {
     $('connection-mobile-label').textContent = text;
   }
   if (!online && !state) $('summary').textContent = 'Waiting for the village server. Reconnecting automatically…';
-}
-function disconnect() {
-  clearTimeout(retry);
-  stream?.close();
-  stream = null;
-}
-function connect() {
-  if (stream) return;
-  const source = stream = new EventSource('/api/village/stream');
-  let ready = false;
-  function restart() {
-    disconnect();
-    connection(false);
-    retry = setTimeout(connect, 1800);
-  }
-  function receive(event) {
-    if (stream !== source) return;
-    const now = performance.now(), baseline = event.type === 'snapshot';
-    let next;
-    try {
-      const { state: payload, nextTickInMs } = JSON.parse(event.data);
-      if (!baseline && !ready) throw new Error('Missing village snapshot');
-      next = baseline ? payload : applyVillageChanges(latest, payload);
-      if (!next.map || next.map.revision !== next.world.mapRevision || !Number.isFinite(nextTickInMs)) throw new Error('Invalid village update');
-      if (sameGround(next.map, latest?.map)) next.map = latest.map;
-      next.tickDueAt = now + nextTickInMs;
-    } catch { restart(); return; }
-    latest = next;
-    ready = true;
-    connection(true);
-    if (!frozen) displayLatest();
-  }
-  source.addEventListener('snapshot', receive);
-  source.addEventListener('update', receive);
-  source.onerror = () => {
-    if (stream !== source) return;
-    ready = false;
-    connection(false);
-    if (source.readyState === EventSource.CLOSED) restart();
-  };
 }
 $('freeze').addEventListener('click',()=>{
   if(!state)return;
@@ -1055,6 +1014,10 @@ $('event-type').addEventListener('change', () => {
   render();
 });
 window.addEventListener('hashchange',navigate);
-window.addEventListener('pagehide', disconnect);
-window.addEventListener('pageshow', connect);
-navigate();connect();
+navigate();
+village.listen((online, next) => {
+  connection(online);
+  if (!next) return;
+  latest = next;
+  if (!frozen) displayLatest();
+});

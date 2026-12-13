@@ -16,11 +16,42 @@ export function paintedGround(map, limit) {
   const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   c.scale(canvas.width / w, canvas.height / h);
   c.translate(border, border);
-  const paint = groundPainter(map);
+  const prepare = groundPainter(map);
   const texture = new THREE.CanvasTexture(canvas);
   // Keep the large sheet in ordinary RGBA storage so each seasonal paint
   // can use the fast mipmap path. Decode its sRGB paint when sampled.
   texture.anisotropy = 2;
+
+  // One small, world-aligned close-up for both meshes. The full sheet has
+  // only 14 samples across a road. Here we can afford 96 per world unit.
+  const span = 12, pixels = Math.min(limit, span * 96);
+  const patch = document.createElement('canvas');
+  patch.width = patch.height = pixels;
+  const detail = new THREE.CanvasTexture(patch);
+  detail.anisotropy = 4;
+  const transform = new THREE.Vector4(w / span, h / span, 0, 0);
+  const focus = new THREE.Vector3();
+  const closeMap = { value: texture };
+  let cx, cz, paint;
+  function groundInk(shader) {
+    ink(shader);
+    shader.uniforms.closeMap = closeMap;
+    shader.uniforms.patchUV = { value: transform };
+    shader.uniforms.focusUV = { value: focus };
+    shader.fragmentShader = `
+      uniform sampler2D closeMap;
+      uniform vec4 patchUV;
+      uniform vec3 focusUV;
+    ` + shader.fragmentShader.replace('#include <map_fragment>', `
+      vec4 sheet = texture2D(map, vMapUv);
+      if (focusUV.z > 0.) {
+        vec2 uv = vMapUv * patchUV.xy + patchUV.zw;
+        float fade = 1. - smoothstep(.20, .33, length(uv - focusUV.xy));
+        sheet = mix(sheet, texture2D(closeMap, uv), fade * focusUV.z);
+      }
+      diffuseColor *= sRGBTransferEOTF(sheet);
+    `);
+  }
   return {
     cover(geometry) {
       const position = geometry.attributes.position;
@@ -34,12 +65,35 @@ export function paintedGround(map, limit) {
       return new THREE.Mesh(geometry, surface);
     },
     redraw(current, parish, world, clock, snow, wet) {
+      paint = prepare(current, parish, world, clock, snow, wet);
       c.save();
-      paint(c, current, parish, world, clock, scale, snow, wet);
+      paint(c, scale);
       c.restore();
       texture.needsUpdate = true;
+      cx = cz = undefined;
     },
-    dispose() { texture.dispose(); },
+    focus({ x, z }, reach) {
+      focus.z = 1 - THREE.MathUtils.smoothstep(reach, 8, 16);
+      if (!focus.z) return;
+      // The blend ends four units out, leaving two units to travel before
+      // the sheet needs recentering. Whole units keep the sampling grid fixed.
+      if (cx === undefined || Math.abs(x - cx) > 2 || Math.abs(z - cz) > 2) {
+        cx = Math.round(x); cz = Math.round(z);
+        const p = patch.getContext('2d', { alpha: false, willReadFrequently: true });
+        const k = pixels / span;
+        p.save();
+        p.setTransform(k, 0, 0, k, pixels / 2 - cx * k, pixels / 2 - cz * k);
+        paint(p, k);
+        p.restore();
+        transform.z = 0.5 - (cx + border) / span;
+        transform.w = 0.5 - (h - cz - border) / span;
+        detail.needsUpdate = true;
+        closeMap.value = detail;
+      }
+      focus.x = 0.5 + (x - cx) / span;
+      focus.y = 0.5 - (z - cz) / span;
+    },
+    dispose() { texture.dispose(); detail.dispose(); },
   };
 }
 
@@ -57,12 +111,6 @@ function ink(shader) {
     float paper = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     gl_FragColor.rgb += paper * .032;
   `);
-}
-
-function groundInk(shader) {
-  ink(shader);
-  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-    'diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv));');
 }
 
 export function wash(options) {

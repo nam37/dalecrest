@@ -1449,6 +1449,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     moveRicks();
     for (const wheel of wheels) wheel.rotation.z += dt * 0.7 * wheel.userData.spin;
     sky(now, dt);
+    dressed.paper.focus(look.target, look.reach);
     dressed.woods.focus(camera);
     // Submit the lighting and material variants together so the driver can
     // compile in parallel before the first draw waits for any one of them.

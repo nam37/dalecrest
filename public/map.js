@@ -99,6 +99,8 @@ export function chains(map) {
     }
     out.push({ kind: map.roads[road].kind, road, name: map.roads[road].name, pts: ids.map(n => map.nodes[n]) });
   }
+  // Stable brush seeds even when the close view skips distant roads.
+  out.forEach((way, n) => { way.n = n; });
   return out;
 }
 
@@ -302,7 +304,10 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // dotted line on the sheet reads as a footpath.
   c.strokeStyle = snow > 0.4 ? '#7f8a8255' : '#7a6a4a40'; c.lineWidth = line * 0.75;
   c.beginPath();
-  for (const [a, b] of look.contours) { c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); }
+  for (const [a, b] of look.contours) {
+    if (groundOnly && !visible(a[0], a[1], 3)) continue;
+    c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]);
+  }
   c.stroke();
   if (scale > 5) {
     c.strokeStyle = '#6f8a5566'; c.lineWidth = line * 0.8; c.fillStyle = '#5f7a4a40';
@@ -359,6 +364,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   }
   // Fields with furrows along their long side.
   places.filter(p => p.kind === 'field').forEach((f, i) => {
+    if (!visible(f.x, f.y, Math.hypot(f.w, f.d) / 2 + 1)) return;
     const poly = rectPoly(f);
     if (f.stage === 0) {
       c.setLineDash([0.4, 0.35]); trace(c, poly, true); c.strokeStyle = '#7b6d50'; c.lineWidth = line; c.stroke(); c.setLineDash([]);
@@ -396,7 +402,10 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     c.fillStyle = snowed('#a9b584'); c.fill();
     c.strokeStyle = '#7d865b88'; c.lineWidth = line; c.stroke();
   }
-  for (const garden of look.parish.gardens) drawGarden(c, garden, year, snow, line, garden.id === 'kitchen-garden' ? look.peas : null);
+  for (const garden of look.parish.gardens) {
+    if (!visible(garden.x, garden.y, Math.hypot(garden.w, garden.d) / 2 + 1)) continue;
+    drawGarden(c, garden, year, snow, line, garden.id === 'kitchen-garden' ? look.peas : null);
+  }
   // Grass worn thin where people keep walking straight across between two places. Very faint at first,
   // a little plainer as the walks near the number that wears a real path.
   if (snow < 0.4) {
@@ -406,8 +415,13 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   }
   // Ways. Every edge line is laid first and every surface after it, so where a lane meets the road the
   // two run together with no line across the mouth. Surfaces go down narrowest first.
-  const made = look.chains.map((way, n) => ({ ...way, n })).filter(way => way.kind === 'lane' || way.kind === 'road');
-  for (const way of look.chains) {
+  const close = groundOnly && scale > 32;
+  const ways = close ? look.chains.filter(way => way.pts.some(([x, y], i) => {
+    const [px, py] = way.pts[i - 1] ?? [x, y];
+    return visible(x, y, 2 + Math.max(Math.abs(px - x), Math.abs(py - y)));
+  })) : look.chains;
+  const made = ways.filter(way => way.kind === 'lane' || way.kind === 'road');
+  for (const way of ways) {
     if (way.kind === 'track') continue;
     curve(c, way.pts);
     // A footpath is trodden earth with a soft worn edge into the grass, not a kerbed line.
@@ -417,7 +431,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   for (const kind of ['track', 'path', 'lane', 'road']) {
     const surface = groundOnly && look.wet ? blend(WAYS[kind][1], '#968261', look.wet * 0.65) : WAYS[kind][1];
     c.strokeStyle = snowed(surface, 0.4); c.lineWidth = WAYS[kind][0];
-    for (const way of look.chains) if (way.kind === kind) { curve(c, way.pts); c.stroke(); }
+    for (const way of ways) if (way.kind === kind) { curve(c, way.pts); c.stroke(); }
   }
   // The surface of a made way: a paler crown where feet have worn it, two broken ruts left by carts,
   // and grit lying toward the edges. Under snow the ruts show dark.
@@ -427,8 +441,26 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
       curve(c, way.pts); c.strokeStyle = snow > 0.4 ? '#ffffff38' : '#fff6de5c'; c.lineWidth = width * 0.3; c.stroke();
       c.strokeStyle = snow > 0.4 ? '#8a836c70' : '#ae9a7378'; c.lineWidth = line * 0.85;
       for (const side of [-1, 1]) {
-        curve(c, beside(way.pts, side * width * 0.25));
-        c.setLineDash([1.2 + (way.n % 3) * 0.45, 0.3, 0.45, 0.55]); c.lineDashOffset = way.n * 1.7 + side * 0.6; c.stroke();
+        const rut = beside(way.pts, side * width * 0.25);
+        c.lineDashOffset = way.n * 1.7 + side * 0.6;
+        if (close) {
+          // A broad worn strip, interrupted by thinner scuffs and light
+          // catching one lip. The cart wanders slightly along the road.
+          c.save();
+          for (const [i, p] of rut.entries()) {
+            p[0] += (hash2(map.seed, way.n, i) - 0.5) * 0.065;
+            p[1] += (hash2(map.seed + 1, way.n, i) - 0.5) * 0.065;
+          }
+          curve(c, rut); c.globalAlpha = 0.54; c.stroke();
+          c.setLineDash([0.42, 0.13, 0.09, 0.05, 0.81, 0.36, 0.2, 0.55]);
+          c.strokeStyle = '#826c4b70'; c.lineWidth = 0.028; c.stroke();
+          curve(c, beside(rut, side * 0.036));
+          c.lineDashOffset += 0.12; c.lineWidth = 0.014; c.strokeStyle = '#fff5d887'; c.stroke();
+          c.restore();
+        } else {
+          curve(c, rut);
+          c.setLineDash([1.2 + (way.n % 3) * 0.45, 0.3, 0.45, 0.55]); c.stroke();
+        }
       }
       c.setLineDash([]); c.lineDashOffset = 0;
     }
@@ -438,10 +470,27 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
         const width = WAYS[way.kind][0];
         for (let i = 1; i < way.pts.length; i++) {
           const a = way.pts[i - 1], b = way.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, key = way.n * 211 + i;
+          if (close && !visible(a[0], a[1], len + width)) continue;
+          // Flecks of chalk and earth follow the grain of the lane.
+          if (close) {
+            const dx = (b[0] - a[0]) / len, dy = (b[1] - a[1]) / len;
+            for (let j = 0; j < len * 14; j++) {
+              const t = hash2(map.seed + salt + 9, key, j) * len;
+              const u = (hash2(map.seed + salt + 10, key, j) - 0.5) * (width + 0.2);
+              const x = a[0] + dx * t - dy * u, y = a[1] + dy * t + dx * u;
+              const size = 0.008 + 0.049 * hash2(map.seed + salt + 11, key, j);
+              c.moveTo(x, y); c.lineTo(x + dx * size, y + dy * size);
+              c.lineTo(x - dy * 0.012, y + dx * 0.012); c.closePath();
+            }
+          }
           for (let j = 0, n = Math.ceil(len * (salt === 61 ? 1.5 : 0.8)); j < n; j++) {
             const t = hash2(map.seed + salt, key, j), u = (hash2(map.seed + salt + 1, key, j) - 0.5) * width * 0.8, r = 0.03 + hash2(map.seed + salt + 2, key, j) * 0.045;
             const x = a[0] + (b[0] - a[0]) * t - (b[1] - a[1]) / len * u, y = a[1] + (b[1] - a[1]) * t + (b[0] - a[0]) / len * u;
-            c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU);
+            if (close) {
+              const angle = Math.atan2(b[1] - a[1], b[0] - a[0]) + t;
+              c.moveTo(x + Math.cos(angle) * r * 0.6, y + Math.sin(angle) * r * 0.6);
+              c.ellipse(x, y, r * 0.6, r * 0.32, angle, 0, TAU);
+            } else { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); }
           }
         }
       }
@@ -656,7 +705,7 @@ function liveSurvey(map, ground = terrainKey(map)) {
 // The walk wraps just the flat artwork around its terrain.
 export function groundPainter(map) {
   const look = liveSurvey(map);
-  return (c, map, parish, world, minute, scale, snow, wet) => {
+  return (map, parish, world, minute, snow, wet) => {
     look.year = yearLook(minute);
     look.snow = snow;
     look.wet = wet;
@@ -665,7 +714,7 @@ export function groundPainter(map) {
     look.treads = treadLines(map, world?.wear);
     look.peas = peaRows(world, minute);
     look.stooks = stooksOf(map, minute);
-    paintPaper(c, map, look, scale, { groundOnly: true });
+    return (c, scale) => paintPaper(c, map, look, scale, { groundOnly: true });
   };
 }
 

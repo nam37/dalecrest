@@ -105,7 +105,13 @@ The sandbox records its rule-based votes with their source. The hosted village l
 
 ### 9. Two views draw the same stored map
 
+The observatory starts one village stream while the rest of the page loads. `public/village-connection.js` applies incoming updates immediately and gives the interface the latest complete state and tick deadline when it is ready. A restored page reconnects with a fresh snapshot.
+
+The Docker build runs `npm run build:client` and copies the output from `.local/client/` over the corresponding files in the image's `public/` directory. The initial page preloads the app and its shared code. Walk and three.js load on demand. Local development with `npm start` uses the source modules directly.
+
 The plan view in `public/map.js` draws the map in ink on parchment, in the manner of Watabou's village generator. The walking view in `public/view3d.js` raises the same footprints into low-poly buildings with three.js and follows the selected resident at eye level. Neither view holds layout of its own, so anything the village builds appears in both. A site shows as stakes, then a frame, then the finished building.
+
+Walk paints the ground twice at close range. The full map supplies the distant terrain. A small, higher-resolution sheet around the camera target picks out wheel ruts, grit and edges. Both use the same paths, weather and seasonal colours. The sheet stays aligned with the ground as the camera moves.
 
 three.js is an npm dependency served from `/vendor/`, so the page loads nothing from another host. The typefaces (IM Fell English and Alegreya, from the `@fontsource` packages) are served the same way.
 
