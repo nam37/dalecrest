@@ -1,5 +1,8 @@
 Cmnd_Alias DALECREST_CLOCK = /usr/local/sbin/dalecrest-set-clock status, \
     /usr/local/sbin/dalecrest-set-clock metrics, \
+    /usr/local/sbin/dalecrest-set-clock real-time 1x, /usr/local/sbin/dalecrest-set-clock 1x real-time, \
+    /usr/local/sbin/dalecrest-set-clock real-time 2x, /usr/local/sbin/dalecrest-set-clock 2x real-time, \
+    /usr/local/sbin/dalecrest-set-clock real-time day-night, /usr/local/sbin/dalecrest-set-clock day-night real-time, \
     /usr/local/sbin/dalecrest-set-clock 1x 2x, /usr/local/sbin/dalecrest-set-clock 1x day-night, \
     /usr/local/sbin/dalecrest-set-clock 2x 1x, /usr/local/sbin/dalecrest-set-clock 2x day-night, \
     /usr/local/sbin/dalecrest-set-clock day-night 1x, /usr/local/sbin/dalecrest-set-clock day-night 2x

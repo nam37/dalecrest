@@ -76,14 +76,15 @@ Restart the admin service after adding or revoking credentials. The audit journa
 
 ## Update the panel
 
-The automatic deploy rebuilds only the village app. Its admin health, metrics and catalog commands run inside the village container. After a release changes `admin.mjs`, `admin-auth.mjs`, `admin-audit.mjs` or `admin-ui/`, copy those files from the same release to `/opt/dalecrest-admin/` and restart the service. The catalog editor also needs the matching host helper and sudoers entry. Validate the sudoers file before putting it in service.
+The automatic deploy rebuilds only the village app. Its admin health, metrics and catalog commands run inside the village container. After a release changes `admin.mjs`, `admin-auth.mjs`, `admin-audit.mjs` or `admin-ui/`, copy those files from the same release to `/opt/dalecrest-admin/` and restart the service. The clock and catalog controls also need their matching host helpers and sudoers entries. Wait for the new village release to be healthy before installing the panel. Installing these files leaves the current clock pace in place.
 
 ```bash
+sudo visudo -cf deploy/dalecrest-admin.sudoers
+sudo install -m 755 deploy/dalecrest-set-clock /usr/local/sbin/dalecrest-set-clock
+sudo install -m 755 deploy/dalecrest-catalog /usr/local/sbin/dalecrest-catalog
+sudo install -m 440 deploy/dalecrest-admin.sudoers /etc/sudoers.d/dalecrest-admin
 sudo install -m 644 admin.mjs admin-auth.mjs admin-audit.mjs /opt/dalecrest-admin/
 sudo cp -r admin-ui/. /opt/dalecrest-admin/admin-ui/
-sudo install -m 755 deploy/dalecrest-catalog /usr/local/sbin/dalecrest-catalog
-sudo visudo -cf deploy/dalecrest-admin.sudoers
-sudo install -m 440 deploy/dalecrest-admin.sudoers /etc/sudoers.d/dalecrest-admin
 sudo systemctl restart dalecrest-admin.service
 ```
 
@@ -132,4 +133,15 @@ The current dates are marked in progress. ECharts runs from the panel's own stat
 
 ## Change or restore the pace
 
-Sign in, select 1×, fixed 2×, or day/night, enter a reason, and apply. The table records the operator, requested time, previous and requested paces, and effective pace when verified. A stale request is rejected if another operation changed the pace. Use **Restore** beside a verified change to prepare a new audited change that applies its earlier pace.
+Sign in as an operator and choose a preset under **Change clock pace**. Dalecrest uses its original 30-second pace as the baseline for the multiplier labels. For one real minute per village minute, choose **Real time · 1:1**.
+
+| Preset | Real seconds per village minute | Real hours per village day |
+| --- | ---: | ---: |
+| Real time (`real-time`) | 60 | 24 |
+| 1× fixed (`1x`) | 30 | 12 |
+| 2× fixed (`2x`) | 15 | 6 |
+| Day/night (`day-night`) | 15 from 06:00 to 22:00, 7.5 overnight | 5 |
+
+While the Salmon Festival is coming up, the panel shows its estimated hours in your browser's time zone at the current pace and at the pace you select. During the gathering it shows the estimated closing time. The estimates assume the pace stays in effect. Selecting a preset only previews the change.
+
+Enter a reason and choose **Apply clock pace** to restart the village app at the new speed. The village keeps its current minute. The table records the operator, requested time, previous and requested paces, and effective pace when verified. A stale request is rejected if another operation changed the pace. The selected pace remains active until changed. To go back, use **Restore** beside the verified change, give a reason and apply.

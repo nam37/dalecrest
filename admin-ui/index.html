@@ -55,15 +55,23 @@
         <form id="clock-form" method="post" action="./api/clock">
           <div class="form-fields">
             <label>Requested pace
-              <select name="mode">
-                <option value="1x">1× fixed · 30 seconds per village minute</option>
-                <option value="2x">2× fixed · 15 seconds per village minute</option>
-                <option value="day-night">Day/night · 2× by day and 4× overnight</option>
+              <select name="mode" aria-describedby="pace-summary">
+                <option value="" disabled selected>Checking the clock…</option>
+                <option value="real-time">Real time · 1:1</option>
+                <option value="1x">1× fixed · 30 sec/min</option>
+                <option value="2x">2× fixed · 15 sec/min</option>
+                <option value="day-night">Day/night · 2× day, 4× night</option>
               </select>
             </label>
             <label>Reason<input name="reason" maxlength="300" required></label>
           </div>
           <p id="pace-summary"></p>
+          <section id="festival-times" aria-labelledby="festival-name" hidden>
+            <h3 id="festival-name"></h3>
+            <p id="festival-current"></p>
+            <p id="festival-proposed" aria-live="polite"></p>
+            <p class="estimate-note">Estimated local times if the pace stays in effect. Restart time may shift them slightly.</p>
+          </section>
           <button id="apply" class="primary" type="submit">Apply clock pace</button>
           <p id="clock-message" role="status"></p>
         </form>

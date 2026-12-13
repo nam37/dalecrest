@@ -10,7 +10,7 @@ import { adminAuth, loadCredentials } from './admin-auth.mjs';
 import { openClockAudit } from './admin-audit.mjs';
 
 const execute = promisify(execFile);
-const modes = new Set(['1x', '2x', 'day-night']);
+const modes = new Set(['real-time', '1x', '2x', 'day-night']);
 const maxBody = 4096;
 const helper = '/usr/local/sbin/dalecrest-set-clock';
 const catalogHelper = '/usr/local/sbin/dalecrest-catalog';

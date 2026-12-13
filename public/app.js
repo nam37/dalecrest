@@ -811,6 +811,13 @@ function roster() {
   });
   $('roster').replaceChildren(...cards);
 }
+// Drop the weekday as soon as the clock narrows, even between minute ticks.
+const narrowClock = matchMedia('(max-width: 690px)');
+function renderClockDate() {
+  if (state) $('day').textContent = formatDate(state.world.minute, narrowClock.matches ? 'full' : 'long');
+}
+narrowClock.addEventListener('change', renderClockDate);
+
 function render() {
   if(!state)return;
   const {world,actors,events}=state;
@@ -819,11 +826,11 @@ function render() {
   $('summary').textContent={village:actors.length+' residents living and working in a medieval parish.',residents:'The people, trades, and households of Dalecrest.',chronicle:$('event-type').value === 'happenings'
     ? 'The latest encounters, pastimes, village customs and work made for neighbours.'
     : 'Up to 100 recent entries. Choose a kind to see everyday events as well as highlights.'}[route];
-  // The clock gives the date in full, with its weekday where there is room.
-  $('day').textContent=formatDate(world.minute, matchMedia('(max-width: 690px)').matches ? 'full' : 'long');
+  renderClockDate();
   $('day').href=dayLink(world.minute);
   $('time').textContent=time(world.minute);
-  const speed = state.tickMs > 0 && state.tickMinutes > 0
+  const realTime = state.tickMs === 60000 && state.tickMinutes === 1;
+  const speed = realTime ? '1:1' : state.tickMs > 0 && state.tickMinutes > 0
     ? (30000 * state.tickMinutes / state.tickMs).toLocaleString('en', { maximumSignificantDigits: 3 }) + '×'
     : '';
   const period = speed && clockPeriods[state.clockPeriod];
@@ -833,7 +840,8 @@ function render() {
     // The period is its own span, so a narrow plate can show the speed alone beside the hour.
     const span = period && Object.assign(document.createElement('span'), { className: 'pace-period', textContent: ' · ' + period });
     paceLabel.replaceChildren(...(speed ? [speed] : []), ...(span ? [span] : []));
-    paceLabel.title = speed ? 'Speed relative to 30 real seconds per village minute' : '';
+    paceLabel.title = realTime ? 'Real time · One real minute per village minute'
+      : speed ? 'Speed relative to 30 real seconds per village minute' : '';
   }
   $('clock').title='Day '+dateOf(world.minute).villageDay+' since Dalecrest was founded';
   // The season and the weather sit under the date, and the dial beside them follows the sun and the sky.

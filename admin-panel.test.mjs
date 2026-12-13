@@ -33,7 +33,7 @@ test('operators can verify and restore the live pace and read-only credentials c
         setCalls.push([next, expected]);
         assert.equal(expected, mode);
         if (next === '2x') await new Promise(resolve => { unblock = resolve; });
-        if (next === 'day-night') throw new Error('The helper rejected the change.');
+        if (next === 'day-night' && expected === '1x') throw new Error('The helper rejected the change.');
         mode = next;
       },
     },
@@ -133,6 +133,18 @@ test('operators can verify and restore the live pace and read-only credentials c
     const { change: rejection } = await failed.json();
     assert.equal((await awaitStatus(operator, rejection.id, 'failed')).effective, '1x');
     assert.deepEqual(setCalls, [['2x', '1x'], ['1x', '2x'], ['day-night', '1x']]);
+    const slow = { mode: 'real-time', expected: 'day-night', reason: 'Watch the Salmon Festival.' };
+    mode = 'day-night';
+    assert.equal((await request('/api/clock', { cookie: await login('monitor'), body: slow })).status, 403);
+    assert.equal((await request('/api/clock', { cookie: operator, body: { ...slow, expected: '2x' } })).status, 409);
+    const { change: slower } = await (await request('/api/clock', { cookie: operator, body: slow })).json();
+    assert.equal((await awaitStatus(operator, slower.id, 'verified')).effective, 'real-time');
+    assert.equal((await request('/api/clock', { cookie: operator, body: slow })).status, 409);
+    const { change: resume } = await (await request('/api/clock', { cookie: operator, body: {
+      mode: 'day-night', expected: 'real-time', reason: 'Festival over.', revert: slower.id,
+    } })).json();
+    assert.equal((await awaitStatus(operator, resume.id, 'verified')).effective, 'day-night');
+    assert.deepEqual(setCalls.slice(-2), [['real-time', 'day-night'], ['day-night', 'real-time']]);
     assert.equal((await request('/api/logout', { cookie: operator, body: {} })).status, 200);
     assert.equal((await request('/api/status', { cookie: operator })).status, 401);
   } finally {
@@ -187,6 +199,7 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     const markup = await page.text();
     assert.match(markup, /src="\.\/admin\.js"/);
     assert.match(markup, /id="commodities-heading">Commodities/);
+    assert.match(markup, /value="real-time">Real time · 1:1/);
     assert.match(markup, /aria-label="Daily wild food activity"/);
     assert.match(markup, /aria-label="Daily basketmaking activity"/);
     assert.match(markup, /aria-label="Daily common supplies activity"/);

@@ -5,10 +5,11 @@ umask 077
 
 case "${1:-}" in
   status|metrics) expected= ;;
+  real-time) mode=fixed; seconds=60; expected=fixed:1:60000 ;;
   1x) mode=fixed; seconds=30; expected=fixed:1:30000 ;;
   2x) mode=fixed; seconds=15; expected=fixed:1:15000 ;;
   day-night) mode=day-night; seconds=30; expected=day-night ;;
-  *) echo 'Usage: dalecrest-set-clock {status|metrics|1x|2x|day-night} [expected pace]' >&2; exit 2 ;;
+  *) echo 'Usage: dalecrest-set-clock {status|metrics|real-time|1x|2x|day-night} [expected pace]' >&2; exit 2 ;;
 esac
 if [[ "$1" == status || "$1" == metrics ]]; then
   [[ $# -eq 1 ]] || exit 2
@@ -16,6 +17,7 @@ else
   [[ $# -le 2 ]] || exit 2
   case "${2:-}" in
     '') prior= ;;
+    real-time) prior=fixed:1:60000 ;;
     1x) prior=fixed:1:30000 ;;
     2x) prior=fixed:1:15000 ;;
     day-night) prior=day-night ;;

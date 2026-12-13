@@ -38,6 +38,11 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.6rem clamp(1rem, 5vw, 2rem) 
 .metrics p { margin-top: .3rem; font-size: .91rem; line-height: 1.4; }
 form { display: grid; gap: .85rem; margin-top: 1rem; }
 .form-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+#clock-form label, #clock-form select { min-width: 0; }
+#festival-times { padding: .85rem 1rem; background: #eef4ee; border-left: 3px solid var(--green); line-height: 1.45; }
+#festival-times p { margin-top: .35rem; }
+#festival-proposed { color: var(--green); font-weight: 600; }
+.estimate-note { color: var(--muted); font-size: .88rem; }
 label { display: grid; gap: .35rem; font-size: .94rem; font-weight: 600; }
 input, select, button { font: inherit; }
 input, select { width: 100%; border: 1px solid #849b8e; border-radius: .3rem; padding: .61rem; background: #fff; color: inherit; }

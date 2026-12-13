@@ -5,8 +5,10 @@ import { interactionPanel } from './interactions.js';
 const $ = id => document.getElementById(id);
 const show = (id, enabled) => { $(id).hidden = !enabled; };
 const say = (id, content) => { $(id).textContent = content ?? ''; };
-const labels = { '1x': '1× fixed', '2x': '2× fixed', 'day-night': 'Day/night' };
-const lengths = { '1x': 12, '2x': 6, 'day-night': 5 };
+const labels = { 'real-time': 'Real time', '1x': '1× fixed', '2x': '2× fixed', 'day-night': 'Day/night' };
+const lengths = { 'real-time': 24, '1x': 12, '2x': 6, 'day-night': 5 };
+const localTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric',
+  hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 const outcomes = { applying: 'Applying', verified: 'Verified', failed: 'Failed', unverified: 'Needs a check', interrupted: 'Interrupted' };
 const clockForm = $('clock-form'), clockMode = clockForm.elements.mode;
 const number = value => Number.isFinite(value) ? value.toLocaleString() : '—';
@@ -111,17 +113,33 @@ function auth(viewer) {
   }
 }
 
+function festivalWindow({ start, end }) {
+  return start === null ? 'Under way · ends ' + localTime.format(end) : localTime.formatRange(start, end);
+}
+
 function clockSummary() {
   const desired = clockMode.value;
   const from = current?.clock.mode;
-  const explanation = lengths[desired] + ' real hours per village day';
+  const rate = desired === 'real-time' ? '60 seconds per village minute · '
+    : desired === 'day-night' ? '15 seconds per village minute by day, 7.5 at night · ' : '';
+  const explanation = desired ? rate + lengths[desired] + ' real hours per village day' : '';
   say('pace-summary', (restoring ? 'Restoring the earlier setting · ' : '') + explanation
     + (from ? ' · Current pace ' + labels[from] : ''));
-  $('apply').disabled = sending || Boolean(active) || !from || desired === from;
+  const festival = current?.clock.festival;
+  const preview = !active && festival?.windows[from] && festival.windows[desired];
+  show('festival-times', Boolean(preview));
+  if (preview) {
+    say('festival-name', festival.title);
+    say('festival-current', 'Current pace · ' + festivalWindow(festival.windows[from]));
+    say('festival-proposed', desired !== from ? 'If applied now · ' + festivalWindow(preview) : '');
+  }
+  $('apply').disabled = sending || Boolean(active) || !from || !desired || desired === from;
 }
 
 function renderHealth(status) {
   const { health, villageName, preview } = status;
+  // Start on the running pace. Refreshes must leave an operator's selection alone.
+  if (!clockMode.value && health?.clock.mode) clockMode.value = health.clock.mode;
   current = health;
   active = status.active;
   say('target', villageName + (preview ? ' · Preview village' : ' · Live village'));

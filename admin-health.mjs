@@ -2,19 +2,51 @@ import pg from 'pg';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDate } from './engine/calendar.mjs';
-import { clockPace } from './engine/clock.mjs';
+import { clockPace, DAY_START, NIGHT_START } from './engine/clock.mjs';
 import { hourlyActionBudget } from './action-turns.mjs';
 import { readTickTimings, readTableSizes } from './tick-telemetry.mjs';
 import { commodityStatus, readCommodityMonitoring } from './admin-commodities.mjs';
 
+const fixedModes = new Map([[60000, 'real-time'], [30000, '1x'], [15000, '2x']]);
+const variable = { VILLAGE_CLOCK_MODE: 'day-night' };
+
 export function effectiveMode({ world, tickMinutes, tickMs, clockPeriod }) {
   if (tickMinutes !== 1) return null;
-  if (clockPeriod === null) return tickMs === 30000 ? '1x' : tickMs === 15000 ? '2x' : null;
-  const pace = clockPace(world.minute, { VILLAGE_CLOCK_MODE: 'day-night' });
+  if (clockPeriod === null) return fixedModes.get(tickMs) ?? null;
+  const pace = clockPace(world.minute, variable);
   return pace.period === clockPeriod && pace.seconds * 1000 === tickMs ? 'day-night' : null;
 }
 
+// Count time on both sides of each dawn and dusk, even when the gathering
+// is several village days away. Rates come from the simulation clock.
+function dayNightMs(minute) {
+  const days = Math.floor(minute / 1440);
+  const daylight = days * (NIGHT_START - DAY_START) +
+    Math.max(0, Math.min(minute % 1440, NIGHT_START) - DAY_START);
+  return 1000 * (daylight * clockPace(DAY_START, variable).seconds +
+    (minute - daylight) * clockPace(NIGHT_START, variable).seconds);
+}
+
+export function festivalTimes(village, now = Date.now()) {
+  const { minute, festival, happenings } = village.world;
+  if (!happenings || !festival || minute >= festival.ends) return;
+  const current = effectiveMode(village);
+  if (!current) return;
+  const windows = {};
+  for (const [ms, mode] of [...fixedModes, [null, 'day-night']]) {
+    // Keeping the pace preserves the pending tick. A change starts a full
+    // interval from this minute once the village app has restarted.
+    const pending = mode === current && Number.isFinite(village.nextTickInMs);
+    const from = pending ? minute + 1 : minute;
+    const base = now + (pending ? village.nextTickInMs : 0);
+    const at = target => base + (ms ? (target - from) * ms : dayNightMs(target) - dayNightMs(from));
+    windows[mode] = { start: minute < festival.starts ? at(festival.starts) : null, end: at(festival.ends) };
+  }
+  return { title: festival.title, windows };
+}
+
 export async function readAdminHealth(db, village, { revision, lastBackup } = {}) {
+  const festival = festivalTimes(village);
   const { rows: [usage] } = await db.query(`SELECT
     coalesce(sum(token_charge),0)::float8 AS tokens,
     count(*) FILTER (WHERE status IN ('requested','received'))::int AS pending,
@@ -37,6 +69,7 @@ export async function readAdminHealth(db, village, { revision, lastBackup } = {}
       tickMs: village.tickMs,
       tickMinutes: village.tickMinutes,
       overdueMs: usage.overdue,
+      ...(festival && { festival }),
     },
     residents: village.actors.length,
     planner: { state: village.planner.state, model: village.planner.model, waiting: waiting.length,
