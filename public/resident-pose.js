@@ -18,6 +18,7 @@ const loads = { grain: 'sack', flour: 'sack', wood: 'bundle', willow: 'bundle', 
 function carried(action) {
   if (action?.kind === 'carrying' && action.phase === 'travelling') return 'bundle';
   if (action?.phase !== 'travelling') return null;
+  if (action.salmonNet) return 'net';
   if (action.kind === 'chore' && action.job === 'draw') return 'pail';
   if (action.carrying) return loads[Object.keys(action.carrying)[0]] ?? 'basket';
   return action.kind === 'work' && action.job !== 'fetchWood' && Object.hasOwn(tools, action.job) ? tools[action.job] : null;
@@ -47,11 +48,13 @@ export function residentActivity(actor, moving, position = {}) {
   const doing = ready && !action.indoors && (position.gesture || gesture(action));
   const working = ready && (Boolean(doing) || kind === 'work' || kind === 'report' || kind === 'chore' || kind === 'apprentice');
   return { kind, working, job: doing || (kind === 'report' ? 'report' : job === 'fish' && !cast ? 'bait' : job),
-    carry: moving ? carried(action) : null, ...(position.seated && { seated: position.seated }) };
+    carry: moving ? carried(action) : null, ...(action.salmonNet && { salmonNet: true }),
+    ...(position.seated && { seated: position.seated }) };
 }
 
 // The thing in someone's hands: the tool of the work they are at, or what they carry on the way.
-export const toolFor = ({ working, job, carry }) => working && Object.hasOwn(tools, job) ? tools[job] : carry ?? null;
+export const toolFor = ({ working, job, carry, salmonNet }) =>
+  working && salmonNet ? 'net' : working && Object.hasOwn(tools, job) ? tools[job] : carry ?? null;
 
 const chopRate = 0.75;
 const actorTime = (now, index) => now / 1000 + index * 1.7;
@@ -61,7 +64,7 @@ export function chopDelay(now, index) {
   return ((0.98 - phase + 1) % 1) / chopRate;
 }
 
-export function residentPose({ moving, gone, now, index, kind, job, working, carry, seated, still = false }) {
+export function residentPose({ moving, gone, now, index, kind, job, working, carry, seated, salmonNet, still = false }) {
   const t = actorTime(still ? 0 : now, index);
   let legSwing = 0, armR = 0, armL = 0, spreadR = -0.13, lean = 0, sway = 0, nod = 0, lift = 0;
   if (moving) {
@@ -125,6 +128,10 @@ export function residentPose({ moving, gone, now, index, kind, job, working, car
     armR = -1.25 + Math.sin(t * 3.2) * 0.5; armL = -1.25 - Math.sin(t * 3.2) * 0.5; lean = -0.08;
   } else if (working && job === 'waterBarley') {
     armR = -1.2 - Math.sin(t * 1.8) * 0.35; armL = -0.9; lean = -0.3;
+  } else if (working && salmonNet) {
+    const liftNet = (1 + Math.sin(t * 1.45)) / 2;
+    armR = -0.8 - liftNet * 0.85; armL = armR + 0.18;
+    lean = -0.34 + liftNet * 0.3; nod = 0.17;
   } else if (working && job === 'fish') {
     armR = -1.3 + Math.sin(t * 0.8) * 0.07; armL = -0.85; sway = Math.sin(t * 0.6) * 0.03;
   } else if (working && job === 'hunt') {

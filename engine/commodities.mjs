@@ -143,20 +143,20 @@ export const farmJobs = {
 };
 
 export const provisionJobs = {
-  cookMeat: { site: 'hall', label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+  cookMeat: { site: 'hall', label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
     result: 'cooked three portions of game for the hall' },
-  smokeMeat: { site: 'hall', label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
+  smokeMeat: { site: 'hall', label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true, hallFire: true, variableInputs: true,
     result: 'smoked three portions of game to keep' },
-  cookMutton: { site: 'hall', label: 'Cooking mutton for supper', task: 'cooking', duration: 36, takes: { mutton: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+  cookMutton: { site: 'hall', label: 'Cooking mutton for supper', task: 'cooking', duration: 36, takes: { mutton: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
     result: 'cooked three portions of mutton for the hall' },
-  smokeMutton: { site: 'hall', label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true,
+  smokeMutton: { site: 'hall', label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true, hallFire: true, variableInputs: true,
     result: 'smoked three portions of mutton to keep' },
   fish: { site: 'fishing', label: 'Fishing for supper', task: 'fishing', duration: 55, makes: { fish: 2 }, variableOutput: true, foodSource: 'fish' },
   mendPole: { site: 'cottage', label: 'Mending the fishing pole', task: 'pole repair', duration: 31, takes: { repair: 1 }, makes: {}, indoors: true,
     result: 'mended the fishing pole and can cast again' },
-  cookFish: { site: 'hall', label: 'Cooking the river catch', task: 'cooking', duration: 27, takes: { fish: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true,
+  cookFish: { site: 'hall', label: 'Cooking the river catch', task: 'cooking', duration: 27, takes: { fish: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
     result: 'cooked three portions of fish for the hall' },
-  cureFish: { site: 'hall', label: 'Curing fish for later', task: 'curing', duration: 62, takes: { fish: 2, wood: 1 }, makes: { preserved: 2 }, indoors: true,
+  cureFish: { site: 'hall', label: 'Curing fish for later', task: 'curing', duration: 62, takes: { fish: 2, wood: 1 }, makes: { preserved: 2 }, indoors: true, hallFire: true, variableInputs: true, variableOutput: true,
     result: 'cured two portions of fish to keep' }
 };
 

@@ -14,6 +14,7 @@ import { writeResident } from './resident-store.mjs';
 const villageHourlyCeiling = 480000;
 export const hourlyActionBudget = Math.min(villageHourlyCeiling, Number(process.env.OPENAI_ACTION_TOKENS_PER_HOUR || villageHourlyCeiling));
 const residentHourlyBudget = 48000;
+export const estimateActionTokens = body => Math.ceil(Buffer.byteLength(body) / 3) + 80;
 
 // Both reservation and application run under the same world-row lock used by ticks.
 export async function reserveAction(db, village, hourlyBudget) {
@@ -57,7 +58,7 @@ export async function reserveAction(db, village, hourlyBudget) {
     if (!menu.size) continue;
     const body = actionBody(actor, village.world, menu, names, weather, context, audit);
     // Reserve before sending. The provider's reported total replaces this estimate when available.
-    const estimate = Math.ceil(Buffer.byteLength(body) / 3) + 80;
+    const estimate = estimateActionTokens(body);
     const allowance = actor.id === 'robin' ? 60000 : residentHourlyBudget;
     if ((usage.by_actor[actor.id] || 0) + estimate > allowance || usage.spent + estimate > hourlyBudget ||
         usage.debt + estimate > Math.max(estimate, hourlyBudget / 4)) {

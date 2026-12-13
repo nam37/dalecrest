@@ -57,6 +57,16 @@ function drawTool(c, tool, angle) {
       c.strokeStyle = outline; c.lineWidth = 0.04; c.strokeRect(-0.137, 0.14, 0.274, 0.19);
       oval(c, 0, 0.14, 0.137, 0.046, '#96b2b5');
       break;
+    case 'net':
+      c.rotate(-angle * 0.52);
+      stroke(c, [[-0.1, 0], [0.38, 0]], wood, 0.056);
+      stroke(c, [[0.34, 0], [0.78, -0.23], [0.78, 0.23], [0.34, 0]], outline, 0.067);
+      stroke(c, [[0.34, 0], [0.78, -0.23], [0.78, 0.23], [0.34, 0]], '#d6ae73', 0.038);
+      for (const sign of [-1, 1]) {
+        stroke(c, [[0.48, sign * 0.07], [0.78, -sign * 0.13]], '#e3dac3', 0.026);
+        stroke(c, [[0.63, sign * 0.15], [0.78, 0]], '#e3dac3', 0.026);
+      }
+      break;
     case 'rod':
       c.rotate(-angle * 0.52);
       stroke(c, [[-0.1, 0], [0.83, 0]], wood, 0.054);

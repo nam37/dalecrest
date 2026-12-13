@@ -8,7 +8,9 @@ import { isNight, PILOT } from './standing.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { villageJobs } from './village-work.mjs';
 import { isOwnTrade } from './workday.mjs';
-import { knownShelfCount } from './storehouse.mjs';
+import { BREAD_LOW, knownShelfCount } from './storehouse.mjs';
+import { growing } from './stores.mjs';
+import { HUNGER } from './nutrition.mjs';
 import { shoePickupJob, wornShoes } from './footwear.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
 import { busyForVisits, companyVenue } from './visits.mjs';
@@ -21,6 +23,7 @@ const NEWS_LIMIT = 2;
 const SUPPER = ['cookFish', 'cookMeat', 'cookMutton', 'dressGame'];
 const BREAKFAST = ['fetchPreserved', 'cureFish', 'smokeMeat', 'smokeMutton'];
 const OUTINGS = ['fish', 'hunt', 'mendPole'];
+const FULL_MEALS = new Set(['draw', 'larder', 'homePreserved', 'cooked', 'preserved']);
 const FOOD_WORK = new Set([...SUPPER, ...BREAKFAST, ...OUTINGS, 'cut', 'fetchWood', 'harvest', 'draw']);
 
 export function restockingPreference(actor, world, feasible) {
@@ -119,14 +122,29 @@ function companySeen(actor, state, menu) {
 // The full feasible menu is used for standing instructions and late replies. This pass only shapes
 // what the model sees for a fresh choice. Conditions such as an exclusive request review apply first.
 export function shapeActionMenu(actor, state, feasible, ownTrade) {
-  const minute = state.world.minute;
+  const { minute, supplies } = state.world;
+  const betweenHarvests = !growing(minute);
+  const lowBread = betweenHarvests && supplies.bread < BREAD_LOW;
+  const target = lowBread ? 10 : TARGET_SIZE;
+  // Save a full portion until it will do a full meal's worth of good.
+  // Keep lighter foods, the sick resident's meal and an early supper before bed.
+  // This only curates new choices. It never invalidates a meal already chosen.
+  const omitted = new Map();
+  const saveMeal = betweenHarvests && actor.needs.hunger < HUNGER.preserved && !actor.illness && minute % 1440 < 19 * 60;
   const rows = [...feasible];
+  if (saveMeal) {
+    for (const [id, action] of rows) {
+      if (action.kind === 'food' && FULL_MEALS.has(action.meal)) omitted.set(id, 'save_portion');
+    }
+    if (omitted.size === rows.length) omitted.clear();
+  }
   const residents = new Map(state.actors.map(other => [other.id, other]));
   const relevant = relevantPeople(actor, minute);
   const protectedChoices = new Map();
   const protect = (id, reason) => { if (id && !protectedChoices.has(id)) protectedChoices.set(id, reason); };
   protect(rows.find(([, action]) => action.kind === 'civic' && action.verb === 'raise')?.[0], 'proposal');
   for (const [id, action] of rows) {
+    if (omitted.has(id)) continue;
     if (action.proposalKind === ALEHOUSE_MOTION || Object.hasOwn(alehouseJobs, action.job) || action.alehouseEvening) protect(id, 'alehouse_trial');
     if (action.job === shoePickupJob) protect(id, 'shoe_pickup');
     if (action.kind === 'civic' && action.verb === 'position') protect(id, 'position');
@@ -144,7 +162,8 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     if (action.preparedMealNearby) protect(id, 'nearby_prepared_meal');
     if (action.job === 'fetchPreserved' || action.householdBreakfast) protect(id, 'household_breakfast');
     if (action.seasonalFood) protect(id, 'seasonal_food');
-    if (action.wildForage || action.scoutingFishing) protect(id, 'foraging_outing');
+    if (action.wildForage || action.scoutingFishing || action.salmonNet) protect(id, 'foraging_outing');
+    if (action.largeCure) protect(id, 'winter_supplies');
     if (action.kind === 'rest' && (isNight(minute) || tooIll(actor) ||
         Math.max(actor.needs.fatigue, actor.needs.cold ?? 0) >= PILOT.urgent)) protect(id, 'rest');
   }
@@ -160,7 +179,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
 
   // With no meal to hand, let a hungry household see a way to make one.
   // Work still needs a willing resident, daylight and actual ingredients.
-  const meal = rows.some(([, a]) => a.kind === 'food');
+  const meal = rows.some(([id, a]) => a.kind === 'food' && !omitted.has(id));
   const childrenMissed = breakfastStillShort(state.world.cottages?.[actor.home], minute);
   const short = actor.needs.hunger >= PILOT.mealAt || childrenMissed;
   let provision;
@@ -171,6 +190,21 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
       if (provision) break;
     }
     protect(provision, 'food_shortage');
+  }
+
+  // Leave room to heat the cottage before proposing extra food outings.
+  const home = state.world.cottages?.[actor.home];
+  if (betweenHarvests && home?.woodpile < 2 && protectedChoices.size < target) {
+    protect(rows.find(([, a]) => a.job === 'fetchWood')?.[0], 'winter_hearth');
+  }
+  // Replenish before the last salt fish is eaten. Use existing slots and
+  // feasible outings only, so snow, daylight and a worn line still matter.
+  if (lowBread && supplies.preserved < state.actors.length) {
+    for (const job of OUTINGS) {
+      if (job === 'hunt' && (supplies.meat >= 3 || supplies.game >= 2)) continue;
+      if (protectedChoices.size >= target) break;
+      protect(rows.find(([, a]) => a.job === job)?.[0], 'winter_supplies');
+    }
   }
 
   const visits = shortlistVisits(rows.filter(([, a]) => a.kind === 'social'), actor, residents, relevant, state);
@@ -184,11 +218,10 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
 
   const venues = new Set(rows.filter(([, a]) => a.company).map(([, a]) => a.target));
   const venue = rows.find(([, a]) => a.alehouseEvening)?.[1].target ?? companyVenue(actor, state, venues);
-  const omitted = new Map();
-  const hungry = protectedChoices.size < TARGET_SIZE && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
+  const hungry = protectedChoices.size < target && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
   const work = [], company = [], visiting = [], telling = [], needs = [], other = [];
   for (const [id, action] of rows) {
-    if (protectedChoices.has(id)) continue;
+    if (protectedChoices.has(id) || omitted.has(id)) continue;
     // A pressing meal puts casual calls and walks on hold. If there is
     // food work to do but nothing ready to eat, leave optional chores
     // for later. Protected duties and a resident's own trade stay in view.
@@ -210,15 +243,15 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   work.sort((a, b) => workPriority(feasible.get(b)) - workPriority(feasible.get(a)));
   const groups = [work, company, needs, visiting, telling, other];
   const selected = new Set(protectedChoices.keys());
-  for (let i = 0; selected.size < TARGET_SIZE && groups.some(group => i < group.length); i++) {
+  for (let i = 0; selected.size < target && groups.some(group => i < group.length); i++) {
     for (const group of groups) {
       if (group[i]) selected.add(group[i]);
-      if (selected.size >= TARGET_SIZE) break;
+      if (selected.size >= target) break;
     }
   }
   const menu = new Map(rows.filter(([id]) => selected.has(id)));
   const audit = {
-    target: TARGET_SIZE,
+    target,
     feasible: feasible.size,
     protected: Object.fromEntries(protectedChoices),
     omitted: rows.filter(([id]) => !selected.has(id)).map(([id, action]) => ({

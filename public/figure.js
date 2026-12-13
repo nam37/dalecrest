@@ -59,6 +59,20 @@ function tool(kind) {
     const pail = mesh(new THREE.CylinderGeometry(0.031, 0.025, 0.046, 10, 1, true), soft('#8a6a45', { side: THREE.DoubleSide }), 0.01, -0.045, 0);
     g.add(pail, mesh(new THREE.CircleGeometry(0.03, 10), soft('#6f8f96'), 0.01, -0.034, 0, false));
     g.children[1].rotation.x = -Math.PI / 2;
+  } else if (kind === 'net') {
+    g.add(shaft(0.21));
+    const frame = [[0.2, 0, 0], [0.48, 0, -0.14], [0.48, 0, 0.14]].map(p => new THREE.Vector3(...p));
+    const pocket = new THREE.Vector3(0.36, -0.16, 0);
+    const thread = soft('#d9c89f');
+    for (let i = 0; i < frame.length; i++) {
+      const a = frame[i], b = frame[(i + 1) % frame.length];
+      const edge = new THREE.LineCurve3(a, b);
+      g.add(mesh(new THREE.TubeGeometry(edge, 1, 0.007, 5), wood));
+      for (let j = 0; j < 5; j++) {
+        const cord = new THREE.LineCurve3(edge.getPoint(j / 5), pocket);
+        g.add(mesh(new THREE.TubeGeometry(cord, 1, 0.002, 3), thread));
+      }
+    }
   } else if (kind === 'rod') {
     const rod = shaft(0.6, 0.007);
     const line = mesh(new THREE.CylinderGeometry(0.001, 0.001, 0.25, 4), soft('#c4b994'), 0.59, -0.125, 0);
@@ -158,7 +172,7 @@ const ease = (current, target, k) => current + (target - current) * k;
 // tipped to the eye. Tools not named here swing with the arm.
 const AIM = { rod: 0.6, peel: 0, pail: 0, bundle: 0, shuttle: 0.1, board: 0.35, basket: 0, bolt: 0, parcel: 0, sprig: 0.5 };
 // A long-handled tool is carried over the shoulder on the way to work.
-const SHOULDERED = new Set(['axe', 'hoe', 'sickle', 'mallet', 'rod', 'peel']);
+const SHOULDERED = new Set(['axe', 'hoe', 'sickle', 'mallet', 'rod', 'net', 'peel']);
 
 // Poses a figure for this frame. state: { moving, gone, now, dt, kind, job, working }.
 export function poseFigure(figure, state) {
@@ -204,7 +218,7 @@ export function poseFigure(figure, state) {
   rig.legs[0].rotation.z = ease(rig.legs[0].rotation.z, -legSwing, q);
   rig.legs[1].rotation.z = ease(rig.legs[1].rotation.z, legSwing, q);
   right.rotation.z = ease(right.rotation.z, -armR, q); left.rotation.z = ease(left.rotation.z, -armL, q);
-  const aim = state.carry && SHOULDERED.has(rig.held) ? 1.9 : AIM[rig.held];
+  const aim = state.carry && SHOULDERED.has(rig.held) ? 1.9 : rig.held === 'net' ? -0.42 - armR * 0.25 : AIM[rig.held];
   if (rig.held) rig.tools.get(rig.held).rotation.z = aim === undefined ? 0 : aim - right.rotation.z - rig.body.rotation.z;
   right.rotation.x = ease(right.rotation.x, spreadR, k);
   left.rotation.x = ease(left.rotation.x, state.seated === 'swing' ? -spreadR : 0.13, k);

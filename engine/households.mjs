@@ -6,6 +6,8 @@ import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOR
 import { batchTotal, cottageBatches, larderFoods, larderFoodStock } from './fresh-food.mjs';
 import { place } from './roads.mjs';
 import { ageOf } from './calendar.mjs';
+import { growing } from './stores.mjs';
+import { restDay } from './workday.mjs';
 import { householdSupplyJobs, wildFoodJobs } from './commodities.mjs';
 
 export { LARDER_HOLDS };
@@ -83,7 +85,11 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
   if (!cottage) return;
   const days = pileDays(cottage, rate);
   // Whether the village woodpile or the oven has enough is the caller's to judge, by what this resident knows.
-  if (!cottage.lodging && cottage.woodpile <= WOODPILE_HOLDS - woodDraw) {
+  // Winter hearths often use their third bundle on the very same dawn.
+  // On days the coppice is closed, leave the common pile for cooking.
+  // A family with less than a load at home can still make the trip.
+  const topUp = cottage.woodpile < woodDraw || growing(world.minute) || !restDay(world.minute);
+  if (topUp && !cottage.lodging && cottage.woodpile <= WOODPILE_HOLDS - woodDraw) {
     const want = rate > 0 ? (days < 1 ? 62 : days < 3 ? 46 : 24) : 12;
     offer('fetchWood', 'wood', want - weary,
       rate > 0 ? 'The woodpile at home holds ' + count(cottage.woodpile) + ', about ' + Math.floor(days) + ' days at this cold.'

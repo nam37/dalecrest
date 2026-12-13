@@ -184,7 +184,9 @@ export function repairConversationChoices(actor, state, menu) {
 export function conversationChoices(actor, state, menu) {
   const { actors, world, map } = state;
   const facts = knownFacts(actor).sort((a, b) => b.minute - a.minute);
-  const shortages = facts.flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
+  // Yesterday's low count can be old news by now. A fresh request needs
+  // evidence from the last day. Keep reports, replies and promises intact.
+  const shortages = facts.filter(fact => world.minute - fact.minute <= 1440).flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
     (fact.topic === 'oven' ? fact[item] : fact.stock?.[item]) < spec.low).map(([item, spec]) => ({ fact, item, spec })));
   const requests = Object.values(actor.helpBook || {}).filter(r => world.minute <= r.due);
   for (const other of actors) {

@@ -79,7 +79,8 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     const work = processing[action.job];
     if (!work) return [];
     const expires = atHall ? nextFreshExpiry(world, work.input) : undefined;
-    return [{ choice, effect: work.effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }),
+    const effect = action.largeCure ? '4 fish for 4 salted portions. Use one wood bundle or hot embers.' : work.effect;
+    return [{ choice, effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }),
       ...(atHall && forageJobs[action.job].makes.cooked && { preparedPortionsOnShelf: world.supplies.cooked }) }];
   });
   const ballot = [...menu.values()].find(action => action.kind === 'ballot');
@@ -124,17 +125,17 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   }));
   const review = options.some(o => o.value.startsWith('retain:'))
     ? ' Reconsider whether you still need the help using the new information. Use only the offered choices. A reported delivery tells you how much was added. Supplies can be used afterward.' : '';
-  const preference = outing ? ' Favor the preferred activity when the resident’s needs and responsibilities allow, and decide whether this is a good time to go.' : '';
-  const resupply = restocking ? ' Favor processing an existing catch when the restocking opportunity advances the resident’s goal or addresses a known shortage and their needs allow it. Consider the time and the ingredients.' : preference;
-  const children = observation.ownHousehold?.children?.length ? ' Consider what the children have done and what they need at home.' : '';
-  const supper = preparedMealNearby ? ' If the resident chooses to eat now, favor the nearby prepared meal so it is eaten while fresh and the household can save its bread.' : '';
+  const preference = outing ? ' Favor the preferred activity when the resident’s needs and responsibilities allow and timing suits.' : '';
+  const resupply = restocking ? ' Favor processing the catch for a goal or known shortage if needs, time and ingredients allow.' : preference;
+  const children = observation.ownHousehold?.children?.length ? ' Consider children’s activities and needs at home.' : '';
+  const supper = preparedMealNearby ? ' If eating, favor the nearby prepared meal while fresh and save bread.' : '';
   const lead = [...menu.values()].some(action => action.leadKey) ? ' Consider which observation Robin would personally want to follow. An open lead can wait for another day. Weigh whether the conversation or a song is worth his time, and put the lead aside if it no longer interests him. Consider his responsibilities and urgent needs.' : '';
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
-        : 'Choose the activity this resident will begin now. Weigh goals, needs (100 is urgent), time, weather and memories. The last oven check is what they personally counted then. Null means they have not checked. Stocks can change.' + children + supper + resupply + review + lead }]
+        : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' + children + supper + resupply + review + lead }]
   });
 }
 

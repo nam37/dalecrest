@@ -5,6 +5,7 @@ import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
 import { riverEast } from './terrain.mjs';
 import { leatherJobs, provisionJobs } from './commodities.mjs';
+import { dateOf } from './calendar.mjs';
 
 export const CAST_MINUTES = provisionJobs.fish.duration;
 export const BAIT_MINUTES = 12;
@@ -17,12 +18,12 @@ export const forageJobs = { hunt: leatherJobs.hunt, dressGame: leatherJobs.dress
 
 export const processing = {
   dressGame: { input: 'game', effect: 'Dressing one animal yields three portions of meat to cook or smoke and one hide to tan.' },
-  cookFish: { input: 'fish', effect: 'Cooking uses two fish and one bundle of wood for three fresh portions at the hall.' },
-  cureFish: { input: 'fish', effect: 'Curing uses two fish and one bundle of wood for two salt fish portions, then delivers them to the storehouse.' },
-  cookMeat: { input: 'meat', effect: 'Cooking uses two portions of game meat and one bundle of wood for three fresh portions at the hall.' },
-  smokeMeat: { input: 'meat', effect: 'Smoking uses three portions of game meat and one bundle of wood, then delivers three preserved portions to the storehouse.' },
-  cookMutton: { input: 'mutton', effect: 'Cooking uses two raw portions of mutton and one bundle of wood for three fresh portions at the hall.' },
-  smokeMutton: { input: 'mutton', effect: 'Smoking uses three raw portions of mutton and one bundle of wood for three preserved portions at the storehouse.' },
+  cookFish: { input: 'fish', effect: '2 fish for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
+  cureFish: { input: 'fish', effect: '2 fish for 2 salted portions at the storehouse. Use one wood bundle or hot embers.' },
+  cookMeat: { input: 'meat', effect: '2 game portions for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
+  smokeMeat: { input: 'meat', effect: '3 game portions for 3 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
+  cookMutton: { input: 'mutton', effect: '2 mutton portions for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
+  smokeMutton: { input: 'mutton', effect: '3 mutton portions for 3 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
   tanHide: { input: 'hide', effect: 'Tanning uses a hide and two buckets of water, then delivers a piece of leather that can mend worn shoes.' },
 };
 
@@ -39,18 +40,41 @@ export function preparedBatchFits(actor, state, job, includeOtherCooks = true) {
   return world.supplies.cooked + pending + portions <= target;
 }
 
+// Salt fish and smoked meat compete for the same shelf. A load on the
+// road holds its place until delivery, including across a save and reload.
+export function preservedRoom({ world, actors }, includeCooks = false) {
+  let room = world.capacity.preserved - world.supplies.preserved;
+  for (const { action } of actors) {
+    if (action.carrying) room -= action.carrying.preserved ?? 0;
+    else if (includeCooks && action.kind === 'work' && action.remaining > 0) {
+      room -= action.largeCure ? 4 : forageJobs[action.job]?.makes?.preserved ?? 0;
+    }
+  }
+  return room;
+}
+
 function unclaimedIngredients(actor, { world, actors }) {
   const remaining = { ...world.supplies };
   for (const other of actors) {
     if (other === actor || other.action.kind !== 'work' || other.action.remaining <= 0 || other.action.carrying) continue;
     const job = other.action.job, food = processing[job];
-    if (food) remaining[food.input] -= forageJobs[job].takes[food.input];
+    if (food) remaining[food.input] -= other.action.largeCure ? 4 : forageJobs[job].takes[food.input];
   }
   return remaining;
 }
 
 const dayOf = minute => Math.floor(minute / 1440);
 const outingsToday = (actor, job, minute) => actor.outings?.[job] === dayOf(minute);
+
+// Dalecrest lifts the close after Martinmas and lets the run last through
+// Christmas. The travelling fisher already has the village's only net.
+function netAvailable({ world, actors, map }) {
+  const { month, day } = dateOf(world.minute);
+  const lateRun = (month === 11 && day > 11) || (month === 12 && day <= 25);
+  return lateRun && world.lastSalmonDay !== dayOf(world.minute) &&
+    world.supplies.fish <= 4 && place(map, FISHING_BANK) &&
+    !actors.some(other => other.action.salmonNet);
+}
 
 const fishingPreference = { job: 'fish', reason: 'I enjoy fishing from the bank and would like to bring back fish for supper.' };
 const outingPreferences = new Map([
@@ -178,7 +202,11 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
     if (place(map, 'wood') && !outingsToday(actor, 'hunt', world.minute)) {
       offer('hunt', 'wood', (actor.trade === 'cut' ? 48 : 27) - weary, 'I can look for game in the coppice.');
     }
-    if (!outingsToday(actor, 'fish', world.minute) && !(gear?.wear >= LINE_WEAR_LIMIT) && sky.snow < 0.55) {
+    const canFish = !outingsToday(actor, 'fish', world.minute) && sky.snow < 0.55;
+    if (canFish && netAvailable(state)) {
+      offer('fish', FISHING_BANK, 58 - weary, 'The salmon are running. I can take the village net.',
+        { salmonNet: true, label: 'Netting salmon for winter', duration: 80 });
+    } else if (canFish && !(gear?.wear >= LINE_WEAR_LIMIT)) {
       const gather = !gear?.bait, duration = CAST_MINUTES + (gather ? BAIT_MINUTES : 0);
       const banks = fishingBanks(actor, state, duration);
       for (const [rank, { site, scouting }] of banks.entries()) {
@@ -207,7 +235,17 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
       process(job, 55, 'There is room for a fresh batch of supper on the hall shelf.');
     }
   }
+  const room = preservedRoom(state, true);
   for (const job of ['smokeMeat', 'cureFish', 'smokeMutton']) {
+    if (room < forageJobs[job].makes.preserved) continue;
+    // While the run is on, pack a larger batch on the same hearth.
+    // Count only fish that other cooks have not already claimed.
+    if (job === 'cureFish' && world.lastSalmonDay === dayOf(world.minute) &&
+        unclaimed.fish >= 4 && room >= 4) {
+      offer(job, 'hall', 62 - weary, 'I can salt the catch before it spoils.',
+        { largeCure: true, label: 'Salting four fish for winter', duration: 76 });
+      continue;
+    }
     process(job, bareShelf ? 58 : roomForSupper ? 40 : 53, 'Preserving the surplus will keep it for another day.');
   }
 }
@@ -216,6 +254,11 @@ export function advanceForageShift(actor) {
   const action = actor.action;
   if (action.job === 'hunt' && action.remaining <= 34) action.label = 'Following game trails';
   if (action.job !== 'fish' || action.cast) return;
+  if (action.salmonNet) {
+    action.cast = true;
+    action.label = 'Lifting the salmon net';
+    return;
+  }
   if (action.remaining > CAST_MINUTES) {
     action.label = 'Gathering bait on the bank';
     return;
@@ -238,6 +281,17 @@ export function outingResult(actor, { world, map }, sky) {
       ? { makes: leatherJobs.hunt.makes, result: 'brought game back from the coppice' }
       : { makes: {}, result: 'searched the coppice and returned empty-handed' };
   }
+  if (actor.action.salmonNet) {
+    // The run belongs to the river, so swapping the fisher cannot reroll it.
+    const run = hash2(map.seed + 171, dayOf(world.minute), 0);
+    const haul = run < 0.15 ? 0 : run < 0.4 ? 4 : run < 0.75 ? 6 : 8;
+    // Other fish may have arrived. Let what cannot be stored swim on.
+    const room = world.capacity.fish - world.supplies.fish;
+    const fish = Math.min(haul, 2 * Math.floor(room / 2));
+    if (!haul) return { makes: {}, result: 'lifted an empty salmon net' };
+    if (fish < 2) return { makes: {}, result: 'released the salmon because the hall had no room' };
+    return { makes: { fish }, result: 'netted salmon for ' + fish + ' portions of fresh fish' };
+  }
   const east = actor.action.target === EAST_FISHING_BANK;
   return roll < (sky.rain > 0.5 ? 0.42 : 0.72)
     ? { makes: forageJobs.fish.makes, result: 'caught two fish at ' + (east ? 'East Fishing Bank' : 'the riverbank') }
@@ -249,6 +303,10 @@ export function finishForageShift(actor, world, result) {
   if (job === 'mendPole') actor.fishing.wear = 0;
   if (job === 'fish' || job === 'hunt') {
     (actor.outings ??= {})[job] = dayOf(world.minute);
+    if (actor.action.salmonNet) {
+      world.lastSalmonDay = dayOf(world.minute);
+      return result;
+    }
     if (job === 'fish') {
       const gear = actor.fishing ??= { bait: 0, wear: 0 };
       gear.wear++;
