@@ -3,6 +3,9 @@ export function drawSalmon(c, scene, toScreen, scale) {
   if (!scene) return;
   const { fish, gulls, splashes, rack, poles, baskets, basket, drying, t } = scene;
   const tau = 2 * Math.PI;
+  // Like the figures, stop growing at close zoom. A salmon stays under
+  // half the height of an adult (22 px), even while breaking the surface.
+  const unit = Math.min(11, scale * 0.5);
   function stroke(points, color, width) {
     c.strokeStyle = color; c.lineWidth = width; c.beginPath();
     points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
@@ -23,13 +26,12 @@ export function drawSalmon(c, scene, toScreen, scale) {
   }
   c.save(); c.lineCap = 'round';
   for (const f of fish) {
-    const [x, y] = toScreen(f.x, f.y), s = Math.max(6, scale * 0.92);
+    const [x, y] = toScreen(f.x, f.y), s = Math.max(3, unit * 0.86);
     c.save(); c.translate(x, y); c.globalAlpha = (f.fade ?? 1) * (f.height ? 1 : 0.8);
     if (f.height) oval(0, 0, 0.21 * s, 0.34 * s, '#143f5355');
-    c.translate(f.height * s * 0.72, -f.height * s * 0.58);
+    c.translate(f.height * scale * 0.45, -f.height * scale * 0.75);
     c.rotate(f.angle + f.wag * 0.06 + (f.pitch ?? 0) * 0.35);
-    const k = s * (1 + f.height * 0.34);
-    c.scale(k, k);
+    c.scale(s, s);
     if (!f.height) for (const sign of [-1, 1]) {
       stroke([[-0.32, 0.1 * sign], [-0.86, 0.23 * sign], [-1.24, 0.28 * sign]], '#f2fffa96', 0.047);
     }
@@ -38,11 +40,11 @@ export function drawSalmon(c, scene, toScreen, scale) {
   }
   for (const { x, y, age } of splashes) {
     c.save(); c.translate(...toScreen(x, y)); c.globalAlpha = 1 - age;
-    const s = Math.max(7, scale);
+    const s = Math.max(4, unit);
     for (const k of [0.58, 1]) {
       const r = (0.14 + age) * s * k;
       c.beginPath(); c.ellipse(0, 0, r, r * 0.73, 0, 0, tau);
-      c.strokeStyle = '#f1ffff'; c.lineWidth = 1.2; c.stroke();
+      c.strokeStyle = '#f1ffff'; c.lineWidth = 0.8; c.stroke();
     }
     for (let i = 0; i < 7 && age < 0.5; i++) {
       const a = i * tau / 7, r = (0.12 + age * 1.4) * s;
@@ -51,7 +53,7 @@ export function drawSalmon(c, scene, toScreen, scale) {
     c.restore();
   }
   function frame(x, y, net, count) {
-    c.save(); c.translate(...toScreen(x, y)); c.scale(scale, scale);
+    c.save(); c.translate(...toScreen(x, y)); c.scale(unit, unit);
     oval(0, 0.08, 1.34, 0.18, '#34271140');
     for (const i of [-1, 1]) stroke([[i, 0], [i, -1.47]], '#67462f', 0.13);
     stroke([[-1.14, -1.32], [1.14, -1.32]], '#936239', 0.12);
@@ -78,13 +80,15 @@ export function drawSalmon(c, scene, toScreen, scale) {
     frame(rack.x, rack.y, false, rack.count);
     for (let i = 0; i < 6; i++) {
       const u = (t * 0.32 + i / 6) % 1;
-      const [x, y] = toScreen(rack.x + u * 0.7 + Math.sin(u * 9) * 0.13, rack.y - 0.4 - 2.7 * u);
+      const [x, y] = toScreen(rack.x, rack.y);
       c.save(); c.globalAlpha = (1 - u) * 0.45;
-      oval(x, y, scale * (0.11 + u * 0.23), scale * 0.22, '#faf5e6'); c.restore();
+      oval(x + unit * (u * 0.7 + Math.sin(u * 9) * 0.13), y - unit * (0.4 + 2.7 * u),
+        unit * (0.11 + u * 0.23), unit * 0.22, '#faf5e6'); c.restore();
     }
   }
   for (let i = 0; i < 2; i++) {
-    c.save(); c.translate(...toScreen(baskets.x, baskets.y + (i - 0.5) * 0.85)); c.scale(scale, scale);
+    c.save(); c.translate(...toScreen(baskets.x, baskets.y)); c.scale(unit, unit);
+    c.translate(0, (i - 0.5) * 0.96);
     oval(0, 0, 0.46, 0.32, '#795032'); oval(0, -0.12, 0.46, 0.29, '#d4a160');
     oval(0, -0.16, 0.38, 0.21, '#674832');
     for (let j = 0; j < 4 && i * 4 + j < basket; j++) {
@@ -95,7 +99,7 @@ export function drawSalmon(c, scene, toScreen, scale) {
   }
   for (const g of gulls) {
     c.save(); c.translate(...toScreen(g.x, g.y - g.height * 0.6)); c.rotate(g.angle);
-    const s = Math.max(7, scale); c.scale(s, s);
+    const s = Math.max(3.5, unit); c.scale(s, s);
     const wings = [[-0.17, -0.67], [0.1, -0.35], [0, 0], [0.1, 0.35], [-0.17, 0.67]];
     c.scale(1, 0.82 + 0.17 * g.flap);
     stroke(wings, '#435363', 0.16); stroke(wings, '#fffdf2', 0.09);

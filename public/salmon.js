@@ -46,11 +46,11 @@ export function salmonScene(map, world, actors, time, night = false) {
   const start = river[0][1], length = river.at(-1)[1] - start;
   // Loose, staggered schools, from the downstream end towards the headwaters.
   for (let i = 0; i < phase.schools; i++) {
-    const y = start + length - ((i + 0.58) * length / phase.schools + t * 1.65) % length;
+    const y = start + length - ((i + 0.58) * length / phase.schools + t * 0.72) % length;
     for (let j = 0; j < phase.size; j++) {
       const seed = hash2(map.seed, i, j);
-      const side = (seed - 0.5) * riverWidth * 0.56 + Math.sin(t * 1.7 + j) * 0.18;
-      fish.push({ ...at(y + j * 0.83, side), red: seed < 0.27, wag: Math.sin(9 * t + seed * 62), height: 0 });
+      const side = (seed - 0.5) * riverWidth * 0.35 + Math.sin(t * 1.7 + j) * 0.09;
+      fish.push({ ...at(y + j * 0.46, side), red: seed < 0.27, wag: Math.sin(9 * t + seed * 62), height: 0 });
     }
   }
   // A surfacing fish follows a short arc. The ring stays where it landed.
@@ -58,11 +58,12 @@ export function salmonScene(map, world, actors, time, night = false) {
   const pool = bank.y + (hash2(map.seed, turn, 13) - 0.5) * 8;
   const side = (hash2(map.seed, turn, 19) - 0.5) * 1.8;
   if (time && age < 1.9) {
-    const u = age / 0.72;
-    fish.push({ ...at(pool - age * 2.6, side), red: turn % 3 === 0, wag: Math.sin(14 * age),
-      height: u < 1 ? 3.4 * u * (1 - u) : 0, pitch: u < 1 ? Math.atan(1.8 * (1 - 2 * u)) : 0,
+    // A jump clears about 0.9 m and travels 2.6 m upstream.
+    const u = age / 0.72, travel = 0.65;
+    fish.push({ ...at(pool - u * travel, side), red: turn % 3 === 0, wag: Math.sin(14 * age),
+      height: u < 1 ? 0.9 * u * (1 - u) : 0, pitch: u < 1 ? Math.atan(0.9 / travel * (1 - 2 * u)) : 0,
       fade: Math.min(1, age * 5, (1.9 - age) * 2) });
-    if (u >= 1) splashes.push({ ...at(pool - 0.72 * 2.6, side), age: (age - 0.72) / 1.18 });
+    if (u >= 1) splashes.push({ ...at(pool - travel, side), age: (age - 0.72) / 1.18 });
   }
   const netter = actors.find(a => a.action?.salmonNet);
   if (netter?.action.phase === 'working' && time) {

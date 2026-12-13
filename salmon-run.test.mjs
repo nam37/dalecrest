@@ -69,7 +69,8 @@ test('phase, upstream motion, splashes, reduced motion and bank hit testing shar
     sizes.push(scene(0).fish.length);
     assert.ok(atRun(map, world, bank.x, bank.y));
     assert.deepEqual(scene(0).splashes, []);
-    assert.ok(scene(360).fish.some(f => f.height > 0.8));
+    const apex = Math.max(...scene(360).fish.map(f => f.height));
+    assert.ok(apex > 0.2 && apex < 0.24, 'jump peaks around half an adult height');
     assert.ok(scene(900).splashes.length);
     assert.ok(scene(1000).fish[0].y < scene(0).fish[0].y);
     for (const f of scene(1000).fish) assert.ok(isWater(map, f.x, f.y));
