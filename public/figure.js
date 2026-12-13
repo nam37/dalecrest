@@ -5,6 +5,7 @@
 import * as THREE from '/vendor/three.module.min.js';
 import { appearanceOf, appearanceVariation } from '../engine/appearance.mjs';
 import { aprons, residentPose, toolFor } from './resident-pose.js';
+import { painted, wash } from './walk-art.js';
 
 const TAU = Math.PI * 2;
 const hose = ['#5b4d3c', '#4f5546', '#6b5a43', '#4d4c56'];
@@ -12,18 +13,22 @@ const hose = ['#5b4d3c', '#4f5546', '#6b5a43', '#4d4c56'];
 const materials = new Map();
 function soft(color, extra) {
   const key = color + (extra ? JSON.stringify(extra) : '');
-  if (!materials.has(key)) materials.set(key, new THREE.MeshLambertMaterial({ color, ...extra }));
+  if (!materials.has(key)) materials.set(key, wash({ color, ...extra }));
   return materials.get(key);
 }
 // Geometry is shared by every figure.
 const shapes = {
   leg: new THREE.CapsuleGeometry(0.021, 0.135, 3, 8),
-  shoe: new THREE.BoxGeometry(0.074, 0.026, 0.042),
+  shoe: new THREE.SphereGeometry(1, 9, 5).scale(0.039, 0.016, 0.022),
   arm: new THREE.CapsuleGeometry(0.0185, 0.1, 3, 8),
   hand: new THREE.SphereGeometry(0.019, 8, 6),
   neck: new THREE.CylinderGeometry(0.017, 0.02, 0.034, 8),
   head: new THREE.SphereGeometry(0.046, 14, 10),
   eye: new THREE.SphereGeometry(0.0062, 6, 5),
+  nose: new THREE.SphereGeometry(1, 7, 5).scale(0.009, 0.011, 0.008),
+  cuff: new THREE.CylinderGeometry(0.02, 0.019, 0.014, 9),
+  buckle: new THREE.BoxGeometry(0.009, 0.016, 0.021),
+  hatBand: new THREE.CylinderGeometry(0.043, 0.048, 0.012, 12),
   cap: new THREE.SphereGeometry(0.0495, 14, 8, 0, TAU, 0, 1.9),
   capBand: new THREE.CylinderGeometry(0.044, 0.048, 0.009, 14),
   cowl: new THREE.SphereGeometry(0.054, 14, 8, 0, TAU, 0, 2.05),
@@ -132,26 +137,30 @@ export function makeFigure(actor, index) {
   const body = new THREE.Group(); body.position.y = 0.2; g.add(body);
   const hem = appearanceVariation(appearance, 'hem') < 0.5 ? -0.118 : -0.086;
   if (!tunics.has(hem)) tunics.set(hem, shapes.tunic(hem));
-  const tunic = mesh(tunics.get(hem), tunicColor); tunic.scale.set(0.8, 1, 1); body.add(tunic);
+  const tunic = mesh(tunics.get(hem), painted('linen', cloth)); tunic.scale.set(0.8, 1, 1); body.add(tunic);
   const belt = mesh(shapes.belt, soft('#4a3a2a'), 0, 0.058, 0, false); belt.scale.set(0.8, 1, 1); body.add(belt);
   const apron = aprons[actor.trade];
+  if (!apron) body.add(mesh(shapes.buckle, soft('#c39652'), 0.043, 0.058, 0, false));
   if (apron) { const bib = mesh(new THREE.BoxGeometry(0.012, 0.15, 0.074), soft(apron), 0.046, 0.0, 0, false); bib.rotation.z = -0.1; body.add(bib); }
   const arms = [1, -1].map(side => {
     const pivot = new THREE.Group(); pivot.position.set(0, 0.152, side * 0.066); pivot.rotation.x = -side * 0.13;
     pivot.add(mesh(shapes.arm, tunicColor, 0, -0.068, 0), mesh(shapes.hand, skin, 0, -0.14, 0, false));
+    pivot.add(mesh(shapes.cuff, soft(clothShade), 0, -0.116, 0, false));
     body.add(pivot);
     return pivot;
   });
   body.add(mesh(shapes.neck, skin, 0, 0.192, 0, false));
   const head = new THREE.Group(); head.position.y = 0.238; body.add(head);
-  const face = mesh(shapes.head, skin); face.scale.set(0.95, 1.08, 0.92); head.add(face);
+  const face = mesh(shapes.head, painted('face', skinColor)); face.scale.set(0.95, 1.08, 0.92); head.add(face);
+  head.add(mesh(shapes.nose, skin, 0.043, -0.006, 0, false));
   for (const z of [0.0165, -0.0165]) head.add(mesh(shapes.eye, soft('#2e2620'), 0.0395, 0.006, z, false));
   // Hair and headwear are tipped back so the face shows.
   const tipped = (geometry, material, tilt) => { const m = mesh(geometry, material, -0.003, 0.004, 0); m.rotation.z = tilt; return m; };
   if (headwear === 'straw') {
     head.add(tipped(shapes.cap, hair, 0.5));
     const brim = mesh(shapes.brim, soft('#d6b477'), -0.004, 0.036, 0), crown = mesh(shapes.crown, soft('#ba9053'), -0.004, 0.058, 0);
-    brim.rotation.z = crown.rotation.z = 0.08; head.add(brim, crown);
+    const band = mesh(shapes.hatBand, soft(clothShade), -0.004, 0.045, 0, false);
+    brim.rotation.z = crown.rotation.z = band.rotation.z = 0.08; head.add(brim, crown, band);
   } else if (headwear === 'hood') {
     head.add(tipped(shapes.cowl, tunicColor, 0.52));
     const cape = mesh(shapes.cape, soft(clothShade, { side: THREE.DoubleSide }), 0, 0.158, 0); cape.scale.set(0.84, 1, 1); body.add(cape);

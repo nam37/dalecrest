@@ -1,0 +1,201 @@
+// Small repeatable brush marks, drawn once. Each surface keeps its own colour
+// and still takes the light from windows, weather, and the moving sun.
+import * as THREE from '/vendor/three.module.min.js';
+import { rng, TAU } from '../engine/geom.mjs';
+import { groundPainter } from './map.js';
+
+export function paintedGround(map, limit) {
+  // Leave a border outside the playable map so details don't smear off the
+  // edges. Both the water and the hills sample the same sheet in world space.
+  const border = 8, w = map.w + 2 * border, h = map.h + 2 * border;
+  const scale = Math.min(14, Math.min(2464, limit) / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(w * scale); canvas.height = Math.ceil(h * scale);
+  // A CPU canvas avoids thousands of tiny GPU draws and a GPU readback
+  // when Three uploads the finished map.
+  const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  c.scale(canvas.width / w, canvas.height / h);
+  c.translate(border, border);
+  const paint = groundPainter(map, border);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 2;
+  return {
+    cover(geometry) {
+      const position = geometry.attributes.position;
+      const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2);
+      for (let i = 0; i < position.count; i++) {
+        uv.setXY(i, (position.getX(i) + border) / w, 1 - (position.getZ(i) + border) / h);
+      }
+      geometry.setAttribute('uv', uv);
+      return new THREE.Mesh(geometry, wash({ map: texture, side: THREE.DoubleSide, flatShading: true }));
+    },
+    redraw(current, parish, world, clock, snow, wet) {
+      c.save();
+      paint(c, current, parish, world, clock, scale, snow, wet);
+      c.restore();
+      texture.needsUpdate = true;
+    },
+    dispose() { texture.dispose(); },
+  };
+}
+
+// Fade a little ink into curved silhouettes before fog, then add the tooth
+// of the paper. This stays in the existing lighting pass, including on phones.
+function ink(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+    #ifndef FLAT_SHADED
+      float edge = 1.0 - smoothstep(0.09, 0.43, abs(dot(normal, normalize(vViewPosition))));
+      outgoingLight *= mix(vec3(1.), vec3(.41, .36, .32), edge);
+    #endif
+    #include <opaque_fragment>
+  `).replace('#include <dithering_fragment>', `
+    #include <dithering_fragment>
+    float paper = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
+    gl_FragColor.rgb += paper * .032;
+  `);
+}
+
+export function wash(options) {
+  const material = new THREE.MeshLambertMaterial(options);
+  material.onBeforeCompile = ink;
+  return material;
+}
+
+const sheets = new Map();
+function sheet(kind) {
+  if (sheets.has(kind)) return sheets.get(kind);
+  const canvas = document.createElement('canvas');
+  const w = canvas.width = 384, h = canvas.height = 256;
+  const c = canvas.getContext('2d'), random = rng(843 + kind.length);
+  c.fillStyle = '#fffdf7'; c.fillRect(0, 0, w, h);
+  c.lineCap = 'round';
+  function stroke(x, y, dx, dy, width, alpha, bow = 0) {
+    c.lineWidth = width; c.strokeStyle = 'rgba(70,47,31,' + alpha + ')';
+    c.beginPath(); c.moveTo(x, y);
+    c.quadraticCurveTo(x + dx / 2 + (dy ? bow : 0), y + dy / 2 + (dx ? bow : 0), x + dx, y + dy);
+    c.stroke();
+  }
+  if (kind === 'thatch') {
+    for (let i = 0; i < 1700; i++) {
+      stroke(random() * w, random() * (h + 40), 6 * random() - 3, -10 - random() * 55, 0.6 + random() * 2, 0.04 + random() * 0.17);
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = (i + random() * 0.4) * w / 6;
+      stroke(x, 0, 0, h, 3.5, 0.29, random() * 6 - 3);
+      stroke(x + 3, 0, 0, h, 1.4, 0.23);
+    }
+    for (const y of [67, 155, 217]) stroke(0, y, w, 0, 2.2, 0.36, random() * 10 - 5);
+    for (const y of [0, h]) stroke(0, y, w, 0, 15, 0.65);
+  } else if (kind === 'wood') {
+    for (let i = 0; i < 270; i++) stroke(random() * w, random() * h, 0, random() * 130 - 65, 2 + 6 * random(), 0.16, 11 * random());
+    for (let i = 0; i < 6; i++) stroke(i * 64, 0, 0, h, 4, 0.68, 5);
+    for (const y of [0, h]) stroke(0, y, w, 0, 12, 0.6);
+  } else if (kind === 'stone') {
+    for (let row = 0; row < 6; row++) {
+      const y = row * h / 6;
+      for (let j = -1; j < 6; j++) {
+        const x = 64 * j + (row % 2) * 32;
+        c.fillStyle = 'rgba(77,62,52,' + random() * 0.35 + ')';
+        c.fillRect(x, y, 64, h / 6);
+        stroke(x, y, 0, h / 6, 3, 0.58, 8 * random() - 4);
+      }
+      stroke(0, y, w, 0, 3, 0.65, 3);
+    }
+  } else if (kind === 'plaster') {
+    for (let i = 0; i < 950; i++) {
+      const x = random() * w, y = random() * h;
+      c.fillStyle = 'rgba(116,89,52,' + random() * 0.105 + ')';
+      c.beginPath(); c.ellipse(x, y, random() * 25, random() * 8, random(), 0, TAU); c.fill();
+    }
+    for (let i = 0; i < 14; i++) stroke(i * 28, h, 3, -30 * random(), 1.4, 0.34);
+  } else if (kind === 'face') {
+    // The front of the sphere is halfway round the sheet. Keep the ink
+    // between the eyes and chin regardless of the resident's skin tone.
+    for (const sign of [-1, 1]) {
+      stroke(w / 2 + sign * 17, 101, sign * 12, 0, 3.5, 0.65, -4);
+      c.fillStyle = '#d7775638';
+      c.beginPath(); c.ellipse(w / 2 + sign * 32, 137, 12, 8, 0, 0, TAU); c.fill();
+    }
+    stroke(w / 2 - 12, 153, 24, 0, 4.2, 0.76, 7);
+  } else if (kind === 'linen') {
+    // The tunic's lathe turns the bottom two bands into hem and piping.
+    for (const y of [h - 8, h - 27, h - 208]) stroke(0, y, w, 0, 6, 0.67);
+    for (let i = 0; i < 34; i++) stroke(i * 12, h, 0, -65 - 90 * random(), 4.5, 0.22, random() * 8);
+  } else if (kind === 'fleece') {
+    for (let i = 0; i < 460; i++) {
+      c.strokeStyle = '#71543541'; c.lineWidth = 3;
+      c.beginPath(); c.arc(random() * w, random() * h, 6 + random() * 9, 0.3, 2.6); c.stroke();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  sheets.set(kind, texture);
+  return texture;
+}
+
+const paints = new Map();
+export function painted(kind, color) {
+  const key = kind + color;
+  if (!paints.has(key)) paints.set(key, wash({ color, map: sheet(kind),
+    side: kind === 'thatch' || kind === 'stone' ? THREE.DoubleSide : THREE.FrontSide }));
+  return paints.get(key);
+}
+
+// One draw per timber frame, including joints, braces and window bars.
+// The grain runs along the long axis of each beam. Keep moving pieces and
+// lit panes separate, as they change with the simulation.
+let timber;
+export function joinTimber(group, pieces) {
+  if (!pieces.length) return;
+  const pos = [], colors = [], uv = [], indices = [];
+  group.updateWorldMatrix(true, true);
+  const inverse = group.matrixWorld.clone().invert(), v = new THREE.Vector3();
+  for (const piece of pieces) {
+    const matrix = inverse.clone().multiply(piece.matrixWorld);
+    const { position, uv: coords } = piece.geometry.attributes;
+    const { width, height, depth } = piece.geometry.parameters;
+    const horizontal = Math.max(width, depth) > height;
+    const offset = pos.length / 3;
+    for (const index of piece.geometry.index.array) indices.push(index + offset);
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(matrix);
+      pos.push(v.x, v.y, v.z);
+      colors.push(...piece.material.color.toArray());
+      const u = coords.getX(i), t = coords.getY(i);
+      if (horizontal) uv.push(t * 0.26, u * Math.max(width, depth));
+      else uv.push(u * Math.min(1, width * 2.5), t);
+    }
+    piece.removeFromParent();
+    piece.geometry.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  timber ??= wash({ vertexColors: true, map: sheet('wood'), flatShading: true });
+  const frame = new THREE.Mesh(g, timber);
+  frame.castShadow = frame.receiveShadow = true;
+  group.add(frame);
+}
+
+// A different run of straw on each roof. Keep the batten spacing close to
+// half a unit, varying the slope of the courses a little from house to house.
+export function thatch(mesh, seed) {
+  const p = mesh.geometry.attributes.position;
+  const uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
+  const offset = (seed % 97) / 97;
+  for (let i = 0; i < p.count; i++) {
+    const slope = i < 12;
+    const x = slope ? p.getX(i) : p.getZ(i);
+    const skew = (offset - 0.5) * 0.08 * p.getY(i);
+    uv.setXY(i, offset + skew + x / (slope ? 3.05 + 0.5 * offset : 2.65), p.getY(i) ? 1 : 0);
+  }
+  mesh.geometry.setAttribute('uv', uv);
+  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 12),
+    new THREE.LineBasicMaterial({ color: '#524330', transparent: true, opacity: 0.85 }));
+  mesh.add(outline);
+}

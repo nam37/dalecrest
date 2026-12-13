@@ -6,7 +6,8 @@ import { bridgeDecks } from '/engine/roads.mjs';
 import { hash2, rng, fbm, rectPoly, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
 import { roomReadings } from './rooms.js';
-import { chains } from '/map.js';
+import { joinTimber, painted, paintedGround, thatch, wash } from './walk-art.js';
+import { woodland } from './walk-woods.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
 import { riverModels } from './walk-salmon.js';
 import { createFestivalGreen } from './festival-green.js';
@@ -31,21 +32,17 @@ import { makeLandmarks } from './walk-landmarks.js';
 import { sameGround } from './village-update.js';
 
 const roofs = ['#a57456', '#a88c5d', '#aa7352', '#90907a', '#9c8259', '#b19769', '#a17c58', '#a96e50'];
-const fieldTones = ['#c4b77e', '#cbbd87', '#c4b07c', '#b9b18a', '#c7bc8c', '#c9b67c'];
-const WIDTH = { road: 0.98, bridge: 0.98, lane: 0.66, path: 0.34, track: 0.22 };
 const tag = id => { let h = 0; for (const ch of id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0; return h; };
 const mix = (a, b, t) => a + (b - a) * t;
 
 const materials = new Map();
-// How a strip laid on the ground is drawn, so that it shows above the land it lies on.
-const ON_GROUND = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 function mat(color, extra) {
   const key = color + (extra ? JSON.stringify(extra) : '');
-  if (!materials.has(key)) materials.set(key, new THREE.MeshLambertMaterial({ color, flatShading: true, ...extra }));
+  if (!materials.has(key)) materials.set(key, wash({ color, flatShading: true, ...extra }));
   return materials.get(key);
 }
-function box(w, h, d, color, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+function box(w, h, d, color, x = 0, y = 0, z = 0, surface) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surface ? painted(surface, color) : mat(color));
   m.position.set(x, y, z); m.castShadow = m.receiveShadow = true;
   return m;
 }
@@ -88,20 +85,30 @@ function makeAnimal(kind, coat) {
   const cow = kind === 'cattle', animal = new THREE.Group(), head = new THREE.Group();
   const wool = animalCoats[kind][coat], face = cow ? '#745038' : '#655746';
   function oval(parent, color, [x, y, z], [w, h, d]) {
-    const m = new THREE.Mesh(animalShape, mat(color));
+    const m = new THREE.Mesh(animalShape, mat(color, { flatShading: false }));
     m.position.set(x, y, z); m.scale.set(w, h, d); m.castShadow = true;
     parent.add(m);
+    return m;
   }
-  oval(animal, wool, [0, 0.209, 0], [0.179, 0.094, 0.096]);
+  const body = oval(animal, wool, [0, 0.209, 0], [0.179, 0.094, 0.096]);
   if (cow) oval(animal, blend(wool, '#674630', 0.64), [-0.078, 0.225, 0], [0.087, 0.084, 0.095]);
-  else oval(animal, blend(wool, '#fff6d9', 0.4), [-0.035, 0.251, 0], [0.144, 0.062, 0.086]);
+  else {
+    body.material = painted('fleece', wool);
+    const back = oval(animal, wool, [-0.035, 0.251, 0], [0.144, 0.062, 0.086]);
+    back.material = painted('fleece', blend(wool, '#fff6d9', 0.4));
+    oval(head, wool, [0.048, 0.059, 0], [0.049, 0.027, 0.05]);
+  }
   oval(animal, face, [-0.169, 0.213, 0], [0.046, 0.023, 0.027]);
   head.position.set(0.133, 0.233, 0);
   oval(head, face, [0.053, 0.022, 0], [0.062, 0.052, 0.048]);
   oval(head, cow ? '#a08270' : face, [0.094, 0.005, 0], [0.035, 0.028, 0.043]);
   for (const side of [-1, 1]) {
-    oval(head, face, [0.029, 0.048, side * 0.048], [0.022, 0.013, 0.026]);
-    if (cow) oval(head, '#ead4a2', [0.037, 0.063, side * 0.045], [0.014, 0.023, 0.012]);
+    oval(head, face, [0.029, 0.048, side * 0.048], [0.022, 0.013, 0.026]).rotation.x = side * 0.32;
+    oval(head, '#332820', [0.081, 0.036, side * 0.041], [0.009, 0.009, 0.007]).castShadow = false;
+    if (cow) {
+      oval(head, '#ead4a2', [0.037, 0.063, side * 0.045], [0.014, 0.023, 0.012]).rotation.x = side * 0.48;
+      oval(head, '#523b30', [0.125, 0.012, side * 0.017], [0.005, 0.006, 0.007]).castShadow = false;
+    }
   }
   animal.add(head);
   const legs = [];
@@ -109,7 +116,9 @@ function makeAnimal(kind, coat) {
     for (const z of [-0.06, 0.06]) {
       const leg = new THREE.Group();
       leg.position.set(x, 0.15, z);
-      leg.add(box(0.031, 0.145, 0.033, face, 0, -0.072, 0));
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.013, 0.145, 7), mat(face));
+      shin.position.y = -0.072; shin.castShadow = true;
+      leg.add(shin, box(0.033, 0.023, 0.031, '#453831', 0.004, -0.138, 0));
       animal.add(leg); legs.push(leg);
     }
   }
@@ -207,8 +216,9 @@ function gable(w, d, rise, over = 0.16) {
 }
 // Every roof material with the colour it was made in, so lying snow can whiten the roofs and leave again.
 const roofed = new Map();
-function roof(w, d, rise, color, y) {
-  const m = new THREE.Mesh(gable(w, d, rise), mat(color, { side: THREE.DoubleSide }));
+function roof(w, d, rise, color, y, seed = 0) {
+  const m = new THREE.Mesh(gable(w, d, rise), painted('thatch', color));
+  thatch(m, seed);
   roofed.set(m.material, color);
   m.position.y = y; m.castShadow = m.receiveShadow = true;
   return m;
@@ -319,8 +329,13 @@ function buildPlace(p, map, glow) {
   const timber = '#5f4e39';
   if (p.kind === 'well') {
     if (p.stage < 2) { g.add(box(0.9, 0.06, 0.9, '#8a7a5c', 0, 0.03, 0)); if (p.stage) g.add(box(0.07, 0.6, 0.07, timber, -0.5, 0.3, 0), box(0.07, 0.6, 0.07, timber, 0.5, 0.3, 0)); return g; }
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.26, 12, 1, true), mat('#b9ae93', { side: THREE.DoubleSide }));
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.26, 12, 1, true), painted('stone', '#b9ae93'));
     ring.position.y = 0.13; ring.castShadow = true; g.add(ring);
+    const coping = new THREE.Mesh(new THREE.TorusGeometry(0.49, 0.043, 6, 20), painted('stone', '#cabe9e'));
+    coping.rotation.x = Math.PI / 2; coping.position.y = 0.26; g.add(coping);
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.05, 0.11, 10, 1, true), painted('wood', '#a47747'));
+    bucket.position.set(0, 0.39, 0); g.add(bucket);
+    g.add(box(0.009, 0.16, 0.009, '#695037', 0, 0.52, 0));
     const water = new THREE.Mesh(new THREE.CircleGeometry(0.48, 12), mat('#55706c')); water.rotation.x = -Math.PI / 2; water.position.y = 0.1; g.add(water);
     g.add(box(0.07, 0.75, 0.07, timber, -0.5, 0.37, 0), box(0.07, 0.75, 0.07, timber, 0.5, 0.37, 0), box(1.1, 0.05, 0.05, timber, 0, 0.6, 0), roof(1.0, 0.6, 0.25, '#9c8259', 0.72));
     return g;
@@ -353,22 +368,58 @@ function buildPlace(p, map, glow) {
   const wall = p.kind === 'mill' ? '#d8c9a4' : p.kind === 'granary' ? '#b99a6b' : p.kind === 'hall' ? '#dccb9f' : p.kind === 'storehouse' ? '#cbb68c' : p.kind === 'barn' ? '#a88b62' : '#e6d5a8';
   const top = p.kind === 'hall' ? '#8e7459' : p.kind === 'mill' ? '#9b7858' : p.kind === 'granary' ? '#a8935f' : p.kind === 'alehouse' ? '#9a6a4c' : p.kind === 'storehouse' ? '#7d6b52' : p.kind === 'barn' ? '#8a7656' : roofs[h % roofs.length];
   const bw = p.kind === 'oven' ? w * 0.58 : w, bx = p.kind === 'oven' ? -w * 0.21 : 0;
-  g.add(box(bw, tall + 0.6, d, wall, bx, lift + tall / 2 - 0.3, 0));
+  const planks = ['barn', 'granary', 'storehouse'].includes(p.kind);
+  g.add(box(bw, tall + 0.6, d, wall, bx, lift + tall / 2 - 0.3, 0, planks ? 'wood' : 'plaster'));
+  if (!lift) g.add(box(bw + 0.028, 0.68, d + 0.028, '#a99b7e', bx, -0.26, 0, 'stone'));
+  const beams = [];
+  function beam(...args) {
+    const piece = box(...args);
+    beams.push(piece); g.add(piece);
+    return piece;
+  }
   if (lift) for (const x of [-w / 2 + 0.25, 0, w / 2 - 0.25]) for (const z of [-d / 2 + 0.2, d / 2 - 0.2]) g.add(box(0.22, lift + 0.5, 0.22, '#aaa290', x, lift / 2 - 0.25, z));
-  for (const x of [-bw / 2, bw / 2]) for (const z of [-d / 2, d / 2]) g.add(box(0.09, tall, 0.09, timber, bx + x, lift + tall / 2, z));
-  g.add(box(bw + 0.05, 0.07, d + 0.05, timber, bx, lift + tall - 0.03, 0));
-  if (p.kind !== 'granary') g.add(box(bw + 0.04, 0.05, d + 0.04, timber, bx, lift + tall * 0.5, 0));
-  g.add(roof(bw, d, rise, top, lift + tall));
+  for (const sign of [-1, 1]) {
+    const end = bx + sign * bw / 2;
+    for (const z of [-d / 2, d / 2]) beam(0.09, tall, 0.09, timber, end, lift + tall / 2, z);
+    // Mirrored knee braces on each end, and a post in the rear wall.
+    for (const s of [-1, 1]) {
+      const run = Math.min(d * 0.3, tall * 0.6);
+      beam(0.05, run * 1.42, 0.05, timber, end, lift + tall - run / 2, s * (d - run) / 2).rotation.x = s * Math.PI / 4;
+    }
+    beam(0.065, tall, 0.054, timber, bx + sign * bw / 4, lift + tall / 2, -side * d / 2);
+  }
+  beam(bw + 0.05, 0.07, d + 0.05, timber, bx, lift + tall - 0.03, 0);
+  if (p.kind !== 'granary') beam(bw + 0.04, 0.05, d + 0.04, timber, bx, lift + tall * 0.5, 0);
+  const covering = roof(bw, d, rise, top, lift + tall, h);
+  covering.position.x = bx;
+  g.add(covering);
   // A barn has great doors, tall and wide enough for a laden cart.
   const doorH = p.kind === 'barn' ? tall * 0.85 : Math.min(0.46, tall * 0.72);
-  g.add(box(p.kind === 'hall' ? 0.5 : p.kind === 'barn' ? 1.05 : 0.26, doorH, 0.05, '#4c3b29', bx + (p.kind === 'oven' ? 0 : along), lift + doorH / 2, side * d / 2));
+  const doorW = p.kind === 'hall' ? 0.5 : p.kind === 'barn' ? 1.05 : 0.26;
+  const doorX = bx + (p.kind === 'oven' ? 0 : along), front = side * d / 2;
+  beam(doorW, doorH, 0.065, '#785639', doorX, lift + doorH / 2, front);
+  beam(doorW + 0.09, 0.045, 0.09, '#493624', doorX, lift + doorH, front);
+  for (const s of [-1, 1]) {
+    beam(0.032, doorH, 0.08, '#4e3b2b', doorX + s * doorW / 2, lift + doorH / 2, front);
+    beam(doorW, 0.024, 0.022, '#4a3626', doorX, lift + doorH * (0.52 + s * 0.29), front + side * 0.038);
+  }
   const panes = panesOf(p);
   for (const x of panes.xs) {
     const pane = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.04), glow);
-    pane.position.set(x, panes.y, side * (d / 2 + 0.005));
+    pane.position.set(x, panes.y, front + side * 0.011);
     g.add(pane);
+    for (const s of [-1, 1]) {
+      beam(0.024, 0.2, 0.07, timber, x + s * 0.105, panes.y, front);
+      beam(0.26, 0.025, 0.08, timber, x, panes.y + s * 0.1, front);
+    }
+    beam(0.012, 0.18, 0.015, timber, x, panes.y, front + side * 0.036);
   }
-  if (p.kind === 'cottage' || p.kind === 'alehouse' || p.kind === 'hall') g.add(box(0.2, rise + 0.25, 0.2, '#8f8672', bw * 0.28, lift + tall + rise * 0.55, -side * d * 0.12));
+  joinTimber(g, beams);
+  if (p.kind === 'cottage' || p.kind === 'alehouse' || p.kind === 'hall') {
+    const cx = bw * 0.28, cy = lift + tall + rise * 0.55, cz = -side * d * 0.12;
+    g.add(box(0.2, rise + 0.25, 0.2, '#a4937a', cx, cy, cz, 'stone'),
+      box(0.24, 0.06, 0.24, '#81705b', cx, cy + (rise + 0.19) / 2, cz, 'stone'));
+  }
   if (p.kind === 'alehouse') {
     g.add(box(0.05, 0.9, 0.05, timber, -w / 2 - 0.25, 0.45, side * (d / 2 + 0.3)), box(0.42, 0.26, 0.04, '#c9a45c', -w / 2 - 0.25, 0.75, side * (d / 2 + 0.3)));
     // The ale-stake: a pole out from the wall over the door, with a bush tied to its end.
@@ -410,6 +461,13 @@ function buildPlace(p, map, glow) {
     rim.rotation.x = Math.PI / 2; rim.castShadow = true; wheel.add(rim);
     for (let i = 0; i < 7; i++) { const spoke = box(1.66, 0.06, 0.26, '#7a5f3f'); spoke.rotation.z = i * Math.PI / 7; wheel.add(spoke); }
     wheel.userData.spin = side;
+    for (let i = 0; i < 14; i++) {
+      const a = i * TAU / 14;
+      const blade = box(0.1, 0.094, 0.36, '#946c48', 0.84 * Math.cos(a), 0.84 * Math.sin(a), 0);
+      blade.rotation.z = a;
+      wheel.add(blade);
+    }
+    joinTimber(wheel, wheel.children.filter(m => m.geometry.type === 'BoxGeometry'));
     g.userData.wheel = wheel;
     g.add(wheel, box(0.12, 0.12, 0.6, timber, 0, 0.42, -side * (d / 2 + 0.1)));
   }
@@ -421,7 +479,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.append(renderer.domElement);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+  renderer.toneMapping = THREE.NoToneMapping;
   const scene = new THREE.Scene();
   const updateRiver = riverModels(scene, ground);
   scene.background = new THREE.Color('#d7e3e0');
@@ -478,9 +536,9 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   }
   const tint = new THREE.Color(), col = hex => tint.clone().set(hex), puffAt = new THREE.Matrix4(), puffTurn = new THREE.Quaternion(), puffPos = new THREE.Vector3(), puffSize = new THREE.Vector3();
   const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 420);
-  const hemi = new THREE.HemisphereLight('#f3f1e4', '#8f8a66', 1.4);
+  const hemi = new THREE.HemisphereLight('#f3f1e4', '#d4cbb6', 1.4);
   const sun = new THREE.DirectionalLight('#fff3d6', 2.6);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004;
+  sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -0.0004;
   Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 320 });
   scene.add(hemi, sun, sun.target);
   const glow = new THREE.MeshLambertMaterial({ color: '#4b4234', emissive: '#ffb04a', emissiveIntensity: 0 });
@@ -518,7 +576,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   let solids = [], grid = null, shadowSpan = 0;
   let map = null, actors = [], selectedId = null, active = false, frame = 0, last = 0, clock = 600;
   // The weather now, the houses with no fire today, and the parts of the scene the season recolours.
-  let wx = null, cold = [], seasonKey = '', landSeasonKey = '', world = null, parish = null, cattle = [];
+  let wx = null, cold = [], seasonKey = '', world = null, parish = null, cattle = [];
   // The wind, the cloud cover as it is drawn, the cloud there is to draw, and how far the spot being watched lies under it.
   let wind = null, cover = null, field = null, fieldSeed = null, under = 0;
   // How far the wind has carried the rain and the snow, kept as a running sum so a shift of wind bends their path without a jump.
@@ -666,7 +724,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     for (const [id, model] of petModels) if (!placed.some(p => p.id === id)) { people.remove(model.animal); petModels.delete(id); }
   }
-  const dressed = { land: null, base: null, wet: null, fields: [], green: null, crowns: null, crownTones: [], cones: null, coneTones: [] };
+  const dressed = { land: null, paper: null, woods: null };
   // Rain is drawn as short falling strokes and snow as drifting points, both in a box that travels with the camera.
   const DROPS = 900, FLAKES = 1100, SPAN = 26, TALL = 16;
   const scatter = rng(53), dropAt = new Float32Array(DROPS * 3), flakeAt = new Float32Array(FLAKES * 3);
@@ -703,26 +761,18 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   }
 
   function buildLand() {
+    dressed.paper?.dispose();
+    dressed.paper = paintedGround(map, renderer.capabilities.maxTextureSize);
     for (const child of land.children) child.material.dispose();
     dispose(land);
     const margin = 64, cell = 1.5, nx = Math.ceil((map.w + margin * 2) / cell), nz = Math.ceil((map.h + margin * 2) / cell);
     grid = { margin, cell, nx, nz, y: new Float32Array((nx + 1) * (nz + 1)) };
-    const pos = new Float32Array((nx + 1) * (nz + 1) * 3), col = new Float32Array(pos.length), index = [];
-    const grass = new THREE.Color('#9fb267'), dry = new THREE.Color('#c8c486'), lush = new THREE.Color('#7c9a54'), mud = new THREE.Color('#b9ad88'), bed = new THREE.Color('#8d9a84'), rock = new THREE.Color('#9a9484'), scree = new THREE.Color('#b3ab96'), heath = new THREE.Color('#9c9a63'), c = new THREE.Color();
+    const pos = new Float32Array((nx + 1) * (nz + 1) * 3), index = [];
     for (let j = 0, k = 0; j <= nz; j++) {
       for (let i = 0; i <= nx; i++, k += 3) {
         const x = -margin + i * cell, z = -margin + j * cell, y = heightAt(map, x, z);
         pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
         grid.y[k / 3] = y;
-        const tone = fbm(map.seed + 19, x / 17, z / 17);
-        c.copy(grass).lerp(tone > 0.5 ? dry : lush, Math.abs(tone - 0.5) * 1.5);
-        if (y < 0.14) c.lerp(mud, Math.min(1, (0.14 - y) * 6));
-        // The grass gives way to heath on the high moor, and that to bare rock above the tree line,
-        // in two greys so the crags do not look poured.
-        if (y > 3.6) c.lerp(heath, Math.min(0.75, (y - 3.6) / 4));
-        if (y > TREE_LINE - 1.5) c.lerp(tone > 0.5 ? scree : rock, Math.min(1, (y - TREE_LINE + 1.5) / 3));
-        if (y < WATER_LEVEL) c.lerp(bed, 0.8);
-        col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
       }
     }
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -731,12 +781,10 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setIndex(index); g.computeVertexNormals();
-    const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    ground.receiveShadow = true;
-    land.add(ground);
-    dressed.land = ground; dressed.base = col.slice(); dressed.wet = grid.y.map(y => y < WATER_LEVEL ? 1 : 0); landSeasonKey = '';
+    dressed.land = dressed.paper.cover(g);
+    dressed.land.receiveShadow = true;
+    land.add(dressed.land);
     // The river is a ribbon just below the banks.
     const river = map.terrain.river, half = map.terrain.riverWidth / 2 + 1.4, wp = [], wi = [];
     for (let i = 0; i < river.length; i++) {
@@ -747,67 +795,13 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     const wg = new THREE.BufferGeometry();
     wg.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); wg.setIndex(wi); wg.computeVertexNormals();
-    land.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: '#6fa9c0', transparent: true, opacity: 0.88, side: THREE.DoubleSide })));
-  }
-
-  // A strip of ground-hugging geometry along a line of map points.
-  function ribbon(pts, width, color, lift, deck = false) {
-    const fine = [];
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.9));
-      for (let s = i === 1 ? 0 : 1; s <= n; s++) fine.push([mix(a[0], b[0], s / n), mix(a[1], b[1], s / n)]);
-    }
-    const pos = [], index = [];
-    fine.forEach((p, i) => {
-      const a = fine[Math.max(0, i - 1)], b = fine[Math.min(fine.length - 1, i + 1)];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len * width / 2, nz = (b[0] - a[0]) / len * width / 2;
-      for (const s of [1, -1]) {
-        const x = p[0] + nx * s, z = p[1] + nz * s;
-        pos.push(x, deck ? lift : Math.max(ground(x, z), WATER_LEVEL) + lift, z);
-      }
-      if (i) { const k = i * 2; index.push(k - 2, k, k - 1, k, k + 1, k - 1); }
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, mat(color, ON_GROUND));
-    m.receiveShadow = true;
-    return m;
-  }
-
-  function draped(p, color, lift, texture) {
-    const segW = Math.max(2, Math.round(p.w)), segD = Math.max(2, Math.round(p.d));
-    const g = new THREE.PlaneGeometry(p.w, p.d, segW, segD), pos = g.attributes.position;
-    const c = Math.cos(p.a), s = Math.sin(p.a);
-    for (let i = 0; i < pos.count; i++) {
-      const u = pos.getX(i), v = -pos.getY(i), x = p.x + u * c - v * s, z = p.y + u * s + v * c;
-      pos.setXYZ(i, x, ground(x, z) + lift, z);
-    }
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, texture ? new THREE.MeshLambertMaterial({ map: texture, color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
-      : mat(color, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-    m.receiveShadow = true;
-    return m;
-  }
-  let furrows = null, gardenMaterial = null;
-  function furrowTexture() {
-    if (furrows) return furrows;
-    const canvas = document.createElement('canvas'); canvas.width = 8; canvas.height = 64;
-    const c = canvas.getContext('2d');
-    for (let y = 0; y < 64; y += 4) { c.fillStyle = (y / 4) % 2 ? '#ffffff' : '#c9c0a0'; c.fillRect(0, y, 8, 4); }
-    furrows = new THREE.CanvasTexture(canvas);
-    furrows.colorSpace = THREE.SRGBColorSpace; furrows.magFilter = THREE.NearestFilter;
-    return furrows;
+    const riverSurface = dressed.paper.cover(wg);
+    riverSurface.receiveShadow = true;
+    land.add(riverSurface);
   }
 
   function buildGarden(garden) {
     const group = new THREE.Group();
-    const bed = draped(garden, '#acaf77', 0.02);
-    if (!gardenMaterial) {
-      gardenMaterial = bed.material.clone();
-      gardenMaterial.map = furrowTexture();
-    }
-    bed.material = gardenMaterial;
-    group.add(bed);
     const posts = new Set();
     for (const [a, b] of fenceSpans(garden)) {
       const [x, z] = a, [bx, bz] = b, y = ground(x, z), by = ground(bx, bz);
@@ -828,6 +822,9 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         group.add(box(0.071, 0.39, 0.071, '#745737', px, py + 0.185, pz));
       }
     }
+    const timbers = [];
+    group.traverse(child => { if (child.isMesh) timbers.push(child); });
+    joinTimber(group, timbers);
     return group;
   }
 
@@ -939,6 +936,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       dispose(object);
     }
     for (const material of entry.materials ?? []) material.dispose();
+    for (const geometry of entry.geometries ?? []) geometry.dispose();
     scenery.delete(key);
   }
 
@@ -951,34 +949,19 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     for (const along of [0, len / 3, len * 2 / 3, len]) {
       for (const z of [0.62, -0.62]) span.add(box(0.09, 1.1, 0.09, '#6b5a43', along - middle, -0.15, z));
     }
+    joinTimber(span, [...span.children]);
     return span;
   }
 
   function placeScenery(p, wildPlants) {
     const entry = {};
-    if (p.kind === 'green') {
-      const m = draped({ ...p, w: p.rx * 2, d: p.ry * 2 }, '#b3c08a', 0.012);
-      m.material = m.material.clone();
-      Object.assign(entry, { object: m, green: m, materials: [m.material] });
-      const pos = m.geometry.attributes.position, c = Math.cos(p.a), s = Math.sin(p.a);
-      // Pull the corners of the draped sheet in to an ellipse.
-      for (let i = 0; i < pos.count; i++) {
-        const dx = pos.getX(i) - p.x, dz = pos.getZ(i) - p.y, u = (dx * c + dz * s) / p.rx, v = (-dx * s + dz * c) / p.ry, r = Math.hypot(u, v);
-        if (r > 1) { const x = p.x + (u / r * p.rx) * c - (v / r * p.ry) * s, z = p.y + (u / r * p.rx) * s + (v / r * p.ry) * c; pos.setXYZ(i, x, ground(x, z) + 0.012, z); }
-      }
-    } else if (p.kind === 'field') {
-      if (p.stage === 0) {
+    if (['green', 'field', 'orchard', 'pasture'].includes(p.kind)) {
+      // The painted ground includes the furrows, grass and borders.
+      if (p.kind === 'field' && p.stage === 0) {
         const group = new THREE.Group();
         for (const [x, z] of rectPoly(p)) group.add(box(0.06, 0.4, 0.06, '#7a6548', x, ground(x, z) + 0.2, z));
         entry.object = group;
-      } else {
-        const tone = p.stage === 1 ? '#b9a67c' : fieldTones[tag(p.id) % fieldTones.length];
-        const mesh = draped(p, tone, 0.016, p.stage === 2 ? furrowTexture() : null);
-        entry.object = mesh;
-        if (p.stage === 2) Object.assign(entry, { field: { mesh, tone }, materials: [mesh.material] });
       }
-    } else if (p.kind === 'orchard' || p.kind === 'pasture') {
-      entry.object = draped(p, '#a9b584', 0.016);
     } else if (wildPlants) {
       const group = new THREE.Group(), leafShape = new THREE.IcosahedronGeometry(1, 1);
       const berryShape = new THREE.IcosahedronGeometry(1, 0);
@@ -1032,24 +1015,17 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       return entry;
     }
     wheels.length = piles.length = alehouseLanterns.length = wildPatches.length = 0;
-    dressed.fields = []; dressed.green = null; seasonKey = '';
+    seasonKey = '';
     parish = parishLayout(map);
     solids = map.places.filter(p => p.w && p.kind !== 'field' && !isFarmSite(p.kind) && p.stage === 2).map(p => ({
       id: p.id, x: p.x, y: p.y, c: Math.cos(p.a), s: Math.sin(p.a), hw: p.w / 2 + 0.3, hd: p.d / 2 + 0.3, top: heightAt(map, p.x, p.y) + 1.75,
     }));
-    for (const { pts, kind, road } of chains(map)) {
-      const id = road >= 0 ? road : kind + ':' + pts.join(':');
-      reuse('way:' + id, { pts, kind }, () => ({ object: ribbon(pts, WIDTH[kind], kind === 'road' ? '#dccaa2' : kind === 'lane' ? '#d6c39b' : '#cbbb92',
-        kind === 'road' ? 0.022 : kind === 'lane' ? 0.02 : 0.016) }));
-    }
     for (const deck of bridgeDecks(map)) {
       reuse('bridge:' + deck.a + ':' + deck.b, [deck.A, deck.B, deck.from, deck.to], () => ({ object: bridge(deck) }));
     }
     for (const p of map.places) {
       const plants = parish.wild.find(({ site }) => site.id === p.id)?.plants;
-      const { green, field, wheel, object, wildFruit } = reuse('place:' + p.id, plants ? [p, plants] : p, () => placeScenery(p, plants));
-      if (green) dressed.green = green;
-      if (field) dressed.fields.push(field);
+      const { wheel, object, wildFruit } = reuse('place:' + p.id, plants ? [p, plants] : p, () => placeScenery(p, plants));
       if (wheel) wheels.push(wheel);
       if (object?.userData.alehouseLantern) alehouseLanterns.push({ site: p, lantern: object.userData.alehouseLantern });
       if (wildFruit) wildPatches.push({ site: p, fruit: wildFruit });
@@ -1081,7 +1057,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       cattleModels.push(model); built.add(model.animal);
     }
     if (parish.hiveStand) reuse('orchard-hives', parish.hiveStand, () => ({ object: buildHives(parish.hiveStand, map) }));
-    reuse('trees', [map.trees, parish.appleTrees], buildTrees);
+    dressed.woods = reuse('trees', [map.trees, parish.appleTrees], buildTrees);
     for (const [key, entry] of scenery) if (!live.has(key)) removeScenery(key, entry);
     updateParish();
     post();
@@ -1097,33 +1073,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       if (fbm(map.seed + 31, x / 26, z / 26) < 0.47 || stand < 0.12 || stand > TREE_LINE) continue;
       trees.push([x, z, size, pine ? 1 : 0]);
     }
-    const trunkGeo = new THREE.CylinderGeometry(0.06, 0.09, 0.6, 5), leafGeo = new THREE.IcosahedronGeometry(1, 0), pineGeo = new THREE.ConeGeometry(0.62, 1.9, 6);
-    const trunks = new THREE.InstancedMesh(trunkGeo, mat('#6b5a44'), trees.length);
-    const leafy = trees.filter(t => !t[3]), piney = trees.filter(t => t[3]);
-    const crowns = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ flatShading: true }), leafy.length);
-    const cones = new THREE.InstancedMesh(pineGeo, new THREE.MeshLambertMaterial({ flatShading: true }), piney.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), tint = new THREE.Color();
-    const up = new THREE.Vector3(0, 1, 0);
-    dressed.crownTones = []; dressed.coneTones = [];
-    let li = 0, pi = 0;
-    trees.forEach(([x, z, r, pine], i) => {
-      const y = ground(x, z), k = hash2(map.seed, x * 10, z * 10);
-      q.setFromAxisAngle(up, k * TAU);
-      m4.compose(v.set(x, y + 0.3 * r, z), q, sc.set(r, r, r)); trunks.setMatrixAt(i, m4);
-      if (pine) {
-        m4.compose(v.set(x, y + 0.45 * r + 0.95 * r, z), q, sc.set(r, r * (0.9 + k * 0.4), r)); cones.setMatrixAt(pi, m4);
-        dressed.coneTones.push(['#6f7d5c', '#667556', '#7a8663'][Math.floor(k * 3)]);
-        cones.setColorAt(pi++, tint.set(dressed.coneTones[dressed.coneTones.length - 1]));
-      } else {
-        m4.compose(v.set(x, y + 0.55 * r + 0.62 * r, z), q, sc.set(r * 0.82, r * (0.72 + k * 0.25), r * 0.82)); crowns.setMatrixAt(li, m4);
-        dressed.crownTones.push([['#879266', '#909a6c', '#9da67a', '#77885f'][Math.floor(k * 4)], ['#b98a4e', '#c39c57', '#a9743f', '#b9a45c'][Math.floor(k * 4)], hash2(map.seed + 6, x * 10, z * 10)]);
-        crowns.setColorAt(li++, tint.set(dressed.crownTones[dressed.crownTones.length - 1][0]));
-      }
-    });
-    dressed.crowns = crowns; dressed.cones = cones;
-    const group = new THREE.Group();
-    for (const mesh of [trunks, crowns, cones]) { mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; group.add(mesh); }
-    return { object: group, materials: [crowns.material, cones.material] };
+    return woodland(trees, map.seed, ground);
   }
 
   // A spot inside a building is shown at its door, where a staff can stand and be seen.
@@ -1165,31 +1115,12 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   }
 
   // Recolours the land for the day of the year and for lying snow. Called when either changes.
-  function dress() {
+  function dress(wet) {
     const year = yearLook(clock), snow = Math.round(wx.lying * 4) / 4, WHITE = '#f4f5f2';
     const snowed = (hex, k = 0.85) => snow ? blend(hex, WHITE, snow * k) : hex;
-    if (dressed.land && landSeasonKey !== seasonKey) {
-      landSeasonKey = seasonKey;
-      const colors = dressed.land.geometry.attributes.color, a = colors.array, base = dressed.base;
-      const dull = new THREE.Color('#b3ab84'), white = new THREE.Color(WHITE), c = new THREE.Color();
-      for (let i = 0; i < a.length; i += 3) {
-        c.setRGB(base[i], base[i + 1], base[i + 2]).lerp(dull, (1 - year.lush) * 0.8);
-        if (snow && !dressed.wet[i / 3]) c.lerp(white, snow * 0.92);
-        a[i] = c.r; a[i + 1] = c.g; a[i + 2] = c.b;
-      }
-      colors.needsUpdate = true;
-    }
-    dressed.green?.material.color.set(snowed(blend('#b9b48c', '#b3c08a', year.lush)));
-    for (const { mesh, tone } of dressed.fields) mesh.material.color.set(snowed(blend(year.barley, tone, 0.28)));
-    gardenMaterial?.color.set(snowed(blend('#ad9270', '#acaf77', year.lush)));
+    dressed.paper.redraw(map, parish, world, clock, snow, wet);
     for (const [material, base] of roofed) material.color.set(snowed(base, 0.8));
-    // Out of leaf, a crown is a head of bare twigs.
-    dressed.crownTones.forEach(([green, russet, when], i) => {
-      const turned = Math.min(1, Math.max(0, year.turn * 1.5 - when * 0.5));
-      dressed.crowns.setColorAt(i, tint.set(snowed(blend('#8c7f68', blend(green, russet, turned), Math.min(1, year.leaf * 1.6)), 0.5)));
-    });
-    dressed.coneTones.forEach((green, i) => dressed.cones.setColorAt(i, tint.set(snowed(green, 0.55))));
-    for (const mesh of [dressed.crowns, dressed.cones]) if (mesh?.instanceColor) mesh.instanceColor.needsUpdate = true;
+    dressed.woods.season(year, snowed);
   }
 
   // Rain and snow fall through a box around the camera and wrap from its floor to its top.
@@ -1221,10 +1152,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
 
   // Rain darkens the ground and the ways, fills the puddles and rings the river near the camera. Frozen
   // or snowy ground stays as it is.
-  function rainfall(now, horizon) {
-    const wet = wx.lying > 0.3 || wx.temp < 0 ? 0 : wetness(clock, map.seed);
-    if (dressed.land) dressed.land.material.color.setScalar(1 - 0.16 * wet);
-    for (const [base, dark] of [['#dccaa2', '#9c8865'], ['#d6c39b', '#978360'], ['#cbbb92', '#8f7f5e']]) mat(base, ON_GROUND).color.set(blend(base, dark, 0.8 * wet));
+  function rainfall(now, horizon, wet) {
+    dressed.land.material.color.setScalar(1 - 0.16 * wet);
     if (hollowsOf !== map) { hollowsOf = map; hollows = puddles(map); }
     const cx = camera.position.x, cz = camera.position.z, near = (x, z) => Math.abs(x - cx) < 60 && Math.abs(z - cz) < 60;
     let n = 0;
@@ -1275,18 +1204,24 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     cover = cover === null ? wx.cloud : cover + (wx.cloud - cover) * (1 - Math.exp(-dt * 0.3));
     const shaded = overhead(now) * cloudShade(cover);
     under += (shaded - under) * (1 - Math.exp(-Math.min(0.25, dt) * 2.5));
-    const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4);
-    if (key !== seasonKey) { seasonKey = key; dress(); }
+    const damp = wx.lying > 0.3 || wx.temp < 0 ? 0 : wetness(clock, map.seed);
+    const wetBand = Math.round(damp * 3);
+    const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4) + ':' + wetBand;
+    if (key !== seasonKey) { seasonKey = key; dress(wetBand / 3); }
     const L = light(clock), lit = hearths(map, actors, cold);
     // Cloud greys the sky and the light. Rain and snow close the distance in.
     const murk = Math.max(wx.cloud * 0.75, wx.rain, wx.snow * 0.9), wet = Math.max(wx.rain, wx.snow);
     const grey = col('#1b2130').lerp(col('#aeb6ba'), L.bright);
     const top = col('#0a1230').lerp(col('#4c78ba'), L.bright).lerp(col('#6c6aa6'), L.dusk * 0.45).lerp(grey, murk * 0.85);
-    const horizon = col('#263459').lerp(col('#cfe3ec'), L.bright).lerp(col('#f4b07a'), L.dusk * 0.8 * (1 - murk * 0.7)).lerp(grey, murk * 0.6);
+    const horizon = col('#263459').lerp(col('#f2e7cb'), L.bright).lerp(col('#f4b07a'), L.dusk * 0.8 * (1 - murk * 0.7)).lerp(grey, murk * 0.6);
     dome.material.uniforms.top.value.copy(top); dome.material.uniforms.horizon.value.copy(horizon);
-    rainfall(now, horizon);
+    rainfall(now, horizon, damp);
     scene.background.copy(horizon); scene.fog.color.copy(horizon);
-    scene.fog.near = 55 - 15 * L.dark - 40 * wet; scene.fog.far = 190 - 20 * L.dark - 95 * wet;
+    // In a high overview keep the subject clear, even when the camera
+    // itself is more than a whole fog bank away from the village.
+    const retreat = Math.max(0, look.reach - 22);
+    scene.fog.near = 20 - 5 * L.dark - 12 * wet + 0.8 * retreat;
+    scene.fog.far = 125 - 10 * L.dark - 54 * wet + retreat;
     heavens.position.copy(camera.position);
     stars.material.opacity = Math.max(0, Math.min(1, (L.dark - 0.45) * 2.2)) * (1 - murk);
     const sunWay = new THREE.Vector3(Math.cos(Math.PI * L.p), Math.max(0.06, L.day * 0.95), 0.45 * Math.sin(Math.PI * L.p) + 0.2).normalize();
@@ -1299,14 +1234,18 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     sunDisc.material.color.copy(col('#ffb070').lerp(col('#fff6d2'), 1 - L.dusk));
     // By day the sun lights the parish. By night the same lamp is the moon, cool and bright enough to see by.
     // Under cloud the sun is weaker and the sky itself does more of the lighting.
-    if (L.day > 0) { sun.position.copy(sunWay); sun.color.copy(col('#ffb877').lerp(col('#fff4dc'), 1 - L.dusk)); sun.intensity = (0.7 + 2.5 * L.bright) * (1 - murk * 0.7) * (1 - 0.5 * under); }
+    if (L.day > 0) { sun.position.copy(sunWay); sun.color.copy(col('#ffb877').lerp(col('#fff4dc'), 1 - L.dusk)); sun.intensity = (0.65 + 1.08 * L.bright) * (1 - murk * 0.7) * (1 - 0.5 * under); }
     else { sun.position.copy(moonWay); sun.color.set('#9fb6ee'); sun.intensity = 1.25 * (1 - murk * 0.6); }
     hemi.color.copy(col('#8094cc').lerp(col('#f3f1e4'), L.bright).lerp(col('#c4cace'), murk * 0.5 * L.bright));
-    hemi.groundColor.copy(col('#2c3554').lerp(col('#8f8a66'), L.bright).lerp(col('#d9dcd8'), wx.lying * 0.6 * L.bright));
-    hemi.intensity = 1.0 + 0.45 * L.bright + 0.25 * murk * L.bright;
+    hemi.groundColor.copy(col('#2c3554').lerp(col('#d4cbb6'), L.bright).lerp(col('#d9dcd8'), wx.lying * 0.6 * L.bright));
+    hemi.intensity = 1.0 + 1.1 * L.bright + 0.25 * murk * L.bright;
     const nightly = Math.max(0, Math.min(1, (L.dark - 0.2) * 1.5));
     glow.emissiveIntensity = 1.15 * nightly;
-    cloudMat.opacity = 0.9 - 0.35 * L.dark;
+    // A high overview can reach the cloud layer. Fade the puffs before
+    // they pass between the camera and the village, keeping their shade.
+    const above = THREE.MathUtils.smoothstep(camera.position.y, 31, 44);
+    cloudMat.opacity = (0.9 - 0.35 * L.dark) * (1 - above);
+    clouds.visible = above < 1;
     cloudMat.color.copy(col('#ffffff').lerp(col('#9aa2a8'), murk * 0.8));
     precipitation(now, dt);
     // Smoke rises from every hearth with someone at it, and its window glows after dark.
@@ -1340,7 +1279,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span });
       sun.shadow.camera.updateProjectionMatrix();
       // One texel of the shadow map, which is as far as a shadow may be pushed off its caster.
-      sun.shadow.normalBias = span * 2 / 2048 * 0.7;
+      sun.shadow.normalBias = span * 2 / sun.shadow.mapSize.x * 0.7;
     }
   }
 
@@ -1499,6 +1438,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     moveRicks();
     for (const wheel of wheels) wheel.rotation.z += dt * 0.7 * wheel.userData.spin;
     sky(now, dt);
+    dressed.woods.focus(camera);
     renderer.render(scene, camera);
     frame = requestAnimationFrame(render);
   }
@@ -1712,7 +1652,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       document.removeEventListener('visibilitychange', visible);
       for (const [key, entry] of scenery) removeScenery(key, entry);
       for (const child of land.children) child.material.dispose();
-      dispose(scene); gardenMaterial?.dispose(); furrows?.dispose(); renderer.dispose(); canvas.remove();
+      dispose(scene); dressed.paper?.dispose(); renderer.dispose(); canvas.remove();
     },
   };
 }

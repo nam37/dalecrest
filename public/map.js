@@ -226,16 +226,7 @@ function paintWetWays(c, look, scale, sodden, bright) {
   }
 }
 
-// With a canopy context the trees are painted there instead, on a clear sheet of their own, so that
-// what stands under them on the live map, such as a dog or a pile of wood, is drawn beneath their crowns.
-function paintPaper(c, map, look, scale, { canopy, sodden, bright } = {}) {
-  const line = Math.max(0.085, 1.05 / scale);
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  // The season and any lying snow change the colours the sheet is painted in.
-  const year = look.year || { leaf: 1, turn: 0, lush: 1, barley: null }, snow = look.snow || 0;
-  // Where the light comes from, and how far a thing one unit tall throws its shadow across the sheet.
-  const sun = look.sun || PLAIN_LIGHT, [lx, ly] = sun.toward, castX = -lx * 1.24 * sun.reach, castY = -ly * 1.24 * sun.reach;
-  const snowed = (color, k = 0.82) => snow ? blend(color, SNOW, snow * k) : color;
+function paintWashes(c, map, look, year, snow, snowed) {
   c.fillStyle = snowed(blend('#e3dcc6', ground, year.lush)); c.fillRect(-40, -40, map.w + 80, map.h + 80);
   for (const [x, y, r, warm] of look.washes) {
     const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -266,6 +257,27 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright } = {}) {
     g.addColorStop(0, 'rgba(' + tone + a.toFixed(3) + ')'); g.addColorStop(1, 'rgba(' + tone + '0)');
     c.fillStyle = g; c.fillRect(x - 4.2, y - 4.2, 8.4, 8.4);
   }
+}
+
+// With a canopy context the trees are painted there instead, on a clear sheet of their own, so that
+// what stands under them on the live map, such as a dog or a pile of wood, is drawn beneath their crowns.
+function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } = {}) {
+  const line = Math.max(0.085, 1.05 / scale);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  // The season and any lying snow change the colours the sheet is painted in.
+  const year = look.year || { leaf: 1, turn: 0, lush: 1, barley: null }, snow = look.snow || 0;
+  // Where the light comes from, and how far a thing one unit tall throws its shadow across the sheet.
+  const sun = look.sun || PLAIN_LIGHT, [lx, ly] = sun.toward, castX = -lx * 1.24 * sun.reach, castY = -ly * 1.24 * sun.reach;
+  const snowed = (color, k = 0.82) => snow ? blend(color, SNOW, snow * k) : color;
+  if (groundOnly) {
+    // Broad gradients need far fewer samples than the ink lines and ruts.
+    // Keep the latter at full resolution even on the largest walking map.
+    const base = look.undercoat;
+    paintWashes(base, map, look, year, snow, snowed);
+    c.save(); c.resetTransform();
+    c.drawImage(base.canvas, 0, 0, c.canvas.width, c.canvas.height);
+    c.restore();
+  } else paintWashes(c, map, look, year, snow, snowed);
   c.strokeStyle = '#6b6450aa'; c.lineWidth = line * 1.1; c.beginPath();
   for (const [x, y, bare, gx, gy, k] of look.crags) {
     const steep = Math.hypot(gx, gy);
@@ -394,7 +406,8 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright } = {}) {
     else { c.strokeStyle = '#b3a281'; c.lineWidth = WAYS[way.kind][0] + line * 2.2; c.stroke(); }
   }
   for (const kind of ['track', 'path', 'lane', 'road']) {
-    c.strokeStyle = snowed(WAYS[kind][1], 0.4); c.lineWidth = WAYS[kind][0];
+    const surface = groundOnly && look.wet ? blend(WAYS[kind][1], '#968261', look.wet * 0.65) : WAYS[kind][1];
+    c.strokeStyle = snowed(surface, 0.4); c.lineWidth = WAYS[kind][0];
     for (const way of look.chains) if (way.kind === kind) { curve(c, way.pts); c.stroke(); }
   }
   // The surface of a made way: a paler crown where feet have worn it, two broken ruts left by carts,
@@ -428,6 +441,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright } = {}) {
   }
   // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
   if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
+  if (groundOnly) return; // The walk supplies its own decks, shadows and everything above ground.
   for (const { A, B, from, to } of bridgeDecks(map)) {
     c.save(); c.translate(A[0], A[1]); c.rotate(Math.atan2(B[1] - A[1], B[0] - A[0]));
     c.fillStyle = '#2f454433'; c.fillRect(from + 0.1, -0.36, to - from - 0.2, 1.3);
@@ -593,6 +607,29 @@ function prepare(map) {
   }
   for (let i = 0; i < 5200; i++) look.specks.push([rand() * map.w, rand() * map.h, i % 6 === 0]);
   return look;
+}
+
+// The walk wraps just the flat artwork around its terrain. Retain the survey
+// between seasons, including when a new cottage or a lane alters the map.
+export function groundPainter(map, border) {
+  const look = prepare(map);
+  const canvas = document.createElement('canvas');
+  const w = map.w + 2 * border, h = map.h + 2 * border;
+  canvas.width = Math.ceil(w * 2); canvas.height = Math.ceil(h * 2);
+  look.undercoat = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  look.undercoat.scale(canvas.width / w, canvas.height / h);
+  look.undercoat.translate(border, border);
+  return (c, map, parish, world, minute, scale, snow, wet) => {
+    look.year = yearLook(minute);
+    look.snow = snow;
+    look.wet = wet;
+    look.chains = chains(map);
+    look.parish = parish;
+    look.treads = treadLines(map, world?.wear);
+    look.peas = peaRows(world, minute);
+    look.stooks = stooksOf(map, minute);
+    paintPaper(c, map, look, scale, { groundOnly: true });
+  };
 }
 
 export function surveyBounds(maps, cells = [], cellSize = 0) {
