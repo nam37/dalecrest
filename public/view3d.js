@@ -517,7 +517,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), turned = new THREE.Quaternion(), upward = new THREE.Vector3(0, 1, 0);
   let hollows = null, hollowsOf = null;
   // The apples in the orchard, a few to a tree.
-  const apples = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#c8402c', flatShading: true }), 40);
+  const apples = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), wash({ flatShading: true }), 40);
   apples.frustumCulled = false; apples.count = 0; apples.castShadow = true; scene.add(apples);
   // Hearth smoke and the glow of lit windows, drawn from small pools.
   const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: '#efe9da', transparent: true, opacity: 0.3, depthWrite: false, flatShading: true }), 240);
@@ -541,7 +541,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -0.0004;
   Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 320 });
   scene.add(hemi, sun, sun.target);
-  const glow = new THREE.MeshLambertMaterial({ color: '#4b4234', emissive: '#ffb04a', emissiveIntensity: 0 });
+  const glow = wash({ flatShading: true, color: '#4b4234', emissive: '#ffb04a', emissiveIntensity: 0 });
   const land = new THREE.Group(), built = new THREE.Group(), people = new THREE.Group(), names = new THREE.Group();
   scene.add(land, built, people, names);
   const ringMark = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.21, 20), new THREE.MeshBasicMaterial({ color: '#f6e7b4', transparent: true, opacity: 0.9, depthWrite: false }));
@@ -842,12 +842,19 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     return stack;
   }
 
+  // A zero-count draw can still compile a shader and upload the full buffer.
+  function setInstances(mesh, count) {
+    mesh.count = count; mesh.visible = count > 0;
+    if (count) mesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Hangs the apples the orchard now carries on its trees. Each sits just proud of its tree's crown.
   function hangApples() {
     const fruit = orchardFruit(world);
     let n = 0;
     if (fruit) {
-      apples.material.color.set(blend('#a9b651', '#c8402c', fruit.red));
+      // Use the same instanced colour shader as the distant crowns.
+      const colour = new THREE.Color(blend('#a9b651', '#c8402c', fruit.red));
       const size = 0.05 * fruit.size;
       for (const tree of parish.appleTrees) {
         const [x, z, r] = tree, k = hash2(map.seed, x * 10, z * 10), mid = ground(x, z) + 1.17 * r, wide = r * 0.82, tall = r * (0.72 + k * 0.25);
@@ -856,11 +863,13 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
           // The bearing and the height fix a point on the crown. Lower fruit hangs further out.
           const rise = up * 0.75, reach = Math.sqrt(1 - rise * rise) * (0.83 + 0.08 * out);
           puffAt.compose(puffPos.set(x + Math.cos(round) * reach * wide, mid + rise * tall * 0.9, z + Math.sin(round) * reach * wide), puffTurn, puffSize.set(size, size, size));
+          apples.setColorAt(n, colour);
           apples.setMatrixAt(n++, puffAt);
         }
       }
     }
-    apples.count = n; apples.instanceMatrix.needsUpdate = true;
+    setInstances(apples, n);
+    if (n) apples.instanceColor.needsUpdate = true;
   }
 
   // Walls and thatch inside each standing frame, rebuilt as the work moves on, and the loaves by the oven.
@@ -1154,10 +1163,10 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   // or snowy ground stays as it is.
   function rainfall(now, horizon, wet) {
     dressed.land.material.color.setScalar(1 - 0.16 * wet);
-    if (hollowsOf !== map) { hollowsOf = map; hollows = puddles(map); }
     const cx = camera.position.x, cz = camera.position.z, near = (x, z) => Math.abs(x - cx) < 60 && Math.abs(z - cz) < 60;
     let n = 0;
     if (wet > 0.03) {
+      if (hollowsOf !== map) { hollowsOf = map; hollows = puddles(map); }
       pools.material.color.copy(horizon).lerp(col('#6d8a96'), 0.4);
       for (const [x, z, size, turn, lasts] of hollows) {
         const r = size * puddleFill(wet, lasts);
@@ -1167,7 +1176,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         pools.setMatrixAt(n++, puffAt);
       }
     }
-    pools.count = n; pools.instanceMatrix.needsUpdate = true;
+    setInstances(pools, n);
     n = 0;
     for (const [x, z, age] of rainRings(map, calm.matches ? 0 : now, wx.rain)) {
       if (!near(x, z) || n >= 260) continue;
@@ -1175,7 +1184,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       puffAt.compose(puffPos.set(x, WATER_LEVEL + 0.012, z), flat, puffSize.set(r, r, 1));
       dropRings.setMatrixAt(n++, puffAt);
     }
-    dropRings.count = n; dropRings.instanceMatrix.needsUpdate = true;
+    setInstances(dropRings, n);
   }
 
   // The clouds within sight, a puff for each lobe. Returns how far the spot being watched lies under one.
@@ -1192,7 +1201,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         clouds.setMatrixAt(n++, puffAt);
       }
     }
-    clouds.count = n; clouds.instanceMatrix.needsUpdate = true;
+    setInstances(clouds, n);
     return cloudOverhead(near, look.target.x, look.target.z);
   }
 
@@ -1224,6 +1233,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     scene.fog.far = 125 - 10 * L.dark - 54 * wet + retreat;
     heavens.position.copy(camera.position);
     stars.material.opacity = Math.max(0, Math.min(1, (L.dark - 0.45) * 2.2)) * (1 - murk);
+    stars.visible = stars.material.opacity > 0;
     const sunWay = new THREE.Vector3(Math.cos(Math.PI * L.p), Math.max(0.06, L.day * 0.95), 0.45 * Math.sin(Math.PI * L.p) + 0.2).normalize();
     const moonWay = new THREE.Vector3(-0.45, 0.72, 0.5).normalize();
     const clear = 1 - murk;
@@ -1245,7 +1255,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     // they pass between the camera and the village, keeping their shade.
     const above = THREE.MathUtils.smoothstep(camera.position.y, 31, 44);
     cloudMat.opacity = (0.9 - 0.35 * L.dark) * (1 - above);
-    clouds.visible = above < 1;
+    clouds.visible = clouds.count > 0 && above < 1;
     cloudMat.color.copy(col('#ffffff').lerp(col('#9aa2a8'), murk * 0.8));
     precipitation(now, dt);
     // Smoke rises from every hearth with someone at it, and its window glows after dark.
@@ -1270,7 +1280,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       }
     });
     for (let i = windows.length; i < halos.length; i++) halos[i].visible = false;
-    smoke.count = n; smoke.instanceMatrix.needsUpdate = true;
+    setInstances(smoke, n);
     sun.position.normalize().multiplyScalar(140).add(look.target);
     sun.target.position.copy(look.target);
     const span = Math.min(44, Math.max(9, (look.reach || look.dist) * 3.2));
@@ -1293,6 +1303,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     return false;
   }
 
+  let firstFrame = true;
   function render(now) {
     frame = 0;
     if (!active || !map) return;
@@ -1439,13 +1450,21 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     for (const wheel of wheels) wheel.rotation.z += dt * 0.7 * wheel.userData.spin;
     sky(now, dt);
     dressed.woods.focus(camera);
+    // Submit the lighting and material variants together so the driver can
+    // compile in parallel before the first draw waits for any one of them.
+    if (firstFrame) {
+      renderer.compile(scene, camera);
+      firstFrame = false;
+    }
     renderer.render(scene, camera);
     frame = requestAnimationFrame(render);
   }
   function start() { if (!frame && active && map) { last = performance.now(); frame = requestAnimationFrame(render); } }
+  let width = 0, height = 0;
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h || (w === width && h === height)) return;
+    width = w; height = h;
     renderer.setSize(w, h, false);
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }

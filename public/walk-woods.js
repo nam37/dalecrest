@@ -64,7 +64,11 @@ export function woodland(trees, seed, ground) {
   const trunks = new THREE.CylinderGeometry(0.06, 0.09, 0.6, 5, 1, true);
   const near = [crown(false), crown(true)], far = [new THREE.IcosahedronGeometry(1), new THREE.ConeGeometry(0.62, 1.9, 6)];
   const bare = bareBranches(true), twigs = bareBranches(false);
-  const bark = wash({ color: '#705840' }), leaves = wash({ vertexColors: true }), distant = wash({ flatShading: true });
+  // Bark and nearby foliage use one shader. Crowns tint individual lobes,
+  // while the trunks take their whole colour from the instance.
+  const bark = new THREE.Color('#705840');
+  trunks.setAttribute('color', new THREE.Uint8BufferAttribute(new Uint8Array(trunks.attributes.position.count * 3).fill(255), 3, true));
+  const shaded = wash({ vertexColors: true }), distant = wash({ flatShading: true });
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const position = new THREE.Vector3(), scale = new THREE.Vector3(), tint = new THREE.Color();
   for (const tree of trees) {
@@ -73,19 +77,20 @@ export function woodland(trees, seed, ground) {
     tiles.get(key).push(tree);
   }
   for (const tile of tiles.values()) {
-    const stems = new THREE.InstancedMesh(trunks, bark, tile.length);
+    const stems = new THREE.InstancedMesh(trunks, shaded, tile.length);
     stems.castShadow = true;
     object.add(stems);
     let stem = 0;
     for (const pine of [0, 1]) {
       const rows = tile.filter(t => Number(Boolean(t[3])) === pine);
       if (!rows.length) continue;
-      const mesh = new THREE.InstancedMesh(near[pine], leaves, rows.length);
+      const mesh = new THREE.InstancedMesh(near[pine], shaded, rows.length);
       mesh.castShadow = mesh.receiveShadow = true;
       object.add(mesh);
       const tones = rows.map(([x, z, r], i) => {
         const y = ground(x, z), k = hash2(seed, x * 10, z * 10);
         turn.setFromAxisAngle(up, k * TAU);
+        stems.setColorAt(stem, bark);
         stems.setMatrixAt(stem++, matrix.compose(position.set(x, y + 0.3 * r, z), turn, scale.setScalar(r)));
         if (pine) scale.set(r, r * (0.9 + k * 0.4), r);
         else scale.set(r * 0.82, r * (0.72 + k * 0.25), r * 0.82);
@@ -101,7 +106,7 @@ export function woodland(trees, seed, ground) {
   }
   let winter = false;
   return {
-    object, materials: [bark, leaves, distant], geometries: [trunks, bare, twigs, ...near, ...far],
+    object, materials: [shaded, distant], geometries: [trunks, bare, twigs, ...near, ...far],
     season(year, snowed) {
       winter = year.leaf <= 0.3;
       for (const { mesh, tones, pine } of stands) {
@@ -120,7 +125,7 @@ export function woodland(trees, seed, ground) {
         stand.close = distance < (stand.close ? 31 : 26);
         const leafless = winter && !pine;
         mesh.geometry = leafless ? (stand.close ? bare : twigs) : (stand.close ? near[pine] : far[pine]);
-        mesh.material = !leafless && stand.close ? leaves : distant;
+        mesh.material = !leafless && stand.close ? shaded : distant;
       }
     },
   };

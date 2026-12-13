@@ -2,12 +2,12 @@
 // and still takes the light from windows, weather, and the moving sun.
 import * as THREE from '/vendor/three.module.min.js';
 import { rng, TAU } from '../engine/geom.mjs';
-import { groundPainter } from './map.js';
+import { groundPainter, PAPER_BORDER } from './map.js';
 
 export function paintedGround(map, limit) {
   // Leave a border outside the playable map so details don't smear off the
   // edges. Both the water and the hills sample the same sheet in world space.
-  const border = 8, w = map.w + 2 * border, h = map.h + 2 * border;
+  const border = PAPER_BORDER, w = map.w + 2 * border, h = map.h + 2 * border;
   const scale = Math.min(14, Math.min(2464, limit) / Math.max(w, h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(w * scale); canvas.height = Math.ceil(h * scale);
@@ -16,9 +16,10 @@ export function paintedGround(map, limit) {
   const c = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   c.scale(canvas.width / w, canvas.height / h);
   c.translate(border, border);
-  const paint = groundPainter(map, border);
+  const paint = groundPainter(map);
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  // Keep the large sheet in ordinary RGBA storage so each seasonal paint
+  // can use the fast mipmap path. Decode its sRGB paint when sampled.
   texture.anisotropy = 2;
   return {
     cover(geometry) {
@@ -28,7 +29,9 @@ export function paintedGround(map, limit) {
         uv.setXY(i, (position.getX(i) + border) / w, 1 - (position.getZ(i) + border) / h);
       }
       geometry.setAttribute('uv', uv);
-      return new THREE.Mesh(geometry, wash({ map: texture, side: THREE.DoubleSide, flatShading: true }));
+      const surface = wash({ map: texture, side: THREE.DoubleSide, flatShading: true });
+      surface.onBeforeCompile = groundInk;
+      return new THREE.Mesh(geometry, surface);
     },
     redraw(current, parish, world, clock, snow, wet) {
       c.save();
@@ -54,6 +57,12 @@ function ink(shader) {
     float paper = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
     gl_FragColor.rgb += paper * .032;
   `);
+}
+
+function groundInk(shader) {
+  ink(shader);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+    'diffuseColor *= sRGBTransferEOTF(texture2D(map, vMapUv));');
 }
 
 export function wash(options) {

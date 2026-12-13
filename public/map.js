@@ -263,23 +263,31 @@ function paintWashes(c, map, look, year, snow, snowed) {
 // what stands under them on the live map, such as a dog or a pile of wood, is drawn beneath their crowns.
 function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } = {}) {
   const line = Math.max(0.085, 1.05 / scale);
+  // Cull in map coordinates, allowing for antialiasing at the paper edge.
+  // The plan, the archive and the walk all use an axis-aligned transform.
+  const { a, d, e, f } = c.getTransform();
+  const left = (-e - 2) / a, right = (c.canvas.width - e + 2) / a;
+  const top = (-f - 2) / d, bottom = (c.canvas.height - f + 2) / d;
+  const visible = (x, y, r) => x + r >= left && x - r <= right && y + r >= top && y - r <= bottom;
   c.lineCap = 'round'; c.lineJoin = 'round';
   // The season and any lying snow change the colours the sheet is painted in.
   const year = look.year || { leaf: 1, turn: 0, lush: 1, barley: null }, snow = look.snow || 0;
   // Where the light comes from, and how far a thing one unit tall throws its shadow across the sheet.
   const sun = look.sun || PLAIN_LIGHT, [lx, ly] = sun.toward, castX = -lx * 1.24 * sun.reach, castY = -ly * 1.24 * sun.reach;
   const snowed = (color, k = 0.82) => snow ? blend(color, SNOW, snow * k) : color;
-  if (groundOnly) {
-    // Broad gradients need far fewer samples than the ink lines and ruts.
-    // Keep the latter at full resolution even on the largest walking map.
-    const base = look.undercoat;
-    paintWashes(base, map, look, year, snow, snowed);
-    c.save(); c.resetTransform();
-    c.drawImage(base.canvas, 0, 0, c.canvas.width, c.canvas.height);
-    c.restore();
+  if (canopy || groundOnly) {
+    // The broad washes stay put as the camera or sun moves. Only the
+    // richness of the grass and the snow cover affect this layer.
+    const base = look.undercoat, border = PAPER_BORDER;
+    if (base.lush !== year.lush || base.snow !== snow) {
+      paintWashes(base.context, map, look, year, snow, snowed);
+      base.lush = year.lush; base.snow = snow;
+    }
+    c.drawImage(base.context.canvas, -border, -border, map.w + border * 2, map.h + border * 2);
   } else paintWashes(c, map, look, year, snow, snowed);
   c.strokeStyle = '#6b6450aa'; c.lineWidth = line * 1.1; c.beginPath();
   for (const [x, y, bare, gx, gy, k] of look.crags) {
+    if (!visible(x, y, 3)) continue;
     const steep = Math.hypot(gx, gy);
     if (steep < 0.2 || bare < 0.25) continue;
     // Three short strokes side by side, each pointing downhill.
@@ -299,6 +307,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   if (scale > 5) {
     c.strokeStyle = '#6f8a5566'; c.lineWidth = line * 0.8; c.fillStyle = '#5f7a4a40';
     for (const [x, y, tuft] of look.specks) {
+      if (!visible(x, y, 0.6)) continue;
       if (tuft) { c.beginPath(); c.moveTo(x, y); c.lineTo(x - 0.16, y - 0.2); c.moveTo(x, y); c.lineTo(x + 0.1, y - 0.28); c.moveTo(x + 0.25, y); c.lineTo(x + 0.4, y - 0.2); c.stroke(); }
       else c.fillRect(x, y, 0.08, 0.06);
     }
@@ -442,7 +451,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
   if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
   if (groundOnly) return; // The walk supplies its own decks, shadows and everything above ground.
-  for (const { A, B, from, to } of bridgeDecks(map)) {
+  for (const { A, B, from, to } of look.bridges) {
     c.save(); c.translate(A[0], A[1]); c.rotate(Math.atan2(B[1] - A[1], B[0] - A[0]));
     c.fillStyle = '#2f454433'; c.fillRect(from + 0.1, -0.36, to - from - 0.2, 1.3);
     c.fillStyle = '#b79a72'; c.fillRect(from - 0.05, -0.62, to - from + 0.1, 1.24);
@@ -463,6 +472,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   const treeShade = () => {
     for (const [x, y, r, pine] of look.woods) {
       if (!pine && !leafy) continue;
+      if (!visible(x, y, r * (1.04 + Math.max(Math.abs(castX), Math.abs(castY)) * 0.73))) continue;
       const fx = x + castX * r * 0.73, fy = y + castY * r * 0.73;
       c.moveTo(x + Math.cos(away + Math.PI / 2) * r * 1.03, y + Math.sin(away + Math.PI / 2) * r * 1.03);
       c.arc(x, y, r * 1.03, away + Math.PI / 2, away + Math.PI * 1.5);
@@ -507,9 +517,23 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     c.beginPath(); treeShade(); c.fillStyle = shade; c.fill();
     c.restore();
   }
+  if (canopy) {
+    // The shadows above follow every sun update. Only the small highlights
+    // move on the crowns themselves. Reuse them until even the largest one
+    // would shift a quarter of a device pixel from its last painted position.
+    const key = [a, d, e, f, scale, look.key, look.fruitKey].join(':');
+    const previous = look.crowns;
+    if (previous?.key === key && Math.hypot(lx - previous.lx, ly - previous.ly) * a * look.maxRadius * 0.305 < 0.25) return;
+    look.crowns = { key, lx, ly };
+    canopy.resetTransform();
+    canopy.clearRect(0, 0, canopy.canvas.width, canopy.canvas.height);
+    canopy.setTransform(c.getTransform()); canopy.lineCap = 'round'; canopy.lineJoin = 'round';
+  }
   const trees = c => {
     for (const tree of look.woods) {
-      const [x, y, r, pine] = tree, k = hash2(map.seed, x * 10, y * 10);
+      const [x, y, r, pine] = tree;
+      if (!visible(x, y, r * 1.3 + line)) continue;
+      const k = hash2(map.seed, x * 10, y * 10);
       if (pine) {
         const star = (cx, cy, size) => { c.beginPath(); for (let i = 0; i < 16; i++) { const a = i * TAU / 16 + k, rr = i % 2 ? size * 0.72 : size; c.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } c.closePath(); };
         const tone = needle[Math.floor(k * 3)];
@@ -609,16 +633,29 @@ function prepare(map) {
   return look;
 }
 
-// The walk wraps just the flat artwork around its terrain. Retain the survey
-// between seasons, including when a new cottage or a lane alters the map.
-export function groundPainter(map, border) {
+// Share the terrain survey between the two live views. Give each its own
+// copy of the changing fields (sun, harvest, roof wear, roads and so on).
+let lastSurvey;
+export const PAPER_BORDER = 8;
+const terrainKey = map => [map.seed, map.w, map.h, JSON.stringify(map.terrain)].join(':');
+function liveSurvey(map, ground = terrainKey(map)) {
+  if (lastSurvey?.ground === ground) return { ...lastSurvey };
   const look = prepare(map);
   const canvas = document.createElement('canvas');
-  const w = map.w + 2 * border, h = map.h + 2 * border;
+  const w = map.w + 2 * PAPER_BORDER, h = map.h + 2 * PAPER_BORDER;
   canvas.width = Math.ceil(w * 2); canvas.height = Math.ceil(h * 2);
-  look.undercoat = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
-  look.undercoat.scale(canvas.width / w, canvas.height / h);
-  look.undercoat.translate(border, border);
+  const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  context.scale(canvas.width / w, canvas.height / h);
+  context.translate(PAPER_BORDER, PAPER_BORDER);
+  look.ground = ground;
+  look.undercoat = { context };
+  lastSurvey = look;
+  return { ...look };
+}
+
+// The walk wraps just the flat artwork around its terrain.
+export function groundPainter(map) {
+  const look = liveSurvey(map);
   return (c, map, parish, world, minute, scale, snow, wet) => {
     look.year = yearLook(minute);
     look.snow = snow;
@@ -663,9 +700,10 @@ export function createSurvey(canvas) {
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     // The ground is drawn again when the terrain itself changes, as when the high country was raised.
     const key = [map.seed, map.w, map.h, JSON.stringify(map.terrain.fell ?? 0)].join(':');
-    if (key !== groundKey) { look = prepare(map); groundKey = key; }
+    if (key !== groundKey) { look = prepare(map); groundKey = key; lastMap = null; }
     if (map !== lastMap) {
       look.chains = chains(map);
+      look.bridges = bridgeDecks(map);
       look.parish = parishLayout(map);
       look.woods = [...map.trees, ...look.parish.appleTrees].sort((a, b) => a[1] - b[1]);
       lastMap = map;
@@ -942,7 +980,7 @@ export function createMap(canvas, onSelect, cards) {
     // A bridge stands over the water. Its deck is laid back, from the sheet, on top of the current, the
     // glints and the fish that pass beneath it.
     c.save(); c.beginPath();
-    for (const { A, ux, uy, from, to } of bridgeDecks(map)) {
+    for (const { A, ux, uy, from, to } of look.bridges) {
       const half = 0.64 + 1.4 / k;
       for (const [along, side, first] of [[from - 0.06, -1, true], [to + 0.06, -1], [to + 0.06, 1], [from - 0.06, 1]]) {
         const [x, y] = toScreen(A[0] + ux * along - uy * half * side, A[1] + uy * along + ux * half * side);
@@ -1246,9 +1284,7 @@ export function createMap(canvas, onSelect, cards) {
       p.fillStyle = ground; p.fillRect(0, 0, paper.width, paper.height);
       const k = dpr * view.scale;
       const t = canopy.getContext('2d');
-      t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, canopy.width, canopy.height);
       p.setTransform(k, 0, 0, k, dpr * (w / 2 - view.x * view.scale), dpr * (h / 2 - view.y * view.scale));
-      t.setTransform(p.getTransform()); t.lineCap = 'round'; t.lineJoin = 'round';
       paintPaper(p, map, look, view.scale, { canopy: t, sodden, bright: sky.bright });
     }
     const lit = hearths(map, actors, cold), still = reduced.matches ? 0 : time;
@@ -1677,11 +1713,12 @@ export function createMap(canvas, onSelect, cards) {
   function resize() {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const first = !w;
-    w = rect.width; h = rect.height;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const first = !w, ratio = Math.min(2, window.devicePixelRatio || 1);
+    if (w === rect.width && h === rect.height && ratio === dpr && !awaiting) return;
+    w = rect.width; h = rect.height; dpr = ratio;
     canvas.width = paper.width = canopy.width = Math.max(1, Math.round(w * dpr));
     canvas.height = paper.height = canopy.height = Math.max(1, Math.round(h * dpr));
+    if (look) look.crowns = null;
     if (first || !moved) fit(); else clampView();
     if (awaiting && map) { const event = awaiting; awaiting = null; focus(event); }
     cardStale = true;
@@ -1839,11 +1876,17 @@ export function createMap(canvas, onSelect, cards) {
   canvas.addEventListener('wheel', wheel, { passive: false });
   canvas.addEventListener('dblclick', home);
   if (card) { canvas.tabIndex = -1; document.addEventListener('keydown', key); }
+  // Start the Walk module graph on intent. No renderer or scene is built
+  // until the view is actually opened. The click handler reports failures.
+  const walkButton = canvas.parentElement?.querySelector('[data-view="walk"]');
+  const preload = () => { import('./view3d.js').catch(() => {}); };
+  walkButton?.addEventListener('pointerenter', preload, { once: true });
+  walkButton?.addEventListener('focus', preload, { once: true });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
   // Labels are set in a face that may still be loading when the map is first drawn.
-  document.fonts?.ready.then(redraw);
+  document.fonts?.ready.then(schedule);
   return {
     takeBuilding() {
       if (!['landmark', 'hall', 'alehouse'].includes(pinnedMark?.building?.kind)) return null;
@@ -1853,8 +1896,8 @@ export function createMap(canvas, onSelect, cards) {
     },
     setMap(next, names = {}) {
       const grew = !map || next.places.length !== map.places.length;
-      const ground = next.seed + ':' + JSON.stringify(next.terrain.fell ?? 0);
-      if (!look || ground !== look.ground) { look = prepare(next); look.ground = ground; }
+      const ground = terrainKey(next);
+      if (ground !== look?.ground) look = liveSurvey(next, ground);
       map = next; locations = names;
       look.parish = parishLayout(map);
       gatherings.update(map, world, actors);
@@ -1866,12 +1909,15 @@ export function createMap(canvas, onSelect, cards) {
         else dismissCard();
       }
       look.chains = chains(map);
+      look.bridges = bridgeDecks(map);
       // Game and fish keep their places until the map itself changes under them.
       const wildKey = [map.seed, map.places.length, map.edges.length, map.trees.length].join(':');
       if (wildKey !== look.wildKey) { look.wildKey = wildKey; look.wild = wildlife(map); }
       cattle = strayCattle(map, world);
       // Trees are drawn north to south, so each crown overlaps the ones behind it.
       look.woods = [...map.trees, ...look.parish.appleTrees].sort((a, b) => a[1] - b[1]);
+      look.maxRadius = look.woods.reduce((max, tree) => Math.max(max, tree[2]), 0);
+      look.crowns = null;
       look.orchardTrees = new Set(look.parish.appleTrees);
       look.puddles = puddles(map);
       seasonal();
@@ -1938,6 +1984,8 @@ export function createMap(canvas, onSelect, cards) {
     watch(target) { watching = target ? { ...target } : null; if (target) pinned = pinnedMark = null; schedule(); },
     destroy() {
       salmon.dispose();
+      walkButton?.removeEventListener('pointerenter', preload);
+      walkButton?.removeEventListener('focus', preload);
       observer.disconnect(); cancelAnimationFrame(frame); cancelPointerExit();
       card?.remove(); mootButton?.remove(); document.removeEventListener('keydown', key);
       for (const [type, fn] of [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['pointerleave', leave], ['wheel', wheel], ['dblclick', home]]) canvas.removeEventListener(type, fn);
