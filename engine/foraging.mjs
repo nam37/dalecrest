@@ -5,7 +5,7 @@ import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
 import { riverEast } from './terrain.mjs';
 import { leatherJobs, provisionJobs } from './commodities.mjs';
-import { dateOf } from './calendar.mjs';
+import { salmonSeason } from './salmon.mjs';
 
 export const CAST_MINUTES = provisionJobs.fish.duration;
 export const BAIT_MINUTES = 12;
@@ -69,9 +69,7 @@ const outingsToday = (actor, job, minute) => actor.outings?.[job] === dayOf(minu
 // Dalecrest lifts the close after Martinmas and lets the run last through
 // Christmas. The travelling fisher already has the village's only net.
 function netAvailable({ world, actors, map }) {
-  const { month, day } = dateOf(world.minute);
-  const lateRun = (month === 11 && day > 11) || (month === 12 && day <= 25);
-  return lateRun && world.lastSalmonDay !== dayOf(world.minute) &&
+  return salmonSeason(world.minute) && world.lastSalmonDay !== dayOf(world.minute) &&
     world.supplies.fish <= 4 && place(map, FISHING_BANK) &&
     !actors.some(other => other.action.salmonNet);
 }

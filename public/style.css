@@ -216,6 +216,15 @@ html:has(.map-area.map-expanded) { overflow: hidden; }
 /* An engraved inner rule and a soft vignette, above the drawing and below the controls. */
 .map-area::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 2; box-shadow: inset 0 0 0 5px #f7f0da66, inset 0 0 0 6px #7a6c4a55, inset 0 0 90px #54432260; }
 .map-area canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.river-card {
+  position: absolute; z-index: 5; pointer-events: none; width: min(270px, calc(100% - 16px));
+  padding: 12px 15px; background: #fcf6e5f7; color: var(--ink); border: 1px solid #9d8a66;
+  box-shadow: inset 0 0 0 3px #eee1be, 0 5px 16px #392d2238; font-size: 15px; line-height: 1.3;
+}
+.river-card small { color: #78412c; text-transform: uppercase; letter-spacing: .09em; font-size: 11px; }
+.river-card strong, .river-card span { display: block; margin-top: 4px; }
+.river-card strong { font-size: 18px; color: #31585a; }
+#map[hidden] ~ .river-card { display: none; }
 #walk { position: absolute; inset: 0; background: #cfd8c8; }
 #walk canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 

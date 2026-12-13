@@ -26,6 +26,7 @@ function carried(action) {
 
 // Read the public action, never the private matter or the wording of a label.
 function gesture(action) {
+  if (action.kind === 'salmonWatch') return 'watch';
   if (action.kind === 'compose') return 'report';
   if (action.kind === 'pastime') {
     if (action.pastime === 'angle') return 'fish';

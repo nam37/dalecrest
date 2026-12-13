@@ -1,5 +1,6 @@
 import { createMap } from './map.js';
 import { happeningNow, roomReadings, roomCaption } from './rooms.js';
+import { salmonStory } from '../engine/salmon.mjs';
 import { credit, landmarkSite, makingLink, useNote } from './landmarks.js';
 import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
@@ -595,12 +596,13 @@ let nowSignature;
 function renderHappenings() {
   const live = happeningNow(state.map, state.world, villagePeople);
   const link = $('happenings-link'), panel = $('happening-now');
-  const count = live.reduce((n, group) => n + group.people.length, 0);
+  const run = state.world.happenings && salmonStory(state.world);
+  const count = live.reduce((n, group) => n + group.people.length, 0) + Number(Boolean(run));
   const text = 'Happenings' + (count ? ' · ' + count + ' active' : '');
   if (link.textContent !== text) link.textContent = text;
   panel.hidden = !count || $('event-type').value !== 'happenings';
   if (panel.hidden || route !== 'chronicle') return;
-  const signature = JSON.stringify(live);
+  const signature = JSON.stringify([run, live]);
   if (signature === nowSignature) return;
   nowSignature = signature;
   const heading = el('h2', '', 'Happening now');
@@ -629,7 +631,13 @@ function renderHappenings() {
     row.append(el('span', 'eyebrow', where), el('p', 'live-label', group.label), names);
     return row;
   });
-  panel.replaceChildren(heading, el('p', 'role', 'Choose a name to follow along in the village.'), ...rows);
+  if (run) {
+    const row = el('div', 'live-activity');
+    row.append(el('span', 'eyebrow', 'Salmon run · ' + run.phase),
+      el('p', 'live-label', run.total), el('p', '', run.detail));
+    rows.unshift(row);
+  }
+  panel.replaceChildren(heading, ...(live.length ? [el('p', 'role', 'Choose a name to follow along in the village.')] : []), ...rows);
 }
 
 async function fullChronicle(filter) {

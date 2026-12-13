@@ -102,6 +102,7 @@ const actionFor = {
   rest: { label: 'Staying at home' },
   outing: { label: 'Exploring the parish' },
   play: { label: 'Playing on the green' },
+  salmonWatch: { label: 'Watching the salmon leap' },
   lesson: { label: 'Learning letters at the hall', indoors: true },
   practice: { label: 'Practising letters at the hall', indoors: true },
   sweep: { kind: 'chore', job: 'sweep', label: 'Sweeping the cottage', remaining: 19, indoors: true, reason: 'The cottage floor is due for a sweep.' },
@@ -176,7 +177,11 @@ function chooseChild(child, home, cottage, state, age, lesson, weather, workshop
     const chore = chooseChore(child, home, cottage, state, age, day, time, outdoors);
     if (chore) return chore;
   }
-  if (outdoors && time >= playAt(child) && time < playEnds(child, age)) return ['play', 'green'];
+  if (outdoors && time >= playAt(child) && time < playEnds(child, age)) {
+    const watch = world.salmonRun?.watch;
+    if (watch?.id === child.id && minute < watch.until && !child.illness && !cottage.hungry) return ['salmonWatch', 'fishing-bank'];
+    return ['play', 'green'];
+  }
   return ['rest', home];
 }
 
@@ -283,6 +288,7 @@ function stepChild(child, home, cottage, state, lesson, weather, workshop, emit,
   const { world, map } = state, age = ageOf(child, world.minute);
   const [activity, target] = pair?.includes(child) ? ['practice', 'hall']
     : chooseChild(child, home, cottage, state, age, lesson, weather, workshop);
+  if (world.salmonRun?.watch?.id === child.id && activity !== 'salmonWatch') delete world.salmonRun.watch;
   setChildAction(child, activity, target, map);
   const action = child.action;
   if (action.phase === 'travelling') {
@@ -343,6 +349,30 @@ function stepChild(child, home, cottage, state, lesson, weather, workshop, emit,
   }
 }
 
+// One older child can spend part of an ordinary play break watching the run.
+// Leave time for the walk back before dusk. No adult decision or random draw.
+function salmonWalk(state, weather, workshop, lesson, pair) {
+  const { world, map } = state, { salmonRun, minute } = world;
+  if (!salmonRun || sunTime(minute) !== 835 || dayOf(minute) % 3 || lesson) return;
+  const bank = place(map, 'fishing-bank'), green = place(map, 'green');
+  if (!bank || !green) return;
+  const out = route(map, green.at, bank.id), back = route(map, bank.at, green.id);
+  if (!out || !back) return;
+  const candidates = [];
+  for (const [home, cottage] of Object.entries(world.cottages || {})) {
+    if (cottage.hungry) continue;
+    for (const child of cottage.children || []) {
+      const age = ageOf(child, minute);
+      if (age < 8 || child.illness || child.action?.kind !== 'play' || !atDoor(child, green) || pair?.includes(child)) continue;
+      if (chooseChild(child, home, cottage, state, age, null, weather, workshop)[0] !== 'play') continue;
+      const speed = walkingSpeed({ child: true, age }), duration = Math.ceil(out.length / speed) + 16;
+      if (835 + duration + Math.ceil(back.length / speed) >= Math.min(playEnds(child, age), daylight(minute).sunset)) continue;
+      candidates.push({ id: child.id, until: minute + duration });
+    }
+  }
+  if (candidates.length) salmonRun.watch = candidates[Math.floor(dayOf(minute) / 3) % candidates.length];
+}
+
 export function tickChildren(state, weather, emit) {
   const { world, actors } = state;
   prepareChildren(state);
@@ -350,6 +380,7 @@ export function tickChildren(state, weather, emit) {
   const active = lesson?.lastMinute === world.minute ? lesson : null;
   const workshop = cobblerPupil(state, weather, active);
   const pair = practicePair(state, weather, workshop);
+  salmonWalk(state, weather, workshop, active, pair);
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
     for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit, pair);
   }

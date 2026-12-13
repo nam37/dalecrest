@@ -8,6 +8,7 @@ import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civ
 import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
+import { tickSalmon, recordSalmon } from './engine/salmon.mjs';
 import { recogniseSchoolmates } from './engine/schooldays.mjs';
 import { familiarSeat, recordCompany, shareCustom, tendCustoms } from './engine/customs.mjs';
 import { rememberHall } from './engine/hall.mjs';
@@ -867,6 +868,7 @@ function finishShift(actor, state, emit, sky) {
       stockDelta[item] = (stockDelta[item] || 0) + quantity;
     }
   }
+  if (actor.action.salmonNet) recordSalmon(world, actor, stockDelta.fish);
   if (key === 'fetchBread') actor.action.drawn = job.takes.bread;
   if (item) finishCatalogWork(world, actor.action.catalogTask, item);
   actor.lastJob = minute;
@@ -1078,6 +1080,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   if ((world.happeningsUntil != null && minute >= world.happeningsUntil && world.happenings) ||
       (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
+  tickSalmon(world, emit);
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
   const larderSpoiled = spoilCottageProduce(world);

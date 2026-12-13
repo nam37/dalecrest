@@ -17,6 +17,8 @@ import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
 import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
+import { atRun, riverCard, salmonScene } from './salmon.js';
+import { drawSalmon } from './map-salmon.js';
 import { wildlife } from './wildlife.js';
 import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { storehouseOf } from '../engine/storehouse.mjs';
@@ -737,6 +739,7 @@ export function createMap(canvas, onSelect, cards) {
   let tick = null;
   // Ducks on the river, and footprints left in lying snow.
   const ducksAt = createDucks(), tracks = createTracks();
+  const salmon = riverCard(canvas);
   let lastDuckAt = 0;
   // How far round the mill wheel has turned, and how fast it is going: fast with the sluice open.
   const millSpin = { angle: 0, rate: 0.0007, at: 0 };
@@ -1305,6 +1308,7 @@ export function createMap(canvas, onSelect, cards) {
     }
     for (const animal of look.wild.game) drawGame(c, animal, still, toScreen, view.scale, look, walkers);
     drawFish(c, look.wild.fish, still, toScreen, view.scale, sky, wx);
+    drawSalmon(c, salmonScene(map, world, actors, still, sky.dark > 0.55), toScreen, view.scale);
     // Ducks on the river by day. At night they roost on the bank, out of sight.
     if (sky.dark < 0.55) {
       const fishing = actors.filter(a => (a.action?.job === 'fish' || a.action?.pastime === 'angle') && a.action.phase === 'working').map(a => drawnAt.get(a.id)).filter(Boolean);
@@ -1448,7 +1452,7 @@ export function createMap(canvas, onSelect, cards) {
       // Someone at home is out of sight. Their lit window stands in for them.
       if (!inside) {
         const activity = residentActivity(actor, p.moving, p);
-        const heading = activity.job === 'fish' ? p.heading : workHeading(p, activity, look.parish.common);
+        const heading = activity.job === 'fish' || activity.kind === 'salmonWatch' ? p.heading : workHeading(p, activity, look.parish.common);
         const facing = Math.cos(heading) >= 0 ? 1 : -1;
         drawMapFigure(c, { x, y, size: s * residentScale(actor), actor, activity, index, moving: p.moving, gone: p.gone, now: time,
           facing, still: reduced.matches });
@@ -1640,6 +1644,7 @@ export function createMap(canvas, onSelect, cards) {
     moved = true; clampView(); redraw();
   }
   function down(e) {
+    salmon.hide();
     engaged = true;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
@@ -1666,6 +1671,8 @@ export function createMap(canvas, onSelect, cards) {
     const hit = onBench ? null : nearest(sx, sy, building ? 8 : 15);
     const note = hit || !card || onBench ? null : noteAt(sx, sy);
     const who = card ? hit?.id ?? (!building ? lodger(p, false) : null) : null;
+    if (!who && !hit && !note && !p && atRun(map, world, ...toWorld(sx, sy))) salmon.show(e, world);
+    else salmon.hide();
     let text = who ? null : hit?.name;
     if (!text && !who && !note && p && pinnedMark?.building?.id !== p.id) {
       text = (rooms.get(p.id)?.label || locations[p.id]?.name || p.name || '') + (p.stage < 2 ? ' (being built)' : '');
@@ -1709,6 +1716,7 @@ export function createMap(canvas, onSelect, cards) {
       const note = hit || !card || onBench ? null : noteAt(sx, sy);
       const building = !hit && !note && publicBuilding ? buildingMark(site) : null;
       const id = hit?.id ?? (card && !note && !building ? lodger(site, true) : null);
+      if (!id && !note && !site && atRun(map, world, ...toWorld(sx, sy))) salmon.show(e, world);
       if (id) onSelect?.(id);
       if (building) { hover = null; steered(); }
       // Choose first so a render for the previous selection cannot clear the new pin.
@@ -1754,6 +1762,7 @@ export function createMap(canvas, onSelect, cards) {
     keepCard(resident, note);
   }
   function leave(e) {
+    if (e.pointerType !== 'touch') salmon.hide();
     engaged = false;
     if (!card?.contains(e.relatedTarget)) queuePointerExit();
     if (hover) { hover = null; schedule(); }
@@ -1813,6 +1822,7 @@ export function createMap(canvas, onSelect, cards) {
       if (Number.isFinite(minute)) clock = minute;
       cold = extras?.coldHearths || [];
       world = extras?.world;
+      salmon.refresh(world);
       watchCards = extras?.watchCards ?? false;
       if (mootButton) {
         const moot = world?.moot, hall = moot?.agenda && map?.places.find(p => p.id === 'hall');
@@ -1865,6 +1875,7 @@ export function createMap(canvas, onSelect, cards) {
     // A card held open from before is put away when a watch begins.
     watch(target) { watching = target ? { ...target } : null; if (target) pinned = pinnedMark = null; schedule(); },
     destroy() {
+      salmon.dispose();
       observer.disconnect(); cancelAnimationFrame(frame); cancelPointerExit();
       card?.remove(); mootButton?.remove(); document.removeEventListener('keydown', key);
       for (const [type, fn] of [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['pointerleave', leave], ['wheel', wheel], ['dblclick', home]]) canvas.removeEventListener(type, fn);

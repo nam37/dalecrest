@@ -292,7 +292,7 @@ export function fishingStands(map, count, bank = map.places.find(p => p.kind ===
 
 // Someone at the fishing bank with a line in the water.
 const angling = (actor, p) => Boolean(p) && !p.moving && actor.action?.phase === 'working' &&
-  ((actor.action.job === 'fish' && actor.action.cast) ||
+  (actor.action.kind === 'salmonWatch' || (actor.action.job === 'fish' && actor.action.cast) ||
     (actor.action.kind === 'pastime' && ['angle', 'swim'].includes(actor.action.pastime))) && !actor.action.queued && !actor.action.indoors;
 
 // The engine leaves anglers on the landing. A view walks each of them the last few steps to their

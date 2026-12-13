@@ -7,6 +7,8 @@ import { hash2, rng, fbm, rectPoly, TAU } from '/engine/geom.mjs';
 import { createMotion } from '/motion.js';
 import { roomReadings } from './rooms.js';
 import { chains } from '/map.js';
+import { atRun, riverCard, salmonScene } from './salmon.js';
+import { riverModels } from './walk-salmon.js';
 import { makeFigure, poseFigure } from '/figure.js';
 import { light, hearths, indoors, yearLook, skyOver, blend } from '/ambient.js';
 import { windAt } from '/engine/seasons.mjs';
@@ -419,6 +421,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   container.append(renderer.domElement);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene();
+  const updateRiver = riverModels(scene, ground);
   scene.background = new THREE.Color('#d7e3e0');
   scene.fog = new THREE.Fog('#d7e3e0', 55, 190);
   // The sky is a dome that travels with the camera. Its two colours follow the hour.
@@ -1396,7 +1399,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       f.visible = !indoors(actor);
       f.userData.label.userData.hidden = !f.visible && actor.id !== selectedId;
       const activity = residentActivity(actor, p.moving, p);
-      const heading = activity.working && activity.job === 'fish' ? p.heading : workHeading(p, activity, parish.common);
+      const heading = activity.working && (activity.job === 'fish' || activity.kind === 'salmonWatch') ? p.heading : workHeading(p, activity, parish.common);
       let turn = -heading - f.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       f.rotation.y += turn * Math.min(1, dt * 8);
@@ -1480,6 +1483,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       if (ripple.visible) { ripple.scale.setScalar(0.25 + beat * 0.9); ripple.material.opacity = 0.75 * (1 - beat); }
     }
     const animalTime = calm.matches ? 0 : now;
+    updateRiver(salmonScene(map, world, actors, animalTime, light(clock).dark > 0.55));
     moveAnimals(sheepModels, visibleSheep(parish, world), animalTime);
     moveAnimals(cattleModels, cattle, animalTime);
     movePets(now, dt);
@@ -1500,17 +1504,30 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   }
 
   const canvas = renderer.domElement, pointers = new Map(), ray = new THREE.Raycaster();
+  const salmon = riverCard(canvas);
+  const riverPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WATER_LEVEL);
+  function showRiver(e) {
+    if (!world?.salmonRun || !dressed.land) return salmon.hide();
+    const rect = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1,
+      1 - (e.clientY - rect.top) / rect.height * 2), camera);
+    const point = ray.ray.intersectPlane(riverPlane, new THREE.Vector3());
+    if (point && atRun(map, world, point.x, point.z) &&
+        !(ray.intersectObject(dressed.land)[0]?.distance < point.distanceTo(camera.position) - 0.5)) salmon.show(e, world);
+    else salmon.hide();
+  }
   // The wheel belongs to the page until the view has been pressed.
   let drag = null, engaged = false;
   const span = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   function down(e) {
+    salmon.hide();
     engaged = true;
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     drag = { x: e.clientX, y: e.clientY, yaw: look.yaw, pitch: look.pitch, far: false, pinch: pointers.size === 2 ? span() : 0, dist: look.dist };
   }
   function move(e) {
-    if (!pointers.has(e.pointerId) || !drag) return;
+    if (!pointers.has(e.pointerId) || !drag) return showRiver(e);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     look.touched = performance.now();
     if (pointers.size === 2 && drag.pinch) { look.dist = Math.min(90, Math.max(0.9, drag.dist * drag.pinch / span())); drag.far = true; return; }
@@ -1561,8 +1578,9 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
           if (hit && hit.distance < nearest) { nearest = hit.distance; room = site; }
         }
       }
-      if (room) onRoom(room);
+      if (room) return onRoom(room);
     }
+    showRiver(e);
   }
   function wheel(e) {
     if (!engaged && !e.ctrlKey) return;
@@ -1575,7 +1593,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', wheel, { passive: false });
-  canvas.addEventListener('pointerleave', () => { engaged = false; });
+  canvas.addEventListener('pointerleave', e => { engaged = false; if (e.pointerType !== 'touch') salmon.hide(); });
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   const visible = () => { if (!document.hidden) start(); };
@@ -1599,6 +1617,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     update(rows, id, minute, motionMs, extras) {
       cold = extras?.coldHearths || [];
       world = extras?.world;
+      salmon.refresh(world);
       actors = (rows || []).filter(a => Number.isFinite(a.position?.x));
       const rooms = extras?.rooms ?? roomReadings(map, world, actors);
       for (const [id, room] of rooms) {
@@ -1630,7 +1649,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       selectedId = id;
       if (Number.isFinite(minute)) clock = minute;
     },
-    setActive(on) { active = on; if (on) { resize(); start(); } },
+    setActive(on) { active = on; if (on) { resize(); start(); } else salmon.hide(); },
     soundScene(now) {
       if (!active || !map || !wx || !look.ready) return null;
       const radius = Math.min(37, 6 + 0.66 * (look.reach ?? look.dist));
@@ -1672,6 +1691,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     frameFrom(dist, pitch, yaw) { look.dist = dist; look.pitch = pitch; if (yaw !== undefined) look.yaw = yaw; look.touched = performance.now() + 1e7; },
     destroy() {
       active = false; cancelAnimationFrame(frame); observer.disconnect();
+      salmon.dispose();
       document.removeEventListener('visibilitychange', visible);
       for (const [key, entry] of scenery) removeScenery(key, entry);
       for (const child of land.children) child.material.dispose();
