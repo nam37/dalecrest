@@ -10,6 +10,8 @@ import { joinTimber, painted, paintedGround, thatch, wash } from './walk-art.js'
 import { woodland } from './walk-woods.js';
 import { villageGreen } from './village-green.js';
 import { buildGreen } from './walk-green.js';
+import { waysideLayout } from './wayside.js';
+import { buildWayside } from './walk-wayside.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
 import { riverModels, saltFish } from './walk-salmon.js';
 import { createFestivalGreen } from './festival-green.js';
@@ -1041,6 +1043,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     dressed.woods = reuse('trees', [map.trees, parish.appleTrees], buildTrees);
     const green = villageGreen(map);
     dressed.green = green && reuse('village-green', [green.lawn, green.well, green.tufts], () => buildGreen(green, ground, mat));
+    dressed.wayside = reuse('wayside', map.revision, () => buildWayside(waysideLayout(map, parish), green, ground, mat));
     for (const [key, entry] of scenery) if (!live.has(key)) removeScenery(key, entry);
     updateParish();
     post();
@@ -1104,7 +1107,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     dressed.paper.redraw(map, parish, world, clock, snow, wet);
     for (const [material, base] of roofed) material.color.set(snowed(base, 0.8));
     dressed.woods.season(year, snowed);
-    dressed.green?.season(year, snowed, snow);
+    dressed.green?.season(year, snowed);
+    dressed.wayside.season(year, snowed, snow);
   }
 
   // Rain and snow fall through a box around the camera and wrap from its floor to its top.

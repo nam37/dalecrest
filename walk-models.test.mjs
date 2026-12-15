@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { Box3, Color, Matrix4, Raycaster, Scene, Vector3 } from 'three';
+import { Box3, Color, Matrix4, MeshLambertMaterial, Raycaster, Scene, Vector3 } from 'three';
 import { createAppearance } from './engine/appearance.mjs';
 import { portraitFeatures } from './public/portrait.js';
 import { aprons } from './public/resident-pose.js';
@@ -22,6 +22,32 @@ const { makeCat, poseCat } = await import('./public/walk-cat.js');
 const { makeLivestock, poseLivestock } = await import('./public/walk-livestock.js');
 const { riverModels } = await import('./public/walk-salmon.js');
 const { woodland } = await import('./public/walk-woods.js');
+const { buildWayside } = await import('./public/walk-wayside.js');
+
+test('wayside plants sit on sloping ground and lose their flowers and mushrooms under snow', () => {
+  const patch = {
+    stones: [{ x: 1, y: 2, angle: 0.2, w: 0.1, h: 0.13, tint: 0.34 }],
+    tufts: [{ x: 2, y: 4, h: 0.21, tint: 0.8, bloom: true }],
+    briars: [{ x: 3, y: 1, r: 0.3, tint: 0.5 }],
+    sticks: [{ a: [3, 1], b: [3.4, 1.2], radius: 0.032 }],
+    fungi: [{ x: 1, y: 3, r: 0.08, tint: 0.2 }],
+  };
+  const ground = (x, y) => 2 + 0.1 * x - 0.25 * y;
+  const plants = buildWayside(patch, null, ground, () => new MeshLambertMaterial());
+  const meshes = plants.object.children;
+  const summer = { leaf: 1, turn: 0, lush: 1 };
+  plants.season(summer, c => c, 0);
+  for (const mesh of meshes) {
+    const matrix = new Matrix4();
+    mesh.getMatrixAt(0, matrix);
+    const { x, y, z } = new Vector3().setFromMatrixPosition(matrix);
+    assert.ok(mesh.isInstancedMesh && mesh.visible && Math.abs(y - ground(x, z)) < 0.24);
+  }
+  plants.season({ leaf: 0, turn: 0, lush: 0.25 }, c => c, 1);
+  assert.ok(meshes.filter(mesh => !mesh.visible).length >= 4);
+  plants.season(summer, c => c, 0);
+  assert.ok(meshes.every(mesh => mesh.visible));
+});
 
 // Only the painted material needs a canvas. Geometry and joint transforms are real Three objects.
 function withCanvas(t) {

@@ -22,7 +22,7 @@ import { drawSalmon } from './map-salmon.js';
 import { createFestivalGreen } from './festival-green.js';
 import { drawFestival } from './map-festival.js';
 import { wildlife } from './wildlife.js';
-import { appleSpots, atCobblerBench, createAnglers, createPlay, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { appleSpots, atCobblerBench, createAnglers, createPlay, doorOf, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { storehouseOf } from '../engine/storehouse.mjs';
 import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
@@ -31,6 +31,8 @@ import { createGatherings } from './landmarks.js';
 import { drawLandmark, landmarkHit } from './map-landmarks.js';
 import { crownRadius, villageGreen } from './village-green.js';
 import { drawAsh, drawVerge, greenGround } from './map-green.js';
+import { waysideLayout } from './wayside.js';
+import { drawUnderbrush, roadEdges, waysideGround } from './map-wayside.js';
 
 export { villageColors } from './resident-pose.js';
 
@@ -106,13 +108,15 @@ export function chains(map) {
   return out;
 }
 
-// Paths on the common get their own wet and dry surfaces. Split them out
+// Cottage approaches and the common get their own wet and dry surfaces. Split them out
 // once so neither the ordinary road ink nor its rain overlay draws them twice.
 function surveyWays(look, map) {
   look.green = villageGreen(map);
+  look.wayside = waysideLayout(map, look.parish);
   look.chains = [];
   look.greenWays = [];
   for (const way of chains(map)) {
+    if (way.kind === 'track' && look.wayside.yardTracks.get(way.pts[0]) === way.pts[1]) continue;
     const trail = look.green && (way.kind === 'path' || way.kind === 'track')
       && way.pts.some(p => look.green.entries.has(p));
     (trail ? look.greenWays : look.chains).push(way);
@@ -195,7 +199,7 @@ function building(c, p, line, lodgers, snowed = color => color, toward = PLAIN_L
   }
   // A mark on the eaves facing the lane shows the door.
   const side = (p.at[0] - p.x) * -Math.sin(p.a) + (p.at[1] - p.y) * Math.cos(p.a) > 0 ? 1 : -1;
-  const along = (p.at[0] - p.x) * Math.cos(p.a) + (p.at[1] - p.y) * Math.sin(p.a);
+  const along = p.kind === 'cottage' ? doorOf(p).along : (p.at[0] - p.x) * Math.cos(p.a) + (p.at[1] - p.y) * Math.sin(p.a);
   // A barn has great doors, wide enough for a laden cart.
   const door = p.kind === 'barn' ? 0.55 : 0.2;
   if (Math.abs(along) < hw) { c.fillStyle = '#4c3f2e'; c.fillRect(along - door, side * hd - 0.09, door * 2, 0.18); }
@@ -334,6 +338,8 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   }
   const places = map.places;
   const green = look.green;
+  const details = look.wayside;
+  waysideGround(c, details, visible, year, snowed, look.wet, scale);
   // River: an earth bank, a pale strand, then water that deepens toward a channel that wanders
   // from one side to the other. The current itself is drawn live, over this.
   const river = map.terrain.river, rw = map.terrain.riverWidth;
@@ -528,10 +534,13 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
       c.fill();
     }
   }
+  roadEdges(c, details.verges, visible, year, snowed, scale);
   // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
   if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
   if (groundOnly) return; // The walk supplies its own decks, shadows and everything above ground.
-  if (green) drawVerge(c, green, year, snow, snowed, scale);
+  drawVerge(c, details, year, snow, snowed, scale, visible);
+  drawUnderbrush(c, details, visible, year, snowed, snow, scale);
+  if (green) drawVerge(c, green, year, snow, snowed, scale, visible);
   for (const { A, B, from, to } of look.bridges) {
     c.save(); c.translate(A[0], A[1]); c.rotate(Math.atan2(B[1] - A[1], B[0] - A[0]));
     c.fillStyle = '#2f454433'; c.fillRect(from + 0.1, -0.36, to - from - 0.2, 1.3);
@@ -749,8 +758,8 @@ export function groundPainter(map) {
     look.snow = snow;
     look.wet = wet;
     look.greenBench = world?.landmarks?.some(f => f.key === 'bench');
-    surveyWays(look, map);
     look.parish = parish;
+    surveyWays(look, map);
     look.treads = treadLines(map, world?.wear);
     look.peas = peaRows(world, minute);
     look.stooks = stooksOf(map, minute);
@@ -791,9 +800,9 @@ export function createSurvey(canvas) {
     const key = [map.seed, map.w, map.h, JSON.stringify(map.terrain.fell ?? 0)].join(':');
     if (key !== groundKey) { look = prepare(map); groundKey = key; lastMap = null; }
     if (map !== lastMap) {
+      look.parish = parishLayout(map);
       surveyWays(look, map);
       look.bridges = bridgeDecks(map);
-      look.parish = parishLayout(map);
       look.woods = [...map.trees, ...look.parish.appleTrees].sort((a, b) => a[1] - b[1]);
       lastMap = map;
     }

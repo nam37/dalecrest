@@ -81,19 +81,23 @@ export function greenGround(c, green, ways, bench, year, snow, snowed, wet, scal
   c.restore();
 }
 
-export function drawVerge(c, green, year, snow, snowed, scale) {
+export function drawVerge(c, details, year, snow, snowed, scale, visible) {
   c.save();
-  for (const s of green.stones) {
+  for (const s of details.stones) {
+    if (!visible(s.x, s.y, 0.24) || scale * s.w < 0.65) continue;
     c.beginPath(); c.ellipse(s.x, s.y, s.w, s.h, s.angle, 0, TAU);
     c.fillStyle = snowed(blend('#a3977e', '#ded3b4', s.tint)); c.fill();
     c.strokeStyle = '#65533999'; c.lineWidth = 0.024; c.stroke();
   }
-  if (scale > 6) for (const t of green.tufts) {
+  const greens = ['#617c40', '#829647'].map(tone => blend('#ac8650', tone, year.lush));
+  if (scale > 6) for (const t of details.tufts) {
     const { x, y, h } = t;
+    if (!visible(x, y, 0.4) || (!t.bloom && h * scale < 1.7)) continue;
     c.globalAlpha = 0.78 * (1 - 0.8 * snow);
-    c.strokeStyle = blend('#ac8650', t.tint > 0.5 ? '#617c40' : '#829647', year.lush);
+    c.strokeStyle = greens[t.tint > 0.5 ? 0 : 1];
     c.lineWidth = 0.034; c.beginPath();
-    for (const angle of [-2.36, -1.49, -0.7]) {
+    const lean = (t.tint - 0.5) * 0.76;
+    for (const angle of [-2.46 + lean, -1.57, -0.7 + lean]) {
       c.moveTo(x, y); c.lineTo(x + Math.cos(angle) * h, y + Math.sin(angle) * h);
     }
     c.stroke();
