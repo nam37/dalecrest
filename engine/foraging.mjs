@@ -81,13 +81,13 @@ const outingPreferences = new Map([
   ['alice', fishingPreference],
 ]);
 
-export const enjoysFishing = actor => outingPreferences.get(actor.id)?.job === 'fish';
+export const enjoysFishing = actor => actor.trade === 'fish' || outingPreferences.get(actor.id)?.job === 'fish';
 
 export function preferredOuting(actor, menu) {
   const options = [...menu];
   const seasonal = options.find(([, action]) => action.seasonalForage);
   if (seasonal) return { choice: seasonal[0], reason: seasonal[1].seasonalForage };
-  const preference = outingPreferences.get(actor.id);
+  const preference = actor.trade === 'fish' ? fishingPreference : outingPreferences.get(actor.id);
   if (!preference) return;
   const option = options.find(([, action]) => action.kind === 'work' && action.job === preference.job);
   if (option) return { choice: option[0], reason: option[1].scoutingFishing
@@ -208,7 +208,7 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
       const gather = !gear?.bait, duration = CAST_MINUTES + (gather ? BAIT_MINUTES : 0);
       const banks = fishingBanks(actor, state, duration);
       for (const [rank, { site, scouting }] of banks.entries()) {
-        const score = scouting ? 51 : actor.trade === 'mill' || actor.trade === 'draw' ? 47 : 28;
+        const score = actor.trade === 'fish' ? 55 : scouting ? 51 : actor.trade === 'mill' || actor.trade === 'draw' ? 47 : 28;
         const bait = gather ? 'I can gather bait on the bank before I cast.' : 'I have bait and can cast from the riverbank.';
         const reason = scouting ? 'I wonder if there is a quiet place to cast across the river.' : bait;
         const label = scouting ? 'Looking for a place to fish across the river' : gather ? 'Gathering bait and fishing for supper' : forageJobs.fish.label;

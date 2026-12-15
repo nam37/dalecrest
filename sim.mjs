@@ -5,7 +5,8 @@ import { r2 } from './engine/geom.mjs';
 import { place, placesOf, route, walkingSegment } from './engine/roads.mjs';
 import * as civic from './engine/civic.mjs';
 import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civic-news.mjs';
-import { grownChild, newcomer, wantsNewcomer } from './engine/people.mjs';
+import { grownChild, newcomer, newcomerPlan } from './engine/people.mjs';
+import { recordArrivalFood } from './engine/arrival-food.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
 import { tickSalmon, recordSalmon } from './engine/salmon.mjs';
@@ -298,7 +299,8 @@ function jobCandidate(actor, key, state, perceived, daylight) {
 
 function jobOptions(actor, state, perceived, allFeasible, diagnostics) {
   // When stores run low, anyone can lend a hand in the fields or coppice.
-  const list = [...new Set([actor.trade, 'harvest', 'cut', 'draw'])].filter(key => jobs[key]);
+  // Fishing, including a fisher's own work, goes through the daily outing and weather checks.
+  const list = [...new Set([actor.trade, 'harvest', 'cut', 'draw'])].filter(key => jobs[key] && key !== 'fish');
   const options = [];
   // The fields and the coppice are worked by daylight: from first light until half an hour before sunset.
   const light = nextOutdoorStart(perceived.minute) === perceived.minute;
@@ -1166,11 +1168,12 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   if (minute % 1440 === FEAST_HOURS[0] && feastOf(minute)) emit('feast', 'Dalecrest keeps ' + feastOf(minute) + ' with a feast on the green this afternoon.', [], undefined, 'green');
   tickBarley(world, sky, map.seed);
   const family = minute % 1440 === 540 && arrivingFamily(state, () => random(world));
+  const traveller = !family && minute % 1440 === 540 && newcomerPlan(state);
   if (family) {
     for (const adult of family.adults) registerArrival(state, adult);
     emit('arrival', family.text, family.parents, family.outcome);
-  } else if (minute % 1440 === 540 && wantsNewcomer(state) && random(world) < 0.7) {
-    events.push(arrival(state));
+  } else if (traveller && random(world) < 0.7) {
+    events.push(arrival(state, traveller.trade));
   } else if (minute % 60 === 0 && minute % 1440 >= 480 && minute % 1440 <= 1080 && needsKeeper(state)) {
     events.push(arrival(state, 'keep'));
   }
@@ -1430,6 +1433,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   }
   // Each minute's entries are judged as they happen, so the record is the same however the clock is stepped.
   const recent = events.slice(first);
+  recordArrivalFood(world, recent);
   noteExperiences(actors, minute, recent);
   if (externalActions) {
     // A shift and its outcomes count before deciding whether to repeat it.

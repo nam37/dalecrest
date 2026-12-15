@@ -1,11 +1,12 @@
 // Compare releases from the same { world, actors, map } save. No API key or database needed.
-// node tools/winter-replay.mjs snapshot.json [days=155] [variants=1] [--full-barn] [--without-festival]
+// node tools/winter-replay.mjs snapshot.json [days=155] [variants=1] [--first-variant=0] [--full-barn] [--without-festival]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { estimateActionTokens } from '../action-turns.mjs';
 import { actionBody } from '../decisions.mjs';
 import { shapeActionMenu } from '../engine/action-menu.mjs';
 import { configureHappenings } from '../engine/happenings.mjs';
+import { formatDate } from '../engine/calendar.mjs';
 import { weatherAt } from '../engine/seasons.mjs';
 import { availableActions, locationsOf, startChosen, stepVillage } from '../sim.mjs';
 import { mulberry, standinChoice } from './interest.mjs';
@@ -13,13 +14,15 @@ import { mulberry, standinChoice } from './interest.mjs';
 const args = process.argv.slice(2);
 const fullBarn = args.includes('--full-barn');
 const withoutFestival = args.includes('--without-festival');
-const [file, days = '155', variants = '1', ...extra] = args.filter(arg => !['--full-barn', '--without-festival'].includes(arg));
-assert.ok(file && !extra.length && [days, variants].every(n => Number.isSafeInteger(+n) && +n > 0),
-  'Usage: node tools/winter-replay.mjs snapshot.json [days] [variants] [--full-barn] [--without-festival]');
+const offset = args.find(arg => arg.startsWith('--first-variant='));
+const first = offset ? Number(offset.slice('--first-variant='.length)) : 0;
+const [file, days = '155', variants = '1', ...extra] = args.filter(arg => !['--full-barn', '--without-festival', offset].includes(arg));
+assert.ok(file && !extra.length && Number.isSafeInteger(first) && first >= 0 && [days, variants].every(n => Number.isSafeInteger(+n) && +n > 0),
+  'Usage: node tools/winter-replay.mjs snapshot.json [days] [variants] [--first-variant=N] [--full-barn] [--without-festival]');
 const saved = readFileSync(file, 'utf8');
 const provisioning = new Set(['fish', 'hunt', 'mendPole', 'dressGame', 'cookFish', 'cureFish', 'cookMeat', 'smokeMeat']);
 
-for (let variant = 0; variant < +variants; variant++) {
+for (let variant = first; variant < first + Number(variants); variant++) {
   const state = JSON.parse(saved), { world, map } = state;
   if (fullBarn) world.supplies.grain = world.capacity.grain;
   if (withoutFestival) {
@@ -34,7 +37,7 @@ for (let variant = 0; variant < +variants; variant++) {
     flourMilled: 0, flourBaked: 0, loavesStocked: 0, emptyBreadMinutes: 0, emptyWithoutFlour: 0,
     emptyWithFlourAndWood: 0, preservedFullMinutes: 0, preservedPeak: 0, curedFishStocked: 0, curedFishTurnedAway: 0,
     fishingTrips: 0, netTrips: 0, salmonPortions: 0, huntingTrips: 0, fishLanded: 0, gameTaken: 0, provisioningMinutes: 0,
-    adultMinutes: 0, hunger70: 0, hunger85: 0, missedBreakfasts: 0,
+    adultMinutes: 0, hunger70: 0, hunger85: 0, missedBreakfasts: 0, arrivals: [], departures: [],
     coldHearthMornings: 0, minutesWithoutWood: 0, decisions: 0, estimatedTokens: 0,
     festival: { enabled: !withoutFestival, menus: 0, minutes: 0, kept: 0, outcomes: {} } };
   for (let i = 0; i < +days * 1440; i++) {
@@ -44,7 +47,13 @@ for (let variant = 0; variant < +variants; variant++) {
       if (action.kind === 'festival') totals.festival.minutes++;
     }
     const events = stepVillage(state, { minutes: 1, externalActions: true });
-    for (const { outcome } of events) {
+    for (const { outcome, type, actorIds } of events) {
+      if (type === 'arrival') totals.arrivals.push({ date: formatDate(world.minute),
+        trades: actorIds.map(id => state.actors.find(actor => actor.id === id)?.trade) });
+      // "departed" below checks the starting cohort. Also follow people who joined on the way.
+      if (outcome?.life === 'left' || outcome?.life === 'died') totals.departures.push({
+        date: formatDate(world.minute), id: actorIds[0], how: outcome.how,
+      });
       if (outcome?.festival) {
         const { task, keptPlan } = outcome.festival, { outcomes } = totals.festival;
         outcomes[task] = (outcomes[task] ?? 0) + 1;

@@ -1,0 +1,198 @@
+// A traveller eats from the day they arrive. Count only meals that can reach the
+// table in time, without changing the stock counts residents use for other decisions.
+import { VILLAGE_DAY_MINUTES as DAY, breadJobs, leatherJobs, materialJobs, provisionJobs, wildFoodCommodities } from './commodities.mjs';
+import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute } from './nutrition.mjs';
+import { tooIll } from './lives.mjs';
+import { placesOf } from './roads.mjs';
+import { salmonSeason } from './salmon.mjs';
+import { chill, dayTemp, fuelPerHearth, weatherAt } from './seasons.mjs';
+import { standingProduce } from './smallholding.mjs';
+import { daysToHarvest, keepStores, ripeningOn } from './stores.mjs';
+import { wildAvailable } from './wild-forage.mjs';
+import { repairLoss, restDay } from './workday.mjs';
+
+const HISTORY = 14, MIN_HISTORY = 7, CREDIT = 0.5;
+const READY_DAYS = 3, EMERGENCY_DAYS = 1, MARGIN = 20;
+const wildFoods = Object.keys(wildFoodCommodities).filter(item => HUNGER[item]);
+const inputs = ['wood', 'grain', 'fish', 'game', 'peas', 'apples', ...wildFoods];
+const dayOf = minute => Math.floor(minute / DAY);
+const add = (row, key, amount) => { row[key] = (row[key] || 0) + amount; };
+
+// A bounded part of the save. Include blank days, exclude the first partial day
+// after an upgrade and never infer a delivery from an unfinished or turned-away load.
+export function recordArrivalFood(world, events) {
+  const { minute } = world, day = dayOf(minute);
+  let history = world.arrivalFoodHistory;
+  if (history?.minute !== minute - 1) history = world.arrivalFoodHistory = { days: [], start: minute };
+  history.minute = minute;
+  if (history.days.at(-1)?.day !== day) {
+    history.days.push({ day });
+    if (history.days.length > HISTORY + 1) history.days.shift();
+  }
+  const row = history.days.at(-1);
+  for (const { type, outcome } of events) {
+    if (!outcome) continue;
+    if (outcome.foodReserve && (outcome.hungryAdults || outcome.missedBreakfasts || outcome.foodReserve.readyDays < EMERGENCY_DAYS)) {
+      row.shortage = true;
+    }
+    const losses = outcome.spoiled ?? outcome.larderSpoiled;
+    if (losses) for (const [item, amount] of Object.entries(losses)) add(row, item + 'Lost', amount);
+    if (type !== 'work' || outcome.status !== 'completed') continue;
+    if (outcome.job === 'fish' && !outcome.salmonNet) add(row, 'casts', 1);
+    for (const [item, amount] of Object.entries(outcome.stockDelta ?? {})) {
+      if (amount > 0 && inputs.includes(item)) add(row, item === 'fish' && outcome.salmonNet ? 'salmon' : item, amount);
+    }
+  }
+}
+
+function recentFood(world) {
+  const history = world.arrivalFoodHistory, day = dayOf(world.minute);
+  // The check runs before the current minute's events are committed.
+  const rows = history && (history.minute === world.minute || history.minute === world.minute - 1) ? history.days : [];
+  const complete = rows.filter(row => row.day < day && row.day * DAY >= history.start);
+  const count = complete.length, enough = count >= MIN_HISTORY;
+  const total = key => complete.reduce((sum, row) => sum + (row[key] || 0), 0);
+  const average = key => enough ? CREDIT * total(key) / count : 0;
+  const rates = Object.fromEntries(inputs.map(item => [item, Math.max(0, average(item) - average(item + 'Lost'))]));
+  rates.salmon = Math.max(0, average('salmon') - Math.max(0, average('fishLost') - average('fish')));
+  // Losses at the hall are shared across catches. A fisher earns credit for one
+  // ordinary cast, including empty trips in the denominator.
+  const casts = total('casts');
+  const perCast = casts >= MIN_HISTORY ? Math.min(CREDIT * fish.makes.fish, rates.fish * count / casts) : 0;
+  return { count, rates, perCast, cookedLost: average('cookedLost'), meatLost: average('meatLost'),
+    shortage: rows.some(row => row.day >= day - 2 && row.shortage) };
+}
+
+const { mill, bake } = breadJobs;
+const { cookFish, fish } = provisionJobs;
+const meatPerGame = leatherJobs.dressGame.makes.meat;
+const nonNegative = n => Math.max(0, n);
+
+// Allow four shifts per worker and up to six per working site, respecting the
+// queue and the smaller batches from a worn mill or oven. Never round up inputs.
+function batches(sites, workers, output, available) {
+  let made = 0, used = 0;
+  for (const loss of sites) {
+    const shifts = Math.min(6, workers * 4 - used, available - used);
+    if (shifts <= 0) break;
+    made += shifts * (output - loss);
+    used += shifts;
+  }
+  return { made, used };
+}
+
+function forecast(state, recent, reserve) {
+  const { actors, map, world } = state, { capacity, supplies, minute } = world;
+  const able = actors.filter(actor => !tooIll(actor));
+  const millers = able.filter(actor => actor.trade === 'mill').length;
+  const bakers = able.filter(actor => actor.trade === 'bake').length;
+  const sites = kind => placesOf(map, kind).map(p => repairLoss(world, p.id)).filter(Number.isFinite).sort();
+  const mills = sites('mill'), ovens = sites('oven'), fields = sites('field').length;
+  const hall = sites('hall').length > 0, wood = sites('wood').length > 0, bank = sites('fishing').length > 0;
+  const garden = sites('garden').length > 0, orchard = sites('orchard').length > 0;
+  const patches = placesOf(map, 'wildPatch').filter(site => wildFoods.includes(site.crop));
+  const hearths = new Set([...actors.map(a => a.home), 'hall']).size;
+  const dailyAdults = temp => (actors.length + 1) * DAY * hungerPerMinute(chill(temp));
+  const children = reserve.dailyNeed - dailyAdults(dayTemp(minute, map.seed));
+  const days = daysToHarvest(minute) + MARGIN;
+  const { rates } = recent;
+  const rawBatches = Math.floor(supplies.fish / cookFish.takes.fish)
+    + Math.floor((supplies.meat + supplies.game * meatPerGame) / provisionJobs.cookMeat.takes.meat)
+    + Math.floor(supplies.mutton / provisionJobs.cookMutton.takes.mutton);
+  const game = wood ? Math.min(capacity.game, able.length, rates.game) : 0;
+  const meat = Math.min(capacity.meat, nonNegative(game * meatPerGame - recent.meatLost));
+  // Picking the same peas twice cannot help a later day. Produce and the
+  // weather are shared by all trials because no specialist changes them.
+  const picked = { peas: 0, apples: 0 };
+  const calendar = Array.from({ length: days }, (_, i) => {
+    const when = minute + i * DAY, temp = dayTemp(when, map.seed), sky = weatherAt(when, map.seed);
+    const crop = standingProduce(world.smallholding, when);
+    let produce = wildFoods.reduce((points, item) => {
+      const available = patches.filter(site => site.crop === item).reduce((sum, site) =>
+        sum + wildAvailable({ minute: when, wildPatches: world.wildPatches }, site), 0);
+      return points + HUNGER[item] * Math.min(rates[item], available, capacity[item], able.length);
+    }, 0);
+    for (const item of ['peas', 'apples']) {
+      if (item === 'peas' ? !garden : !orchard) continue;
+      const amount = Math.min(rates[item], nonNegative(crop[item] - picked[item]), able.length, capacity[item]);
+      picked[item] += amount;
+      produce += amount * HUNGER[item];
+    }
+    return { need: children + dailyAdults(temp), fuel: hearths * fuelPerHearth(temp), work: !restDay(when),
+      grain: Math.min(rates.grain, fields * ripeningOn(when, map.seed, sky)), produce,
+      fishing: bank && sky.snow < 0.55, salmon: salmonSeason(when) ? rates.salmon : 0 };
+  });
+  return trade => {
+    // The projected barn is private to this trial, including its grain loss.
+    const barn = { supplies: { grain: supplies.grain }, grainLoss: world.grainLoss, pets: world.pets };
+    let flour = supplies.flour, fuel = supplies.wood, bread = supplies.bread;
+    let other = reserve.readyDays * reserve.dailyNeed - bread * HUNGER.bread;
+    let minimum = reserve.readyDays;
+    const points = { bread: 0, provisions: 0, produce: 0 };
+    for (const [i, day] of calendar.entries()) {
+      // Credit half a specialist's work from tomorrow. A second fisher cannot add a second net.
+      const extra = job => i > 0 && job === trade ? CREDIT : 0;
+      keepStores(barn);
+      if (day.work) {
+        if (wood) fuel = Math.min(capacity.wood, fuel + Math.min(rates.wood, able.length * materialJobs.cut.makes.wood)
+          + extra('cut') * materialJobs.cut.makes.wood);
+        barn.supplies.grain = Math.min(capacity.grain, barn.supplies.grain + Math.min(day.grain, able.length * breadJobs.harvest.makes.grain));
+        const ground = batches(mills, millers + extra('mill'), mill.makes.flour,
+          Math.floor(Math.min(barn.supplies.grain / mill.takes.grain, (capacity.flour - flour) / mill.makes.flour)));
+        flour += ground.made;
+        barn.supplies.grain -= ground.used * mill.takes.grain;
+      }
+      fuel = nonNegative(fuel - day.fuel);
+      let loaves = 0;
+      if (day.work) {
+        const baked = batches(ovens, bakers + extra('bake'), bake.makes.bread,
+          Math.floor(Math.min(flour / bake.takes.flour, fuel / bake.takes.wood, (capacity.bread - bread) / bake.makes.bread)));
+        loaves = baked.made;
+        bread += loaves;
+        flour -= baked.used * bake.takes.flour;
+        fuel -= baked.used * bake.takes.wood;
+      }
+      // Grain, catch and game enter once, at the table. Today's raw stores get
+      // one chance to be cooked. Later catches share the hall, wood and shelf space.
+      const catchToday = day.fishing ? Math.min(capacity.fish, able.length * fish.makes.fish + day.salmon,
+        rates.fish + day.salmon + (extra('fish') ? recent.perCast : 0)) : 0;
+      const expected = catchToday / cookFish.takes.fish + meat / provisionJobs.cookMeat.takes.meat;
+      const cookedBatches = hall ? Math.min(Math.floor(capacity.cooked / cookFish.makes.cooked), able.length,
+        Math.floor(fuel / cookFish.takes.wood), i ? expected : rawBatches) : 0;
+      fuel -= cookedBatches * cookFish.takes.wood;
+      const cooked = nonNegative(cookedBatches * cookFish.makes.cooked - recent.cookedLost) * HUNGER.cooked;
+      points.bread += loaves * HUNGER.bread;
+      points.provisions += cooked;
+      points.produce += day.produce;
+      // Eat perishables first. Today's surplus catch cannot be carried into winter.
+      other -= nonNegative(day.need - cooked - day.produce);
+      if (other < 0) {
+        bread += other / HUNGER.bread;
+        other = 0;
+      }
+      minimum = Math.min(minimum, (other + bread * HUNGER.bread) / day.need);
+      if (!Number.isFinite(minimum) || minimum < EMERGENCY_DAYS) return { safe: false, days, shortOnDay: i + 1, minimum, points };
+    }
+    return { safe: true, days, minimum, points };
+  };
+}
+
+export function assessArrivalFood(state) {
+  const { actors, world, map } = state;
+  const reserve = foodReserve(state, chill(dayTemp(world.minute, map.seed)), 1);
+  const recent = recentFood(world);
+  const base = { readyDays: reserve.readyDays, commonDays: reserve.hallDays + reserve.storehouseDays,
+    historyDays: recent.count, safe: false };
+  if (recent.shortage || actors.some(a => a.needs.hunger >= HUNGRY_AT_DAWN)) return { ...base, reason: 'hunger' };
+  if (base.readyDays < READY_DAYS || base.commonDays < EMERGENCY_DAYS) return { ...base, reason: 'reserve' };
+  const trial = forecast(state, recent, reserve);
+  const ordinary = trial();
+  if (ordinary.safe) return { ...base, ...ordinary, reason: 'sufficient' };
+  if (recent.count >= MIN_HISTORY) {
+    for (const trade of ['bake', 'mill', 'cut', 'fish']) {
+      const assisted = trial(trade);
+      if (assisted.safe) return { ...base, ...assisted, trade, reason: 'specialist' };
+    }
+  }
+  return { ...base, ...ordinary, reason: 'shortfall' };
+}

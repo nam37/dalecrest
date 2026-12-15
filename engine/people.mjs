@@ -4,7 +4,7 @@ import { placesOf } from './roads.mjs';
 import { dist } from './geom.mjs';
 import { fieldsFeed } from './civic.mjs';
 import { dateOf } from './calendar.mjs';
-import { daysToHarvest, foodDays, mouths } from './stores.mjs';
+import { assessArrivalFood } from './arrival-food.mjs';
 import { NAMES, sexOfName, YEAR } from './lives.mjs';
 import { createAppearance } from './appearance.mjs';
 import { COBBLER_PRACTICE_TO_TRAIN } from './footwear.mjs';
@@ -33,6 +33,7 @@ const TRADES = {
   weave: ['home', ['Weaver', 'Spinner'], 'Set up a loom that pays its way', 'carried a spindle the whole road and never stopped turning it'],
   mend: ['hall', ['Carpenter', 'Thatcher'], 'Leave every roof in Dalecrest sounder than I found it', 'learned to cut a joint that needs no nail'],
   draw: ['well', ['Water carrier'], 'Keep every barrel in the village full', 'has a yoke worn smooth to the shape of one pair of shoulders'],
+  fish: ['fishing', ['Fisher'], 'Bring a steady catch to the hall', 'grew up reading the shallows and mending lines'],
   keep: ['storehouse', ['Storekeeper'], 'Keep the storehouse honest and tell the village what is running short', 'kept the tally sticks at a priory grange and can count a shelf at a glance'],
 };
 
@@ -44,26 +45,26 @@ function shortestTrade(state, random) {
   };
   let best = null, lack = -Infinity;
   // The storehouse sends for its own keeper. A traveller looking for work takes up another trade.
-  for (const trade of Object.keys(TRADES).filter(t => t !== 'keep')) {
+  for (const trade of Object.keys(ideal)) {
     const value = ideal[trade] - actors.filter(a => a.trade === trade).length + random() * 0.9;
     if (value > lack) { lack = value; best = trade; }
   }
   return best;
 }
 
-export function wantsNewcomer(state) {
+export function newcomerPlan(state) {
   const { world, actors, map } = state, pop = actors.length;
   // Word of a small village with spare bread travels fast; a larger one fills more slowly.
-  if (pop >= POPULATION_LIMIT || world.minute - world.lastArrival < 1440 * (2 + 0.75 * Math.max(0, pop - 8)) - 60) return false;
+  if (pop >= POPULATION_LIMIT || world.minute - world.lastArrival < 1440 * (2 + 0.75 * Math.max(0, pop - 8)) - 60) return null;
   // The hall has two beds for lodgers. A storekeeper sleeps at the storehouse.
-  if (actors.filter(a => a.home === 'hall').length > 1) return false;
+  if (actors.filter(a => a.home === 'hall').length > 1) return null;
   // Nobody takes to the roads between November and February.
-  if (!travelSeason(world.minute)) return false;
-  // Travellers stay where there is bread on the table, food in store to see one more to the next harvest
-  // with a margin, and land enough to feed them.
-  return world.supplies.bread >= pop * 0.75 && foodDays(world, mouths(state) + 1) >= daysToHarvest(world.minute) + 20
-    && fieldsFeed(map) >= pop + 1;
+  if (!travelSeason(world.minute) || world.supplies.bread < pop * 0.75 || fieldsFeed(map) < pop + 1) return null;
+  const food = assessArrivalFood(state);
+  return food.safe ? food : null;
 }
+
+export const wantsNewcomer = state => Boolean(newcomerPlan(state));
 
 // A child of the village who has come of age, ready to take up a trade beside their household.
 export function grownChild(state, child, home, random) {

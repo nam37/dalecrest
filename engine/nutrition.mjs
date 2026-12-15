@@ -40,7 +40,7 @@ export function relieveHunger(actor, points) {
   return relief;
 }
 
-export function foodReserve({ world, actors }, cold) {
+export function foodReserve({ world, actors }, cold, extraAdults = 0) {
   const { supplies, minute } = world;
   let larders = 0, children = 0;
   for (const cottage of Object.values(world.cottages || {})) {
@@ -56,7 +56,7 @@ export function foodReserve({ world, actors }, cold) {
     + supplies.mutton * yieldPer('cookMutton', 'mutton', 'cooked');
   const unprepared = (supplies.grain * LOAVES.grain + supplies.flour * LOAVES.flour) * HUNGER.bread
     + meals * HUNGER.cooked;
-  const dailyNeed = actors.length * 1440 * hungerPerMinute(cold) + children * CHILD_NEED;
+  const dailyNeed = (actors.length + extraAdults) * 1440 * hungerPerMinute(cold) + children * CHILD_NEED;
   const days = points => dailyNeed ? points / dailyNeed : null;
   return { minute, dailyNeed, hallDays: days(hall), storehouseDays: days(storehouse), larderDays: days(larders),
     readyDays: days(hall + storehouse + larders), unpreparedDays: days(unprepared) };

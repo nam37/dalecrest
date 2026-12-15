@@ -9,7 +9,7 @@
 
 ## State of the plan
 
-**Reviewed 12 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
+**Reviewed 15 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
 
 | Stage | State | Done | Under way | Not begun |
 | --- | --- | ---: | ---: | ---: |
@@ -25,7 +25,7 @@
 | 3f. Foraging and household trades | Four trades built, flax proposed | 6 | 0 | 1 |
 | 3g. Commodity catalog and bread chain | Existing supplies migrated. Seasonal food editor in testing | 1 | 4 | 0 |
 | 3h. Stamina and morale | Meters, backfill and resident choices implemented | 3 | 0 | 0 |
-| 3i. Winter food and the salmon run | Winter changes on main, further measurements under way | 2 | 1 | 0 |
+| 3i. Winter food and the salmon run | Winter changes on main, arrival forecast tested locally | 3 | 1 | 0 |
 | 4. Voices: competing interests and the moot | Built, awaiting a live moot | 5 | 0 | 0 |
 | 4a. Lead characters | Songwriting live, evening plans recorded | 5 | 1 | 2 |
 | 5. Worth watching | In hand | 8 | 0 | 0 |
@@ -35,7 +35,7 @@
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 97 | 18 | 30 |
+| All stages | | 98 | 18 | 30 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -477,9 +477,20 @@ Done when the migrated bread chain agrees with its baseline, `/admin` can accoun
 
 - [x] **Give fishing a winter role.** From 12 November through Christmas one shared net can go out once a day. Snow, room in the hall and a variable run matter. An empty net is possible. Cure four available fish together, reserve shelf space and count the delivery once.
 - [x] **Protect the route to a meal.** Conserve full portions, offer ways to replenish the stores, use hot embers for another batch and keep cottage fuel and children's breakfasts in view.
+- [x] **Check whether another resident can eat.** [The traveller assessment](../engine/arrival-food.mjs) counts shared stores and larders, discounts seasonal deliveries, and checks the labour, fuel and space to turn ingredients into meals. A useful trade can close a shortfall only if the traveller takes that trade. Recent hardship and the emergency reserve take priority. [Tests](../arrival-food.test.mjs) cover the food checks and a fisher arriving at the hall.
 - [ ] **Measure survival and hardship.** Under way. Follow the seasonal catch in the Chronicle. Compare missed breakfasts, time at hunger 85 or above, cold hearths, departures, deliveries and action costs through the spring harvest. Check actual decisions after rollout.
 
 In three matched 165-day replays from 3 November 1312, the winter update reduced missed child breakfasts from 1,297 to 147 in total and all 18 starting adults stayed in each run. Adding the first decision changes raised missed breakfasts to 216. A trial that preserved meal choices brought that to 184. These are local runs using scripted decisions. They measure the combined changes and cannot isolate the contribution of the net or predict Luna's choices.
+
+**Traveller comparison · 15 December 2026.** Nine pairs of [local replays](../tools/winter-replay.mjs) compared the stored food rule in `ea12547` with the forecast. Both sides used the same starting village and scripted choices with variants 0–2. The table totals three runs for each starting condition. Traveller counts exclude designated storekeepers. Severe hunger measures the share of all adult minutes at hunger 85 or above.
+
+| Starting village | Travellers, old → new | Missed breakfasts, old → new | Severe hunger, old → new |
+| --- | ---: | ---: | ---: |
+| 16 November, 18 adults and 8 children, 165 days | 0 → 0 | 187 → 187 | 0.623% → 0.623% |
+| Same save with 640 grain in the barn | 0 → 0 | 158 → 158 | 0.227% → 0.227% |
+| 21 August, eight adults, 235 days | 9 → 8 | 0 → 0 | 0.132% → 0.127% |
+
+The November runs used a public snapshot without private histories. No traveller arrived through 30 April under either rule. The August case deliberately tested a village where another fisher could make a difference. It started with 26 loaves, 18 preserved portions, 16 grain, 8 flour and 30 wood, and two weeks of daily deliveries of ten wood, two fish from one cast and one game animal. A fisher arrived on the first day in all three forecast runs. Severe hunger rose slightly in one pair and fell in two. Every starting adult stayed. The seven departures under the old rule and five under the new one were all attributed to waiting for housing. These comparisons test the decision under specific conditions. They cannot establish a general survival benefit or predict live choices.
 
 ### Stage 4. Voices: competing interests and the moot (L)
 

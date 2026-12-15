@@ -60,22 +60,31 @@ const daysSinceSown = (garden, minute) => garden.sownAt == null ? Infinity : min
 const peaYield = garden => garden.tended ? farmJobs.harvestPeas.maximumOutput.peas : 4;
 const peaRipe = garden => garden.late ? LATE_PEAS_RIPE : PEAS_RIPE;
 const peaEnds = garden => peaRipe(garden) + (garden.late ? LATE_PEAS_LAST : PEAS_LAST);
+// Only fruit already set and peas already sown can be counted towards a future meal.
+export function standingProduce(holding, minute, { month, year } = dateOf(minute)) {
+  const garden = holding?.garden, fruit = holding?.orchard?.fruit;
+  const age = garden && daysSinceSown(garden, minute);
+  return {
+    peas: garden && age >= peaRipe(garden) && age < peaEnds(garden) ? Math.max(0, peaYield(garden) - garden.picked) : 0,
+    apples: month <= 10 && fruit?.year === year && minute >= fruit.readyAt ? fruit.remaining : 0,
+  };
+}
 const latePlanting = month => month === 7 || month === 8;
 const roomForOrchard = orchard => orchard.trees + orchard.saplings.length < (orchard.fruit?.remaining === 0 ? 6 : 4);
 
 // Used both when making a menu and when a shift finishes. Another worker may have got there first.
-function ready(world, job, { month, year }) {
+function ready(world, job, date) {
+  const { month, year } = date;
   const { minute, smallholding: { garden, orchard, flock }, supplies } = world;
   const age = daysSinceSown(garden, minute);
   switch (job) {
     case 'sowPeas': return ((month >= 3 && month <= 6) || (latePlanting(month) && garden.lateSownYear !== year))
       && (age >= peaEnds(garden) || garden.picked >= peaYield(garden));
     case 'tendPeas': return age >= 10 * DAY && age < peaRipe(garden) && !garden.tended;
-    case 'harvestPeas': return age >= peaRipe(garden) && age < peaEnds(garden) && garden.picked < peaYield(garden) && room(world, 'peas') > 0;
+    case 'harvestPeas': return standingProduce(world.smallholding, minute, date).peas > 0 && room(world, 'peas') > 0;
     case 'plantApple': return (month === 3 || month === 11) && roomForOrchard(orchard);
     case 'pruneApples': return (month === 2 || month === 3) && orchard.trees > 0 && orchard.prunedYear !== year;
-    case 'harvestApples': return month <= 10 && orchard.fruit?.year === year && minute >= orchard.fruit.readyAt
-      && orchard.fruit.remaining > 0 && room(world, 'apples') > 0;
+    case 'harvestApples': return standingProduce(world.smallholding, minute, date).apples > 0 && room(world, 'apples') > 0;
     case 'tendSheep': return sheepCount(flock) > 0 && minute - flock.lastTended >= 6 * DAY;
     case 'cutHay': return month >= 6 && month <= 9 && supplies.hay < winterHayTarget(world);
     case 'takeMutton': return flock.spare > 0 && room(world, 'mutton') >= farmJobs.takeMutton.actualOutput.mutton && supplies.mutton === 0;
