@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { Box3, Color, Matrix4, Scene, Vector3 } from 'three';
+import { createAppearance } from './engine/appearance.mjs';
+import { portraitFeatures } from './public/portrait.js';
+import { aprons } from './public/resident-pose.js';
+import { petCoats } from './public/pets.js';
+
+// Resolve the same URLs as the Walk entry point without a running village.
+const root = new URL('./', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`
+  export async function resolve(spec, context, next) {
+    if (spec === '/vendor/three.module.min.js') return next('three', context);
+    if (spec.startsWith('/engine/')) return next(${JSON.stringify(root)} + spec.slice(1), context);
+    if (spec.startsWith('/') && context.parentURL?.startsWith(${JSON.stringify(root)})) return next(${JSON.stringify(root)} + 'public' + spec, context);
+    return next(spec, context);
+  }`));
+const { figureKey, makeFigure, poseFigure } = await import('./public/figure.js');
+const { makeDog, poseDog } = await import('./public/walk-dog.js');
+const { makeCat, poseCat } = await import('./public/walk-cat.js');
+const { makeLivestock, poseLivestock } = await import('./public/walk-livestock.js');
+const { riverModels } = await import('./public/walk-salmon.js');
+
+// Only the painted material needs a canvas. Geometry and joint transforms are real Three objects.
+function withCanvas(t) {
+  const context = { fillRect() {}, beginPath() {}, moveTo() {}, quadraticCurveTo() {}, stroke() {}, ellipse() {}, arc() {}, fill() {} };
+  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  t.after(() => { delete globalThis.document; });
+}
+
+function bounds(model) {
+  const box = new Box3(), point = new Vector3();
+  model.updateMatrixWorld();
+  model.traverseVisible(m => {
+    if (!m.isMesh) return;
+    for (let i = 0; i < m.geometry.attributes.position.count; i++) {
+      box.expandByPoint(m.getVertexPosition(i, point).applyMatrix4(m.matrixWorld));
+    }
+  });
+  return box;
+}
+
+test('Walk follows the saved portrait profile even when the roster or actor id changes', t => {
+  withCanvas(t);
+  const appearance = createAppearance({ id: 'agnes' });
+  const actor = { id: 'agnes', appearance };
+  const other = { ...actor, appearance: { ...appearance, seed: 'mabel' } };
+  const face = (a, index) => makeFigure(a, index).userData.rig.head.children.find(m => m.material.map);
+  const agnes = face(actor, 0), mabel = face(other, 1);
+  assert.deepEqual(agnes.geometry.attributes.position.array, face({ id: 'new-id', appearance }, 7).geometry.attributes.position.array);
+  assert.equal(agnes.material.color.getHexString(), appearance.skin[0].slice(1));
+  assert.ok(portraitFeatures(other).chin > portraitFeatures(actor).chin);
+  assert.ok(bounds(mabel).min.y < bounds(agnes).min.y, 'the longer chin survives identical colours and headwear');
+  assert.notEqual(agnes.material.map, mabel.material.map, 'only one of these faces has freckles');
+  assert.equal(portraitFeatures({ id: 'thomas', sex: 'm' }).stubble, true);
+  assert.equal(portraitFeatures({ id: 'thomas', sex: 'm', child: true }).stubble, false);
+  for (const change of [{ child: true }, { trade: 'mill' }, { sex: 'm' }, { appearance: other.appearance }]) {
+    assert.notEqual(figureKey(actor), figureKey({ ...actor, ...change }));
+  }
+  assert.notEqual(figureKey({ id: 'agnes' }), figureKey({ id: 'agnes', arrived: 900 }));
+});
+
+test('saved hair, fabric, headwear and trade apron appear on the meshes', t => {
+  withCanvas(t);
+  const appearance = { ...createAppearance({ id: 'hugh' }), headwear: 'bare' };
+  const actor = { id: 'visitor', appearance, trade: 'bake' };
+  const { head, body, tunic } = makeFigure(actor, 3).userData.rig;
+  function uses(mesh, hex) {
+    const colors = mesh.geometry.attributes.color, color = new Color();
+    for (let i = 0; i < colors.count; i++) {
+      if (color.fromBufferAttribute(colors, i).getHexString() === hex.slice(1)) return true;
+    }
+    return false;
+  }
+  assert.ok(uses(body, appearance.cloth[0]));
+  assert.ok(uses(tunic, aprons.bake));
+  assert.ok(head.children.some(m => m.geometry.attributes.color && uses(m, appearance.hair[0])));
+  const hat = makeFigure({ ...actor, appearance: { ...appearance, headwear: 'straw' } }, 3).userData.rig.head;
+  assert.ok(bounds(hat).max.z > bounds(head).max.z, 'the brim extends past the hair');
+});
+
+test('a villager can sit, swing, walk and return to work with the same rig', t => {
+  withCanvas(t);
+  const figure = makeFigure({ id: 'mabel', trade: 'bake' }, 1), rig = figure.userData.rig;
+  const pose = state => poseFigure(figure, { now: 1000, dt: 1, moving: false, gone: 0, ...state });
+  pose({});
+  const standing = bounds(figure);
+  assert.ok(Math.abs(standing.min.y) < 0.001);
+  for (const seated of ['bench', 'swing', 'wellseat']) {
+    pose({ seated });
+    const sitting = bounds(figure);
+    assert.ok(sitting.max.y < standing.max.y - 0.05);
+    assert.ok(Math.abs(sitting.min.y) < 0.005);
+    assert.ok(rig.lap.visible && !rig.tunic.visible);
+  }
+  for (let i = 0; i < 16; i++) {
+    pose({ moving: true, gone: i * Math.PI / 72 });
+    assert.ok(Math.abs(bounds(figure).min.y) < 0.001, 'one boot touches the ground through each step');
+  }
+  pose({ moving: true, gone: 0.1, carry: 'basket' });
+  assert.ok(!rig.lap.visible && rig.tunic.visible);
+  assert.ok(rig.tunic.morphTargetInfluences[0] > 0);
+  pose({ working: true, job: 'bake' });
+  assert.equal(rig.held, 'peel');
+  assert.equal(rig.tools.get('peel').parent, rig.arms[0].elbow);
+  assert.equal(rig.tools.get('basket').visible, false);
+  pose({});
+  assert.deepEqual(bounds(figure), standing);
+});
+
+test('dogs keep their paws on the ground at rest and trot in diagonal pairs', () => {
+  for (const coat of petCoats.dog) {
+    const dog = makeDog(coat);
+    poseDog(dog, { lying: false }, 1200, true);
+    const standing = bounds(dog.animal);
+    assert.ok(Math.abs(standing.min.y) < 0.001);
+    poseDog(dog, { lying: true }, 2400, false);
+    const resting = bounds(dog.animal);
+    assert.ok(Math.abs(resting.min.y) < 0.002 && resting.max.y < standing.max.y);
+    assert.ok(dog.paws.visible && resting.max.x > 0.15);
+    poseDog(dog, { moving: true, gone: 0.05 }, 3200, false);
+    assert.equal(dog.paws.visible, false);
+    const angles = dog.legs.map(leg => leg.rotation.z);
+    assert.ok(angles[0] > 0 && angles[0] === angles[3] && angles[1] === -angles[0] && angles[2] === angles[1]);
+    poseDog(dog, { moving: true, gone: 0.07 }, 4100, true);
+    assert.deepEqual(bounds(dog.animal), standing);
+  }
+});
+
+test('cats tuck their feet and tail on the doorstep and use a four-beat walk at night', () => {
+  for (const coat of petCoats.cat) {
+    const cat = makeCat(coat);
+    poseCat(cat, { lying: true }, 0, true);
+    const resting = bounds(cat.animal);
+    assert.ok(Math.abs(resting.min.y) < 0.001);
+    assert.ok(cat.paws.visible && !cat.tail.visible && cat.legs.every(l => !l.visible));
+    poseCat(cat, { moving: false }, 0, true);
+    const standing = bounds(cat.animal);
+    assert.ok(standing.max.y > resting.max.y && standing.min.x < resting.min.x);
+    assert.ok(!cat.paws.visible && cat.tail.visible && cat.legs.every(l => l.visible));
+    for (let i = 0; i < 16; i++) {
+      poseCat(cat, { moving: true, gone: i * Math.PI / 192 }, i * 100, false);
+      assert.ok(Math.abs(bounds(cat.animal).min.y) < 0.001, 'a paw stays grounded');
+    }
+    assert.equal(new Set(cat.legs.map(l => l.rotation.z)).size, 4);
+    poseCat(cat, { moving: true, gone: 0.2 }, 3100, true);
+    assert.deepEqual(bounds(cat.animal), standing);
+    poseCat(cat, { lying: true }, 4300, true);
+    assert.deepEqual(bounds(cat.animal), resting);
+  }
+});
+
+test('grazers reach the grass and keep their supporting hooves planted through every step', t => {
+  withCanvas(t);
+  for (const kind of ['sheep', 'ram', 'lamb', 'cattle', 'ox', 'pony']) {
+    const model = makeLivestock(kind);
+    model.animal.traverse(m => {
+      if (m.isMesh) for (const attr of Object.values(m.geometry.attributes)) assert.ok(attr.array.every(Number.isFinite), kind);
+    });
+    poseLivestock(model, {}, 0, true);
+    const standing = bounds(model.animal);
+    assert.ok(bounds(model.head).min.y > 0.1, kind);
+    poseLivestock(model, { graze: 1 }, 1700, false);
+    model.animal.updateMatrixWorld();
+    const reach = bounds(model.head).min.y;
+    assert.ok(reach > 0 && reach < 0.012, kind + ' muzzle at ' + reach);
+    for (let i = 0; i < 16; i++) {
+      poseLivestock(model, { moving: true, gone: i * Math.PI / 128 }, i * 80, false);
+      assert.ok(Math.abs(bounds(model.animal).min.y) < 0.001, kind);
+    }
+    poseLivestock(model, { moving: true, gone: 0.1 }, 2200, true);
+    assert.deepEqual(bounds(model.animal), standing, 'reduced motion resets the whole rig');
+  }
+});
+
+test('the pack comes off when the pony stops to graze', () => {
+  const pony = makeLivestock('pony', 1);
+  poseLivestock(pony, { laden: true }, 0, true);
+  const packed = bounds(pony.animal);
+  poseLivestock(pony, { graze: 1, laden: false }, 0, true);
+  assert.equal(pony.load.visible, false);
+  assert.ok(bounds(pony.animal).max.z < packed.max.z);
+  poseLivestock(pony, { laden: true }, 0, true);
+  assert.deepEqual(bounds(pony.animal), packed);
+});
+
+test('seasonal river meshes fit the peak run, the catch and the gulls, and clear between frames', () => {
+  const scene = new Scene(), render = riverModels(scene, () => 0);
+  const root = scene.children[0], bank = { x: 2, y: 3 };
+  const run = { poles: bank, baskets: bank, rack: { ...bank, count: 6 }, basket: 8, t: 1, drying: true,
+    fish: Array.from({ length: 26 }, (_, i) => ({ ...bank, angle: i, pitch: 0.6, wag: 0.9, height: i ? 0 : 0.2 })),
+    splashes: [{ ...bank, age: 0.2 }], gulls: [0, 1, 2].map(angle => ({ ...bank, angle, height: 4, flap: 1 })) };
+  render(run);
+  for (const mesh of root.children) {
+    assert.ok(mesh.count <= mesh.instanceMatrix.count);
+    assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+    assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+  }
+  const [bodies, tails] = root.children.filter(mesh => mesh.count === 40);
+  const body = new Matrix4(), tail = new Matrix4();
+  bodies.getMatrixAt(14, body); tails.getMatrixAt(14, tail);
+  const wrist = new Vector3(-0.062, 0, 0).applyMatrix4(body);
+  assert.ok(wrist.distanceTo(new Vector3().setFromMatrixPosition(tail)) < 1e-6, 'the fork stays attached during a leap');
+  render({ ...run, fish: [], gulls: [], rack: null, basket: 0 });
+  assert.equal(bodies.count + tails.count, 0);
+  render(null);
+  assert.equal(root.visible, false);
+});

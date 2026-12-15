@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateMap } from './engine/worldgen.mjs';
 import { freeGround } from './engine/sites.mjs';
-import { rectPoly } from './engine/geom.mjs';
-import { fenceSpans, logsIn, parishLayout, strayCattle } from './public/parish.js';
+import { dist, rectPoly, segDist } from './engine/geom.mjs';
+import { normalizeSmallholding } from './engine/smallholding.mjs';
+import { animalPose, fenceSpans, logsIn, parishLayout, strayCattle, visibleSheep } from './public/parish.js';
 import { residentActivity, residentPose, toolFor } from './public/resident-pose.js';
 
 test('both views can dress a saved map without changing its roads or sites', () => {
@@ -20,6 +21,40 @@ test('both views can dress a saved map without changing its roads or sites', () 
   const [a, b] = garden.door > 0 ? corners.slice(2) : corners.slice(0, 2);
   assert.ok(!fenceSpans(garden).some(([p, q]) =>
     [p, q].every(([x, y]) => Math.abs((x - a[0]) * (b[1] - a[1]) - (y - a[1]) * (b[0] - a[0])) < 1e-8)));
+});
+
+test('one connected fence encloses the flock and meets the pasture path at its gate', () => {
+  const map = generateMap(26133), world = { minute: 720 };
+  function checkFence(layout) {
+    const spans = layout.sheepFence, gates = spans.filter(span => span[2] === 'gate');
+    assert.equal(gates.length, 1);
+    for (const [i, [a, b]] of spans.entries()) {
+      assert.ok(dist(a, b) > 0 && dist(a, b) <= 0.95);
+      assert.ok(dist(b, spans[(i + 1) % spans.length][0]) < 1e-8);
+    }
+    return gates[0];
+  }
+  checkFence(parishLayout(map)); // Older map with just a meadow.
+  normalizeSmallholding({ world, map });
+  const layout = parishLayout(map), [a, b] = checkFence(layout);
+  assert.ok(Math.abs(segDist(layout.pasture.at, a, b).t - 0.5) < 1e-6);
+  const flock = world.smallholding.flock;
+  for (const lambs of [3, 0]) {
+    flock.lambs = lambs; flock.spare = 4 - lambs;
+    const shown = visibleSheep(layout, world);
+    assert.equal(shown.length, 8);
+    assert.equal(shown.filter(s => s.ram).length, 1);
+    for (const [i, lamb] of shown.filter(s => s.lamb).entries()) {
+      assert.equal(lamb.coat, shown[i].coat);
+      assert.equal(lamb.phase, shown[i].phase);
+    }
+    for (const sheep of shown) for (let ms = 0; ms < 44000; ms += 500) {
+      const { x, y } = animalPose(sheep, ms);
+      const p = layout.pasture, dx = x - p.x, dy = y - p.y, room = sheep.lamb ? 0.2 : 0.34;
+      assert.ok(Math.abs(dx * Math.cos(p.a) + dy * Math.sin(p.a)) < p.w / 2 - room);
+      assert.ok(Math.abs(dy * Math.cos(p.a) - dx * Math.sin(p.a)) < p.d / 2 - room);
+    }
+  }
 });
 
 test('logs and cattle follow the current stocks and herd window on the same map', () => {

@@ -93,7 +93,7 @@ export function visitorsOf(map, world, minute, time = 0) {
   const person = (id, name, role, at, extra = {}) => out.walkers.push({ id, name, role, ...at, actor: { id, name, appearance: extra.appearance ?? createAppearance({ id }), action: { kind: 'visit' } }, carry: extra.carry ?? null });
   const grazing = (id, spot, phase, extra) => {
     const pose = animalPose({ x: spot[0], y: spot[1], phase }, time);
-    out.animals.push({ id, x: pose.x, y: pose.y, heading: pose.heading, moving: Math.abs(pose.stride) > 0.02, gone: time / 400, graze: pose.graze, ...extra });
+    out.animals.push({ id, ...pose, moving: Math.abs(pose.stride) > 0.02, gone: time / 400, ...extra });
   };
 
   // The peddler and the pony with the pack.

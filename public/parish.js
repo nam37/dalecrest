@@ -6,7 +6,7 @@ import { nearestOnRoads, place } from '../engine/roads.mjs';
 import { freeGround } from '../engine/sites.mjs';
 import { herdLoose } from '../engine/visitors.mjs';
 import { WOODPILE_HOLDS } from '../engine/households.mjs';
-import { farmSites, sheepCount, FRUIT_RIPE } from '../engine/smallholding.mjs';
+import { farmSites, FRUIT_RIPE } from '../engine/smallholding.mjs';
 import { cobblerJob, cobblerPracticeJob } from '../engine/footwear.mjs';
 
 function besideBuilding(p, u, v, w, d) {
@@ -157,6 +157,7 @@ export function parishLayout(map) {
     }
   }
   const meadow = pasture ?? reserve(meadowOptions, 0.6);
+  const sheepFence = meadow ? encloseMeadow(map, meadow) : [];
   const sheep = meadow ? [[-1.35, 0.1], [-0.48, -1.05], [0.1, 0.82], [0.76, -0.25], [1.42, 0.89], [-1.68, -0.88], [0.57, -1.27], [-0.91, 1.26]]
     .map(([u, v], i) => {
       const { x, y } = besideBuilding(meadow, u, v, 0, 0);
@@ -170,7 +171,7 @@ export function parishLayout(map) {
   const wild = map.places.filter(site => site.kind === 'wildPatch' || site.kind === 'willowStand')
     .map(site => ({ site, plants: wildPatchPlants(site, map) }));
   const hiveStand = orchard && besideBuilding(orchard, 0, Math.min(1, orchard.d / 2 - 0.32), 1.38, 0.58);
-  return { gardens, piles, sheep, appleTrees, hiveStand, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
+  return { gardens, piles, sheep, sheepFence, appleTrees, hiveStand, pasture, orchard, common: piles.find(p => p.common), block, bench, wild };
 }
 
 export function atCobblerBench(position, actor, bench) {
@@ -184,12 +185,15 @@ export function atCobblerBench(position, actor, bench) {
 // keeping step with her.
 export function visibleSheep(layout, world) {
   const flock = world?.smallholding?.flock;
-  if (!layout.pasture || !flock) return layout.sheep.slice(0, layout.pasture && flock ? sheepCount(flock) : 5);
+  if (!layout.pasture || !flock) return layout.sheep.slice(0, 5);
   const grown = Math.min(layout.sheep.length, flock.ewes + flock.rams + flock.spare), out = layout.sheep.slice(0, grown);
+  for (let i = flock.ewes; i < Math.min(grown, flock.ewes + flock.rams); i++) out[i] = { ...out[i], ram: true };
   const mothers = Math.max(1, Math.min(flock.ewes, grown));
+  // Offset in pasture coordinates so the pair stay inside the rails on a rotated site.
+  const a = layout.pasture.a ?? 0, c = Math.cos(a), s = Math.sin(a);
   for (let i = 0; i < flock.lambs && out.length < layout.sheep.length && grown; i++) {
     const mother = layout.sheep[i % mothers], side = Math.floor(i / mothers) % 2 ? -1 : 1;
-    out.push({ ...mother, x: mother.x - 0.42, y: mother.y + side * 0.32, lamb: true });
+    out.push({ ...mother, x: mother.x - 0.42 * c - side * 0.32 * s, y: mother.y - 0.42 * s + side * 0.32 * c, lamb: true });
   }
   return out;
 }
@@ -199,14 +203,37 @@ export function workHeading(position, activity, commonPile) {
   return Math.atan2(commonPile.y - position.y, commonPile.x - position.x);
 }
 
+function rails(a, b) {
+  const n = Math.ceil(dist(a, b) / 0.95);
+  const point = t => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+  return Array.from({ length: n }, (_, i) => [point(i / n), point((i + 1) / n)]);
+}
+
 export function fenceSpans(garden) {
   const [nw, ne, se, sw] = rectPoly(garden);
   // The side facing the cottage stays open.
   const sides = garden.door > 0 ? [[sw, nw], [nw, ne], [ne, se]] : [[nw, sw], [sw, se], [se, ne]];
-  return sides.flatMap(([a, b]) => {
-    const n = Math.ceil(dist(a, b) / 0.95);
-    const point = t => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
-    return Array.from({ length: n }, (_, i) => [point(i / n), point((i + 1) / n)]);
+  return sides.flatMap(([a, b]) => rails(a, b));
+}
+
+// Face the existing approach, or the nearest lane on older maps without a pasture site.
+function encloseMeadow(map, meadow) {
+  const corners = rectPoly(meadow);
+  const road = !meadow.at && nearestOnRoads(map, [meadow.x, meadow.y]);
+  const entrance = meadow.at || (road ? [road.x, road.y] : [meadow.x, meadow.y]);
+  const edges = corners.map((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    return { a, b, ...segDist(entrance, a, b) };
+  });
+  const approach = edges.reduce((best, edge) => edge.d < best.d ? edge : best);
+  return edges.flatMap(edge => {
+    const { a, b } = edge;
+    if (edge !== approach) return rails(a, b);
+    const length = dist(a, b), half = 0.46 / length;
+    const t = clamp(edge.t, half + 0.1, 0.9 - half);
+    const point = u => [lerp(a[0], b[0], u), lerp(a[1], b[1], u)];
+    const hinge = point(t - half), latch = point(t + half);
+    return [...rails(a, hinge), [hinge, latch, 'gate'], ...rails(latch, b)];
   });
 }
 
@@ -239,10 +266,12 @@ export function animalPose(animal, now) {
   const angle = animal.phase + (lap + walk * walk * (3 - 2 * walk)) * 2.3;
   const graze = clamp(Math.min((f - 0.52) * 12, (1 - f) * 12));
   return { x: animal.x + Math.cos(angle) * 0.32, y: animal.y + Math.sin(angle) * 0.27, heading: angle + Math.PI / 2,
-    stride: Math.sin(angle * 9) * 4 * walk * (1 - walk), graze };
+    stride: Math.sin(angle * 9) * 4 * walk * (1 - walk), lift: Math.cos(angle * 9) * 4 * walk * (1 - walk), graze };
 }
 
-export const animalCoats = { sheep: ['#e8dfc2', '#d7c8ad', '#f2ebd5'], cattle: ['#a8754d', '#87573b', '#bd9474'] };
+export const animalCoats = {
+  sheep: ['#e8dfc2', '#d7c8ad', '#f2ebd5'], cattle: ['#a8754d', '#87573b', '#bd9474'], pony: ['#7b5a3e', '#9a8a74'],
+};
 
 // The apples showing in the orchard, or null when the trees carry none worth drawing.
 //   each  how many hang on a tree: more while the crop is unpicked, and a couple left out of reach once it is in

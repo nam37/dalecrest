@@ -166,23 +166,41 @@ function sheet(kind) {
       c.beginPath(); c.ellipse(x, y, random() * 25, random() * 8, random(), 0, TAU); c.fill();
     }
     for (let i = 0; i < 14; i++) stroke(i * 28, h, 3, -30 * random(), 1.4, 0.34);
-  } else if (kind === 'face') {
-    // The front of the sphere is halfway round the sheet. Keep the ink
-    // between the eyes and chin regardless of the resident's skin tone.
-    for (const sign of [-1, 1]) {
-      stroke(w / 2 + sign * 17, 101, sign * 12, 0, 3.5, 0.65, -4);
-      c.fillStyle = '#d7775638';
-      c.beginPath(); c.ellipse(w / 2 + sign * 32, 137, 12, 8, 0, 0, TAU); c.fill();
+  } else if (kind === 'face' || kind === 'freckles' || kind === 'stubble') {
+    // walk-head.js maps the brows, eyes and mouth to these rows on the turned profile.
+    if (kind === 'stubble') {
+      c.fillStyle = '#51352989';
+      for (let x = -72; x <= 72; x += 8) {
+        const y = 197 - Math.abs(x) * 0.4 + 9 * random();
+        c.beginPath(); c.arc(w / 2 + x, y, 1.7, 0, TAU); c.fill();
+      }
     }
-    stroke(w / 2 - 12, 153, 24, 0, 4.2, 0.76, 7);
+    for (const sign of [-1, 1]) {
+      stroke(w / 2 + sign * 12, 109, sign * 24, 0, 5.5, 0.92, -6);
+      stroke(w / 2 + sign * 16, 125, sign * 16, 0, 3.1, 0.84, -4);
+      c.fillStyle = '#e75e4931';
+      c.beginPath(); c.ellipse(w / 2 + sign * 34, 145, 15, 9, 0, 0, TAU); c.fill();
+      if (kind === 'freckles') {
+        c.fillStyle = '#663722ac';
+        for (const [x, y] of [[20, 146], [27, 141], [35, 148], [42, 143]]) {
+          c.beginPath(); c.arc(w / 2 + sign * x, y, 1.8, 0, TAU); c.fill();
+        }
+      }
+    }
+    stroke(w / 2 - 15, 168, 30, 0, 4.5, 0.93, 2.5);
+    stroke(w / 2 - 8, 179, 16, 0, 2.6, 0.32, 2);
   } else if (kind === 'linen') {
-    // The tunic's lathe turns the bottom two bands into hem and piping.
-    for (const y of [h - 8, h - 27, h - 208]) stroke(0, y, w, 0, 6, 0.67);
-    for (let i = 0; i < 34; i++) stroke(i * 12, h, 0, -65 - 90 * random(), 4.5, 0.22, random() * 8);
+    // The lower bands of each tunic follow the turned hem, even on a lap.
+    for (const y of [h - 41, h - 73]) stroke(0, y, w, 0, 6, 0.46);
+    for (let i = 0; i < 19; i++) stroke(i * 21, h, 0, -106 - 120 * random(), 4, 0.13, random() * 12);
+    for (let i = 0; i < 24; i++) stroke(i * 16, h - 57, 7, -3, 3, 0.56);
   } else if (kind === 'fleece') {
-    for (let i = 0; i < 460; i++) {
-      c.strokeStyle = '#71543541'; c.lineWidth = 3;
-      c.beginPath(); c.arc(random() * w, random() * h, 6 + random() * 9, 0.3, 2.6); c.stroke();
+    for (let i = 0; i < 360; i++) {
+      const x = random() * w, y = random() * h, radius = 5 + random() * 8;
+      c.strokeStyle = '#71543529'; c.lineWidth = 2.5;
+      c.beginPath(); c.arc(x, y, radius, 0.3, 2.6); c.stroke();
+      c.strokeStyle = '#ffffffb0'; c.lineWidth = 3;
+      c.beginPath(); c.arc(x, y - 3, radius, 0.5, 2.2); c.stroke();
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
@@ -195,7 +213,7 @@ function sheet(kind) {
 const paints = new Map();
 export function painted(kind, color) {
   const key = kind + color;
-  if (!paints.has(key)) paints.set(key, wash({ color, map: sheet(kind),
+  if (!paints.has(key)) paints.set(key, wash({ color, map: sheet(kind), vertexColors: kind === 'linen' || kind === 'fleece',
     side: kind === 'thatch' || kind === 'stone' ? THREE.DoubleSide : THREE.FrontSide }));
   return paints.get(key);
 }

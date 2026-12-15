@@ -7,7 +7,7 @@ export function portrait(actor) {
   canvas.height = 156;
   canvas.setAttribute('aria-hidden', 'true');
   const context = canvas.getContext('2d');
-  if (context) drawPortrait(context, appearanceOf(actor), { man: actor.sex === 'm' && !actor.child, child: Boolean(actor.child) });
+  if (context) drawPortrait(context, portraitFeatures(actor));
   return canvas;
 }
 
@@ -25,22 +25,32 @@ const FACES = [
 ];
 const YOUNG = ['round', 'fine', 'soft'];
 
-// A small printed bust with two canvas pixels per drawing unit.
-function drawPortrait(c, appearance, { man, child }) {
+// Both the portrait and Walk use the same profile, measured in portrait drawing units.
+export function portraitFeatures(actor) {
+  const appearance = appearanceOf(actor), child = Boolean(actor.child), man = actor.sex === 'm' && !child;
   const variation = feature => appearanceVariation(appearance, feature);
   const n = (feature, min, max) => min + (max - min) * variation(feature);
+  const faces = child ? FACES.filter(face => YOUNG.includes(face.name)) : FACES;
+  const shape = faces[Math.floor(variation('face') * faces.length)];
+  const freckles = variation('freckles') > .57;
+  return {
+    appearance, man, child, freckles, stubble: man && !freckles && variation('stubble') > .55,
+    ...shape, temple: n('temple', 25.5, 28.5), jaw: shape.jaw + n('jaw', -.8, .8),
+    brow: shape.brow + n('brow', -.5, .5), tip: shape.tip + n('nose', -.5, .5),
+    mouth: shape.noseY + shape.mouthGap, chin: shape.chin + n('chin', -.5, .5),
+    corner: n('expression', -1, .3), facing: variation('facing') < .5 ? -1 : 1,
+  };
+}
+
+// A small printed bust with two canvas pixels per drawing unit.
+function drawPortrait(c, features) {
+  const { appearance, man, temple, jaw, brow, tip, noseY, lip, mouth, chin, chinX, corner, facing, freckles, stubble } = features;
+  const n = (feature, min, max) => min + (max - min) * appearanceVariation(appearance, feature);
   const [cloth, clothShade, clothLight] = appearance.cloth;
   const [skin, skinShade, skinLight] = appearance.skin;
   const [hair, hairLight] = appearance.hair;
   const { headwear } = appearance;
   const ink = '#3d2c23', linen = '#e6d9b8', linenShade = '#a99a76';
-  const faces = child ? FACES.filter(face => YOUNG.includes(face.name)) : FACES;
-  const shape = faces[Math.floor(variation('face') * faces.length)];
-  const temple = n('temple', 25.5, 28.5), jaw = shape.jaw + n('jaw', -.8, .8);
-  const brow = shape.brow + n('brow', -.5, .5), tip = shape.tip + n('nose', -.5, .5), noseY = shape.noseY;
-  const lip = shape.lip, mouth = noseY + shape.mouthGap, chin = shape.chin + n('chin', -.5, .5), chinX = shape.chinX;
-  // The corner of the mouth sits level or a little raised.
-  const corner = n('expression', -1, .3);
 
   c.scale(2, 2);
   c.lineJoin = c.lineCap = 'round';
@@ -65,7 +75,7 @@ function drawPortrait(c, appearance, { man, child }) {
       dot(x, y, .6, .35, (row + column) % 2 ? '#f5e9ca' : '#d8c699');
     }
   }
-  if (variation('facing') < .5) { c.translate(72, 0); c.scale(-1, 1); }
+  if (facing < 0) { c.translate(72, 0); c.scale(-1, 1); }
 
   if (headwear === 'coif') path('M20 26 Q15 41 14 56 Q23 64 35 56 L36 24 Z', linenShade);
   else if (headwear === 'hood') path('M19 27 Q14 42 15 60 L28 63 L43 45 L42 21 Z', clothShade);
@@ -110,7 +120,7 @@ function drawPortrait(c, appearance, { man, child }) {
   line(`M${lip - 7.5} ${mouth + 3.6} Q${lip - 4.5} ${mouth + 4.4} ${lip - 2.2} ${mouth + 3.4}`, skinShade, .9);
   line(front, ink, 1.4);
   // Some men are unshaven. Freckled faces are left clear so the two never crowd each other.
-  if (man && variation('stubble') > .55 && variation('freckles') <= .57) {
+  if (stubble) {
     c.globalAlpha = .6;
     for (let i = 0; i < 7; i++) dot(33 + i * 2.3, chin - 5.5 + n(`stubble-${i}`, -1, 1.2) + (i > 3 ? i - 3 : 0), .45, .45, skinShade);
     c.globalAlpha = 1;
@@ -137,7 +147,7 @@ function drawPortrait(c, appearance, { man, child }) {
     line('M16 49 Q16 30 27 21 Q35 15 44 19 M16 55 Q20 60 25 61', clothLight, 1.3);
     line('M19 57 Q19 47 22 40 M24 59 Q24 55 23 52', clothShade, 1.3);
   }
-  if (variation('freckles') > .57) {
+  if (freckles) {
     for (let i = 0; i < 4; i++) {
       dot(33 + i * 2.2, 41.5 + n(`freckle-${i}`, -1, 2), .6, .55, skinShade);
     }

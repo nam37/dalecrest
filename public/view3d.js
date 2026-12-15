@@ -9,20 +9,23 @@ import { roomReadings } from './rooms.js';
 import { joinTimber, painted, paintedGround, thatch, wash } from './walk-art.js';
 import { woodland } from './walk-woods.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
-import { riverModels } from './walk-salmon.js';
+import { riverModels, saltFish } from './walk-salmon.js';
 import { createFestivalGreen } from './festival-green.js';
 import { makeFestivalLine } from './walk-festival.js';
-import { makeFigure, poseFigure } from '/figure.js';
+import { figureKey, makeFigure, poseFigure } from '/figure.js';
 import { light, hearths, indoors, yearLook, skyOver, blend } from '/ambient.js';
 import { windAt } from '/engine/seasons.mjs';
 import { cloudField, cloudsOver, cloudOverhead, cloudShade, cloudDrift } from './clouds.js';
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 import { kinds } from '/card.js';
 import { createPets } from './pets.js';
+import { makeDog, poseDog } from './walk-dog.js';
+import { makeCat, poseCat } from './walk-cat.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { ricksOf } from './touches.js';
-import { alehouseLanternAt, animalCoats, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, workHeading } from './parish.js';
+import { makeLivestock, poseLivestock } from './walk-livestock.js';
+import { alehouseLanternAt, animalPose, appleSpots, atCobblerBench, createAnglers, createPlay, displayedStock, fenceSpans, logsIn, orchardFruit, ovenLoaves, parishLayout, raisedOf, servingAle, storehouseStacks, strayCattle, visibleSheep, workHeading } from './parish.js';
 import { STOREHOUSE } from '../engine/storehouse.mjs';
 import { wildAvailable } from '../engine/wild-forage.mjs';
 import { isFarmSite } from '../engine/smallholding.mjs';
@@ -81,91 +84,18 @@ function buildCobblerBench(bench, map) {
 
 const animalShape = new THREE.SphereGeometry(1, 8, 6);
 
-function makeAnimal(kind, coat) {
-  const cow = kind === 'cattle', animal = new THREE.Group(), head = new THREE.Group();
-  const wool = animalCoats[kind][coat], face = cow ? '#745038' : '#655746';
-  function oval(parent, color, [x, y, z], [w, h, d]) {
-    const m = new THREE.Mesh(animalShape, mat(color, { flatShading: false }));
-    m.position.set(x, y, z); m.scale.set(w, h, d); m.castShadow = true;
-    parent.add(m);
-    return m;
-  }
-  const body = oval(animal, wool, [0, 0.209, 0], [0.179, 0.094, 0.096]);
-  if (cow) oval(animal, blend(wool, '#674630', 0.64), [-0.078, 0.225, 0], [0.087, 0.084, 0.095]);
-  else {
-    body.material = painted('fleece', wool);
-    const back = oval(animal, wool, [-0.035, 0.251, 0], [0.144, 0.062, 0.086]);
-    back.material = painted('fleece', blend(wool, '#fff6d9', 0.4));
-    oval(head, wool, [0.048, 0.059, 0], [0.049, 0.027, 0.05]);
-  }
-  oval(animal, face, [-0.169, 0.213, 0], [0.046, 0.023, 0.027]);
-  head.position.set(0.133, 0.233, 0);
-  oval(head, face, [0.053, 0.022, 0], [0.062, 0.052, 0.048]);
-  oval(head, cow ? '#a08270' : face, [0.094, 0.005, 0], [0.035, 0.028, 0.043]);
-  for (const side of [-1, 1]) {
-    oval(head, face, [0.029, 0.048, side * 0.048], [0.022, 0.013, 0.026]).rotation.x = side * 0.32;
-    oval(head, '#332820', [0.081, 0.036, side * 0.041], [0.009, 0.009, 0.007]).castShadow = false;
-    if (cow) {
-      oval(head, '#ead4a2', [0.037, 0.063, side * 0.045], [0.014, 0.023, 0.012]).rotation.x = side * 0.48;
-      oval(head, '#523b30', [0.125, 0.012, side * 0.017], [0.005, 0.006, 0.007]).castShadow = false;
-    }
-  }
-  animal.add(head);
-  const legs = [];
-  for (const x of [-0.105, 0.103]) {
-    for (const z of [-0.06, 0.06]) {
-      const leg = new THREE.Group();
-      leg.position.set(x, 0.15, z);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.013, 0.145, 7), mat(face));
-      shin.position.y = -0.072; shin.castShadow = true;
-      leg.add(shin, box(0.033, 0.023, 0.031, '#453831', 0.004, -0.138, 0));
-      animal.add(leg); legs.push(leg);
-    }
-  }
-  if (cow) animal.scale.set(1.8, 1.62, 1.48);
-  return { animal, head, legs };
-}
-// A pony from beyond the parish: a longer neck and legs than the cattle, a tail, and panniers with a
-// pack roped across its back while it carries a load. Faces +x.
-const PONY_COATS = ['#7b5a3e', '#9a8a74'];
-function makePony(coat) {
-  const animal = new THREE.Group(), head = new THREE.Group(), load = new THREE.Group(), hide = PONY_COATS[coat || 0], dark = blend(hide, '#2a1f15', 0.5);
-  function oval(parent, color, [x, y, z], [w, h, d]) {
-    const m = new THREE.Mesh(animalShape, mat(color));
-    m.position.set(x, y, z); m.scale.set(w, h, d); m.castShadow = true;
-    parent.add(m);
-  }
-  oval(animal, hide, [0, 0.36, 0], [0.27, 0.12, 0.11]);
-  oval(animal, hide, [0.23, 0.45, 0], [0.1, 0.07, 0.06]);
-  oval(animal, dark, [0.22, 0.5, 0], [0.09, 0.03, 0.025]);
-  oval(animal, dark, [-0.28, 0.3, 0], [0.04, 0.12, 0.03]);
-  head.position.set(0.31, 0.5, 0);
-  oval(head, hide, [0.06, 0, 0], [0.1, 0.045, 0.045]);
-  for (const side of [-1, 1]) oval(head, dark, [-0.01, 0.05, side * 0.025], [0.015, 0.03, 0.012]);
-  animal.add(head);
-  const legs = [];
-  for (const x of [-0.17, 0.17]) {
-    for (const z of [-0.06, 0.06]) {
-      const leg = new THREE.Group();
-      leg.position.set(x, 0.3, z);
-      leg.add(box(0.04, 0.29, 0.04, dark, 0, -0.145, 0));
-      animal.add(leg); legs.push(leg);
-    }
-  }
-  for (const side of [-1, 1]) load.add(box(0.26, 0.17, 0.08, '#8a6a44', -0.02, 0.36, side * 0.15));
-  load.add(box(0.24, 0.12, 0.2, '#c9b48a', -0.02, 0.5, 0));
-  animal.add(load);
-  return { animal, head, legs, load };
-}
 // The peddler's goods on a cloth on the green: salt fish laid out, linen taken in trade piled at one
 // end, and the pack set down at the corner. Faces +x across the cloth.
 function makePitch(fish, linen) {
   const g = new THREE.Group();
   const cloth = box(1.32, 0.012, 0.8, '#d8cba6', 0, 0.006, 0); cloth.receiveShadow = true; g.add(cloth);
   g.add(box(1.16, 0.013, 0.03, '#a2453a', 0, 0.007, -0.32), box(1.16, 0.013, 0.03, '#a2453a', 0, 0.007, 0.32));
+  const catchOfDay = saltFish();
   for (let i = 0; i < fish; i++) {
-    const f = new THREE.Mesh(animalShape, mat('#b9b8a6'));
-    f.scale.set(0.09, 0.022, 0.035); f.position.set(-0.48 + (i % 4) * 0.22, 0.03, i < 4 ? -0.16 : 0.08); f.rotation.y = (i % 2 ? 1 : -1) * 0.15; f.castShadow = true; g.add(f);
+    const f = i ? catchOfDay.clone() : catchOfDay;
+    f.position.set(-0.48 + (i % 4) * 0.22, 0.031, i < 4 ? -0.16 : 0.08);
+    f.rotation.set(Math.PI / 2, (i % 2 ? 1 : -1) * 0.15, 0, 'YXZ');
+    g.add(f);
   }
   for (let i = 0; i < linen; i++) {
     const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 10), mat('#efe6cc'));
@@ -174,35 +104,6 @@ function makePitch(fish, linen) {
   const pack = new THREE.Mesh(animalShape, mat('#8a6a44'));
   pack.scale.set(0.2, 0.14, 0.15); pack.position.set(0.74, 0.12, 0.38); pack.castShadow = true; g.add(pack);
   return g;
-}
-// A dog or cat: long and low, with a head held up, ears, four legs and a tail. Faces +x.
-function makePet(kind, coat) {
-  const dog = kind === 'dog', animal = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group(), tail = new THREE.Group();
-  const dark = blend(coat, '#2a2219', 0.4);
-  function oval(parent, color, [x, y, z], [w, h, d]) {
-    const m = new THREE.Mesh(animalShape, mat(color));
-    m.position.set(x, y, z); m.scale.set(w, h, d); m.castShadow = true;
-    parent.add(m);
-  }
-  const s = dog ? 1 : 0.62;
-  body.position.y = 0.1 * s; animal.add(body);
-  oval(body, coat, [0, 0, 0], [0.11 * s, 0.045 * s, 0.045 * s]);
-  head.position.set(0.1 * s, 0.035 * s, 0); body.add(head);
-  oval(head, coat, [0.02 * s, 0.01 * s, 0], [0.04 * s, 0.034 * s, 0.032 * s]);
-  if (dog) oval(head, dark, [0.055, -0.004, 0], [0.03, 0.017, 0.018]);
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.012 * (dog ? 1.3 : 1.6), dog ? 0.03 : 0.035, 4), mat(dark));
-    ear.position.set(0.012 * s, (dog ? 0.03 : 0.045) * s, side * 0.019 * s); if (dog) ear.rotation.x = side * 0.9; head.add(ear);
-  }
-  tail.position.set(-0.1 * s, 0.015 * s, 0); body.add(tail);
-  const tip = box(0.008 * s + 0.004, (dog ? 0.07 : 0.09) * s, 0.008 * s + 0.004, coat, 0, (dog ? 0.035 : 0.045) * s, 0); tail.add(tip);
-  tail.rotation.z = dog ? 0.7 : 0.25;
-  const legs = [];
-  for (const x of [-0.07 * s, 0.07 * s]) for (const z of [-0.025 * s, 0.025 * s]) {
-    const leg = new THREE.Group(); leg.position.set(x, 0.1 * s, z);
-    leg.add(box(0.016 * s + 0.003, 0.1 * s, 0.016 * s + 0.003, dark, 0, -0.05 * s, 0)); animal.add(leg); legs.push(leg);
-  }
-  return { animal, body, head, tail, legs, scale: s };
 }
 // A gable roof with its ridge along x, eaves at y = 0.
 function gable(w, d, rise, over = 0.16) {
@@ -582,12 +483,45 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   // How far the wind has carried the rain and the snow, kept as a running sum so a shift of wind bends their path without a jump.
   const blown = [0, 0];
   const piles = [], alehouseLanterns = [], wildPatches = [], sheepModels = [], cattleModels = [];
+  // Pasture and road animals share a rig, a contact shadow and the same gait.
+  function addLivestock(kind, coat) {
+    const model = makeLivestock(kind, coat);
+    const patch = new THREE.Mesh(contactGeo, contactMat);
+    patch.scale.set(model.wool ? 1.31 : 2.15, model.wool ? 0.67 : kind === 'pony' ? 0.77 : 1.04, 1);
+    patch.rotation.x = -Math.PI / 2; patch.position.y = 0.006;
+    model.animal.add(patch);
+    people.add(model.animal);
+    return model;
+  }
+  function removeAnimal({ animal }) {
+    people.remove(animal);
+    dispose(animal);
+  }
+  function placeLivestock(model, pose, now) {
+    const { animal } = model, { x, y, heading } = pose;
+    const dx = Math.cos(heading), dz = Math.sin(heading);
+    // Match the slope under the hooves so the shadow and grazing pose follow it too.
+    const r = (model.wool ? 0.104 : 0.17) * animal.scale.x;
+    const fore = ground(x + dx * r, y + dz * r), back = ground(x - dx * r, y - dz * r);
+    const left = ground(x + dz * r, y - dx * r), right = ground(x - dz * r, y + dx * r);
+    animal.position.set(x, (fore + back + left + right) / 4, y);
+    animal.rotation.set(Math.atan2(left - right, 2 * r), -heading, Math.atan2(fore - back, 2 * r), 'YZX');
+    poseLivestock(model, pose, now, calm.matches);
+  }
+
   // Families' ox-carts and their oxen, built the first time each is needed.
   const cartModels = new Map();
   function makeCart() {
     const g = new THREE.Group(), wheels = [];
     g.add(box(0.82, 0.05, 0.5, '#9a7a52', 0, 0.3, 0));
-    for (const side of [-1, 1]) g.add(box(0.82, 0.09, 0.03, '#8a6a45', 0, 0.36, side * 0.25), box(0.75, 0.03, 0.03, '#6b4f33', 0.75, 0.3, side * 0.12));
+    for (const side of [-1, 1]) g.add(box(0.82, 0.09, 0.03, '#8a6a45', 0, 0.36, side * 0.25));
+    // The pole runs between the pair. Lower it to the ground when they are out grazing.
+    const pole = box(1, 0.034, 0.034, '#6b4f33');
+    const yoke = box(0.073, 0.045, 0.75, '#9f7141');
+    for (const side of [-1, 1]) for (const z of [0.082, 0.318]) {
+      yoke.add(box(0.036, 0.17, 0.028, '#7b502d', 0, -0.057, side * z));
+    }
+    g.add(pole, yoke);
     for (const side of [-1, 1]) {
       const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 12), mat('#5f4a32'));
       wheel.rotation.x = Math.PI / 2; wheel.position.set(0, 0.24, side * 0.3); wheel.castShadow = true; g.add(wheel); wheels.push(wheel);
@@ -596,36 +530,43 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     for (const [x, z, s] of [[-0.22, -0.1, 1], [-0.22, 0.12, 0.9]]) { const sack = new THREE.Mesh(animalShape, mat('#d9cba3')); sack.scale.set(0.12 * s, 0.1 * s, 0.1 * s); sack.position.set(x, 0.42, z); sack.castShadow = true; g.add(sack); }
     g.add(box(0.24, 0.16, 0.2, '#6b4f33', 0.14, 0.41, -0.06));
     const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), mat('#b6a37c')); roll.rotation.x = Math.PI / 2; roll.position.set(0.14, 0.38, 0.16); g.add(roll);
-    return { object: g, wheels };
+    return { object: g, wheels, pole, yoke };
   }
-  function moveCarts(now, dt) {
+  function moveCarts(now) {
     const carts = cartsOf(map, world, actors, id => drawnAt.get(id) ?? motion.at(id, now), calm.matches ? 0 : now);
     for (const cart of carts) {
       let model = cartModels.get(cart.id);
       if (!model) {
-        model = { ...makeCart(), oxen: [0, 1].map(() => makeAnimal('cattle', 1)) };
-        for (const ox of model.oxen) {
-          ox.animal.scale.multiplyScalar(1.08);
-          for (const side of [-1, 1]) { const horn = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.07, 5), mat('#e6d7b4')); horn.position.set(0.04, 0.06, side * 0.045); horn.rotation.x = side * 0.9; ox.head.add(horn); }
-          people.add(ox.animal);
-        }
+        model = { ...makeCart(), oxen: cart.oxen.map((_, i) => addLivestock('ox', i)) };
         cartModels.set(cart.id, model); people.add(model.object);
       }
-      model.object.position.set(cart.x, ground(cart.x, cart.y), cart.y); model.object.rotation.y = -cart.heading;
-      for (const wheel of model.wheels) wheel.rotation.y = -cart.gone / 0.24;
-      cart.oxen.forEach((ox, i) => {
-        const { animal, head, legs } = model.oxen[i];
-        animal.position.set(ox.x, ground(ox.x, ox.y), ox.y); animal.rotation.y = -ox.heading;
-        head.position.y = 0.233 - (ox.graze || 0) * 0.073; head.rotation.z = -(ox.graze || 0) * 1.24;
-        const stride = ox.moving ? Math.sin(ox.gone * 9) * 0.32 : 0;
-        legs.forEach((leg, j) => { leg.rotation.z = stride * (j === 0 || j === 3 ? 1 : -1); });
-      });
+      const { object, wheels, pole, yoke, oxen } = model;
+      object.position.set(cart.x, ground(cart.x, cart.y), cart.y); object.rotation.y = -cart.heading;
+      for (const wheel of wheels) wheel.rotation.y = -cart.gone / 0.24;
+      cart.oxen.forEach((ox, i) => placeLivestock(oxen[i], ox, now));
+      yoke.visible = Boolean(cart.hitched);
+      const [left, right] = oxen.map(ox => ox.animal.position.y);
+      const height = cart.hitched ? (left + right) / 2 - object.position.y + 0.517 : 0.022;
+      yoke.position.set(1.37, height, 0);
+      yoke.rotation.x = Math.atan2(left - right, 0.4);
+      pole.position.set(0.87, (height + 0.3) / 2, 0);
+      pole.rotation.z = Math.atan2(height - 0.3, 1);
+      pole.scale.x = Math.hypot(1, height - 0.3);
     }
-    for (const [id, model] of cartModels) if (!carts.some(c => c.id === id)) { people.remove(model.object); for (const ox of model.oxen) people.remove(ox.animal); cartModels.delete(id); }
+    for (const [id, model] of cartModels) if (!carts.some(c => c.id === id)) {
+      people.remove(model.object); dispose(model.object);
+      model.oxen.forEach(removeAnimal); cartModels.delete(id);
+    }
   }
   // Visitors from beyond the parish, their beasts and the peddler's pitch, built the first time each is
   // needed. The tick lets them walk smoothly between village minutes.
   const visitorFigures = new Map(), beastModels = new Map();
+  function removeFigure(models, id, figure) {
+    const { label } = figure.userData;
+    people.remove(figure); names.remove(label);
+    dispose(figure); dispose(label);
+    models.delete(id);
+  }
   let pitchModel = null, pitchKey = '', tick = null;
   function moveVisitors(now, dt) {
     const visiting = visitorsOf(map, world, calm.matches ? clock : liveMinute(clock, tick, now), calm.matches ? 0 : now);
@@ -640,7 +581,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         names.add(f.userData.label);
         visitorFigures.set(v.id, f); people.add(f);
       }
-      const y = ground(v.x, v.y) + 0.012;
+      const y = ground(v.x, v.y) + 0.004;
       f.position.set(v.x, y, v.y);
       let turn = -v.heading - f.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -648,24 +589,23 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       poseFigure(f, { kind: 'visit', working: false, job: null, carry: v.carry, moving: v.moving, gone: v.gone, now, dt, still: calm.matches });
       f.userData.label.position.set(v.x, y + 0.56, v.y);
     }
-    for (const [id, f] of visitorFigures) if (!visiting.walkers.some(v => v.id === id)) { people.remove(f); names.remove(f.userData.label); visitorFigures.delete(id); }
+    for (const [id, f] of visitorFigures) if (!visiting.walkers.some(v => v.id === id)) removeFigure(visitorFigures, id, f);
     for (const beast of visiting.animals) {
       let model = beastModels.get(beast.id);
-      if (!model) {
-        model = beast.kind === 'pony' ? makePony(beast.coat) : makeAnimal('cattle', beast.coat || 0);
-        beastModels.set(beast.id, model); people.add(model.animal);
+      if (!model || model.kind !== beast.kind || model.coat !== (beast.coat ?? 0)) {
+        if (model) removeAnimal(model);
+        model = addLivestock(beast.kind, beast.coat);
+        beastModels.set(beast.id, model);
       }
-      model.animal.position.set(beast.x, ground(beast.x, beast.y), beast.y); model.animal.rotation.y = -beast.heading;
-      if (model.load) model.load.visible = Boolean(beast.laden);
-      model.head.rotation.z = -(beast.graze || 0) * 1.1;
-      const stride = beast.moving ? Math.sin(beast.gone * 9) * 0.32 : 0;
-      model.legs.forEach((leg, j) => { leg.rotation.z = stride * (j === 0 || j === 3 ? 1 : -1); });
+      placeLivestock(model, beast, now);
     }
-    for (const [id, model] of beastModels) if (!visiting.animals.some(b => b.id === id)) { people.remove(model.animal); beastModels.delete(id); }
+    for (const [id, model] of beastModels) if (!visiting.animals.some(b => b.id === id)) {
+      removeAnimal(model); beastModels.delete(id);
+    }
     const key = visiting.pitch ? [visiting.pitch.x, visiting.pitch.y, visiting.pitch.fish, visiting.pitch.linen].join() : '';
     if (key !== pitchKey) {
       pitchKey = key;
-      if (pitchModel) { people.remove(pitchModel); pitchModel = null; }
+      if (pitchModel) { people.remove(pitchModel); dispose(pitchModel); pitchModel = null; }
       if (visiting.pitch) {
         pitchModel = makePitch(visiting.pitch.fish, visiting.pitch.linen);
         // Laid on the highest ground under it, so the slope of the green does not swallow a corner.
@@ -709,20 +649,32 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   }
   // Dogs and cats, placed from where their owners are drawn, and the models that show them.
   const petsAt = createPets(), drawnAt = new Map(), petModels = new Map();
+  function removePet(id, model) {
+    removeAnimal(model);
+    petModels.delete(id);
+  }
   function movePets(now, dt) {
     const placed = petsAt(map, world?.pets, actors, id => drawnAt.get(id) ?? motion.at(id, now), calm.matches ? 0 : now, light(clock).dark, calm.matches ? 10 : dt);
     for (const pet of placed) {
+      const dog = pet.kind === 'dog';
       let model = petModels.get(pet.id);
-      if (!model) { model = makePet(pet.kind, pet.coat); petModels.set(pet.id, model); people.add(model.animal); }
-      const { animal, body, head, tail, legs, scale } = model;
+      if (!model || model.kind !== pet.kind || model.coat !== pet.coat) {
+        if (model) removePet(pet.id, model);
+        model = dog ? makeDog(pet.coat) : makeCat(pet.coat);
+        model.kind = pet.kind;
+        model.coat = pet.coat;
+        const patch = new THREE.Mesh(contactGeo, contactMat);
+        patch.scale.set(dog ? 0.93 : 0.58, dog ? 0.42 : 0.31, 1);
+        patch.rotation.x = -Math.PI / 2; patch.position.y = 0.004;
+        model.animal.add(patch);
+        petModels.set(pet.id, model); people.add(model.animal);
+      }
+      const { animal } = model;
       animal.position.set(pet.x, ground(pet.x, pet.y), pet.y); animal.rotation.y = -pet.heading;
-      const stride = pet.moving ? Math.sin(pet.gone * 18) * 0.7 : 0;
-      legs.forEach((leg, i) => { leg.visible = !pet.lying; leg.rotation.z = (i === 0 || i === 3 ? 1 : -1) * stride; });
-      body.position.y = (pet.lying ? 0.035 : 0.1) * scale;
-      head.rotation.z = pet.lying ? -0.35 : 0.1;
-      tail.rotation.x = pet.kind === 'dog' && !pet.lying && !calm.matches ? Math.sin(now * 0.018) * 0.6 : 0;
+      if (dog) poseDog(model, pet, now, calm.matches);
+      else poseCat(model, pet, now, calm.matches);
     }
-    for (const [id, model] of petModels) if (!placed.some(p => p.id === id)) { people.remove(model.animal); petModels.delete(id); }
+    for (const [id, model] of petModels) if (!placed.some(p => p.id === id)) removePet(id, model);
   }
   const dressed = { land: null, paper: null, woods: null };
   // Rain is drawn as short falling strokes and snow as drifting points, both in a box that travels with the camera.
@@ -800,26 +752,47 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     land.add(riverSurface);
   }
 
-  function buildGarden(garden) {
-    const group = new THREE.Group();
-    const posts = new Set();
-    for (const [a, b] of fenceSpans(garden)) {
+  function buildFence(spans, pasture = false) {
+    const group = new THREE.Group(), posts = new Map();
+    const low = pasture ? 0.096 : 0.14, high = pasture ? 0.219 : 0.29;
+    for (const [a, b, gate] of spans) {
       const [x, z] = a, [bx, bz] = b, y = ground(x, z), by = ground(bx, bz);
-      const level = Math.hypot(bx - x, bz - z);
+      const level = Math.hypot(bx - x, bz - z), slope = (by - y) / level;
       const span = new THREE.Group();
       span.position.set((x + bx) / 2, (y + by) / 2, (z + bz) / 2);
       span.rotation.y = -Math.atan2(bz - z, bx - x);
-      for (const h of [0.14, 0.29]) {
-        const rail = box(Math.hypot(level, by - y), 0.042, 0.052, '#9b7850', 0, h, 0);
-        rail.rotation.z = Math.atan2(by - y, level);
-        span.add(rail);
-      }
       group.add(span);
+      const plank = (length, h, rise, tint, offset = 0) => {
+        const rail = box(Math.hypot(length, rise), pasture ? 0.032 : 0.042, pasture ? 0.036 : 0.052, tint, 0, h, offset);
+        rail.rotation.z = Math.atan2(rise, length);
+        span.add(rail);
+      };
+      const width = gate ? level - 0.116 : level;
+      for (const h of [low, high]) plank(width, h, width * slope, gate ? '#c19153' : '#9b7850');
+      if (gate) {
+        // A diagonal brace rising from the hinge, with iron straps and a latch.
+        plank(width, (low + high) / 2, width * slope + high - low, '#a97b44', 0.031);
+        for (const side of [-1, 1]) {
+          const u = side * width / 2;
+          span.add(box(0.043, high - low + 0.109, 0.053, '#986a39', u, (low + high) / 2 + slope * u, 0));
+        }
+        for (const h of [low, high]) span.add(box(0.149, 0.023, 0.059, '#47382d', -width / 2 + 0.02, h - slope * width / 2, 0));
+        span.add(box(0.124, 0.021, 0.06, '#564333', width / 2 + 0.018, high + slope * width / 2, 0));
+      }
       for (const [px, pz, py] of [[x, z, y], [bx, bz, by]]) {
         const key = px.toFixed(3) + ',' + pz.toFixed(3);
-        if (posts.has(key)) continue;
-        posts.add(key);
-        group.add(box(0.071, 0.39, 0.071, '#745737', px, py + 0.185, pz));
+        if (!posts.has(key) || gate) posts.set(key, { px, pz, py, gate, angle: span.rotation.y });
+      }
+    }
+    for (const { px, pz, py, gate, angle } of posts.values()) {
+      const size = gate ? 0.078 : pasture ? 0.055 : 0.071;
+      const h = gate ? 0.325 : pasture ? 0.282 : 0.38;
+      const post = box(size, h + 0.025, size, '#745737', px, py + (h - 0.025) / 2, pz);
+      post.rotation.y = angle;
+      group.add(post);
+      if (gate) {
+        const cap = box(0.095, 0.026, 0.095, '#b98f5b', px, py + h, pz);
+        cap.rotation.y = angle; group.add(cap);
       }
     }
     const timbers = [];
@@ -902,6 +875,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
   function updateParish() {
     if (!map) return;
     cattle = strayCattle(map, world);
+    syncGrazers(sheepModels, visibleSheep(parish, world));
+    syncGrazers(cattleModels, cattle);
     hangApples();
     const hives = scenery.get('orchard-hives')?.object;
     if (hives) hives.visible = Boolean(world?.crafts?.hives);
@@ -922,20 +897,21 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
   }
 
-  function moveAnimals(models, animals, time) {
-    models.forEach(({ animal, head, legs }, index) => {
-      const spec = animals[index];
-      animal.visible = Boolean(spec);
-      if (!spec) return;
-      const pose = animalPose(spec, time);
-      // A lamb is about half its mother's size.
-      if (spec.kind === 'sheep') animal.scale.setScalar(spec.lamb ? 0.55 : 1);
-      animal.position.set(pose.x, ground(pose.x, pose.y), pose.y);
-      animal.rotation.y = -pose.heading;
-      head.position.y = 0.233 - pose.graze * 0.073;
-      head.rotation.z = -pose.graze * 1.24;
-      legs.forEach((leg, i) => { leg.rotation.z = pose.stride * (i === 0 || i === 3 ? 0.32 : -0.32); });
+  // A new lamb can occupy a former adult's slot and follows its mother's coat.
+  function syncGrazers(models, animals) {
+    while (models.length > animals.length) removeAnimal(models.pop());
+    animals.forEach((spec, i) => {
+      const kind = spec.lamb ? 'lamb' : spec.ram ? 'ram' : spec.kind;
+      const model = models[i];
+      if (!model || model.kind !== kind || model.coat !== spec.coat) {
+        if (model) removeAnimal(model);
+        models[i] = addLivestock(kind, spec.coat);
+      }
+      models[i].spec = spec;
     });
+  }
+  function moveAnimals(models, time) {
+    for (const model of models) placeLivestock(model, animalPose(model.spec, time), time);
   }
 
   function removeScenery(key, entry) {
@@ -1039,7 +1015,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       if (object?.userData.alehouseLantern) alehouseLanterns.push({ site: p, lantern: object.userData.alehouseLantern });
       if (wildFruit) wildPatches.push({ site: p, fruit: wildFruit });
     }
-    for (const garden of parish.gardens) reuse('garden:' + garden.id, garden, () => ({ object: buildGarden(garden) }));
+    for (const garden of parish.gardens) reuse('garden:' + garden.id, garden, () => ({ object: buildFence(fenceSpans(garden)) }));
+    if (parish.sheepFence.length) reuse('sheep-fence', parish.sheepFence, () => ({ object: buildFence(parish.sheepFence, true) }));
     if (parish.bench) reuse('cobbler-bench', parish.bench, () => {
       const { bench } = parish, label = textSprite(bench.name);
       label.position.set(bench.x, ground(bench.x, bench.y) + 1.02, bench.y);
@@ -1056,14 +1033,6 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     for (const pile of parish.piles) {
       const { object: stack } = reuse('pile:' + pile.id, pile, () => ({ object: buildPile(pile) }));
       piles.push({ pile, stack });
-    }
-    for (const { kind, coat } of parish.sheep.slice(sheepModels.length)) {
-      const model = makeAnimal(kind, coat);
-      sheepModels.push(model); built.add(model.animal);
-    }
-    while (cattleModels.length < animalCoats.cattle.length) {
-      const model = makeAnimal('cattle', cattleModels.length);
-      cattleModels.push(model); built.add(model.animal);
     }
     if (parish.hiveStand) reuse('orchard-hives', parish.hiveStand, () => ({ object: buildHives(parish.hiveStand, map) }));
     dressed.woods = reuse('trees', [map.trees, parish.appleTrees], buildTrees);
@@ -1327,8 +1296,6 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         patch.rotation.x = -Math.PI / 2; patch.position.y = 0.006; patch.renderOrder = 1; f.add(patch);
         f.userData.patch = patch;
         f.userData.id = actor.id;
-        f.userData.child = Boolean(actor.child);
-        f.userData.appearanceKey = JSON.stringify(actor.appearance);
         f.userData.label = textSprite(actor.name, false);
         f.userData.label.userData.reach = 14; f.userData.label.userData.size = 0.105;
         names.add(f.userData.label);
@@ -1347,7 +1314,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       f.rotation.z = riding ? p.angle : 0;
       if (riding) z += 0.11 * scale * Math.sin(p.angle);
       const y = p.seated ? ground(p.site.x, p.site.y) + (riding ? 0.171 + p.rise : 0.112) - 0.11 * scale * Math.cos(f.rotation.z) :
-        landmarks.deck(x, z) ?? (isWater(map, x, z, 0.5) ? 0.25 : ground(x, z) + 0.012);
+        landmarks.deck(x, z) ?? (isWater(map, x, z, 0.5) ? 0.25 : ground(x, z) + 0.004);
       f.position.set(x, y, z);
       drawnAt.set(actor.id, { ...p, x, y: z });
       f.scale.setScalar(scale);
@@ -1367,7 +1334,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       f.userData.label.userData.always = actor.id === selectedId;
       if (actor.id === selectedId) followed = { x, y, z, heading: p.heading, moving: p.moving, at: p.moving ? null : actor.action.target, home };
     });
-    for (const [id, f] of figures) if (!actors.some(a => a.id === id)) { people.remove(f); names.remove(f.userData.label); figures.delete(id); }
+    for (const [id, f] of figures) if (!actors.some(a => a.id === id)) removeFigure(figures, id, f);
     if (hold) {
       // Held on a place, the view keeps it in the middle and drifts slowly round it.
       const goal = new THREE.Vector3(hold.x, ground(hold.x, hold.z) + (hold.landmark === 'swing' ? 0.93 : 0.5), hold.z);
@@ -1441,10 +1408,10 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     const animalTime = calm.matches ? 0 : now;
     updateRiver(salmonScene(map, world, actors, animalTime, light(clock).dark > 0.55));
-    moveAnimals(sheepModels, visibleSheep(parish, world), animalTime);
-    moveAnimals(cattleModels, cattle, animalTime);
+    moveAnimals(sheepModels, animalTime);
+    moveAnimals(cattleModels, animalTime);
     movePets(now, dt);
-    moveCarts(now, dt);
+    moveCarts(now);
     moveVisitors(now, dt);
     moveRicks();
     for (const wheel of wheels) wheel.rotation.z += dt * 0.7 * wheel.userData.spin;
@@ -1595,10 +1562,9 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
       updateParish();
       for (const actor of actors) {
         const figure = figures.get(actor.id);
-        if (!figure || (figure.userData.child === Boolean(actor.child) && figure.userData.appearanceKey === JSON.stringify(actor.appearance))) continue;
-        people.remove(figure);
-        names.remove(figure.userData.label);
-        figures.delete(actor.id);
+        if (!figure) continue;
+        if (figure.userData.appearanceKey !== figureKey(actor)) removeFigure(figures, actor.id, figure);
+        else writeLabel(figure.userData.label, actor.name, false);
       }
       motion.update(actors, performance.now(), motionMs, extras?.liveTick);
       tick = extras?.liveTick ?? null;

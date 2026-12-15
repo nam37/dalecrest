@@ -91,12 +91,17 @@ export function drawGarden(c, garden, year, snow, line, peas = null) {
   }
   c.restore();
 
-  for (const [[ax, ay], [bx, by]] of fenceSpans(garden)) {
+  drawFence(c, fenceSpans(garden), snow, line);
+}
+
+export function drawFence(c, spans, snow, line) {
+  for (const [[ax, ay], [bx, by], gate] of spans) {
     c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by);
     c.strokeStyle = '#6d563a'; c.lineWidth = line * 1.36; c.stroke();
-    c.strokeStyle = blend('#ad8c60', '#f5f4ec', snow * 0.7); c.lineWidth = line * 0.52; c.stroke();
+    c.strokeStyle = blend(gate ? '#e5bb79' : '#ad8c60', '#f5f4ec', snow * 0.7); c.lineWidth = line * 0.52; c.stroke();
     c.fillStyle = '#6c5035';
-    for (const [px, py] of [[ax, ay], [bx, by]]) c.fillRect(px - line * 0.8, py - line * 0.8, line * 1.6, line * 1.6);
+    const half = line * (gate ? 1.1 : 0.8);
+    for (const [px, py] of [[ax, ay], [bx, by]]) c.fillRect(px - half, py - half, 2 * half, 2 * half);
   }
 }
 
@@ -248,10 +253,9 @@ export function drawDuck(c, duck, toScreen, k, time) {
 
 // A visitor's beast where it has been placed: a pony, with panniers when it carries a pack, or one of
 // a neighbour's cattle being taken home. beast comes from visitorsOf in travellers.js.
-const PONIES = ['#7b5a3e', '#9a8a74'];
 export function drawBeast(c, beast, toScreen, scale, sun = PLAIN_LIGHT) {
   const pony = beast.kind === 'pony', [sx, sy] = toScreen(beast.x, beast.y), size = Math.max(pony ? 4.6 : 5.5, scale * (pony ? 0.36 : 0.44));
-  const coat = pony ? PONIES[beast.coat || 0] : animalCoats.cattle[beast.coat || 0], dark = blend(coat, '#2a1f15', 0.45);
+  const coat = animalCoats[beast.kind][beast.coat || 0], dark = blend(coat, '#2a1f15', 0.45);
   const step = beast.moving ? Math.sin(beast.gone * 9) * 0.06 : 0;
   c.save(); c.translate(sx, sy);
   animalShade(c, sun, beast.heading, size, 1, 0.5);

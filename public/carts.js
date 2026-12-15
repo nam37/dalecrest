@@ -15,7 +15,7 @@ export function cartsOf(map, world, actors, at, time) {
       // On the road: the oxen beside whoever leads them, and the cart behind.
       const h = lead.heading ?? 0, ux = Math.cos(h), uy = Math.sin(h), nx = -uy, ny = ux;
       const ox = lead.x + ux * 0.3 + nx * 0.55, oy = lead.y + uy * 0.3 + ny * 0.55, moving = Boolean(lead.moving);
-      out.push({ id, x: ox - ux * 1.15, y: oy - uy * 1.15, heading: h, moving, gone: lead.gone ?? 0,
+      out.push({ id, x: ox - ux * 1.15, y: oy - uy * 1.15, heading: h, hitched: true, moving, gone: lead.gone ?? 0,
         oxen: [-1, 1].map(s => ({ x: ox + nx * s * 0.2, y: oy + ny * s * 0.2, heading: h, moving, gone: (lead.gone ?? 0) + s, graze: 0 })) });
       continue;
     }
@@ -27,7 +27,7 @@ export function cartsOf(map, world, actors, at, time) {
     out.push({ id, x: cx, y: cy, heading: home.a, moving: false, gone: 0,
       oxen: [0, 1].map(i => {
         const pose = animalPose({ x: cx + ux * 1.4 + (i ? 0.5 : -0.4) * -uy, y: cy + uy * 1.4 + (i ? 0.5 : -0.4) * ux, phase: index * 2.3 + i * 4.1 }, time);
-        return { x: pose.x, y: pose.y, heading: pose.heading, moving: Math.abs(pose.stride) > 0.02, gone: time / 400, graze: pose.graze };
+        return { ...pose, moving: Math.abs(pose.stride) > 0.02, gone: time / 400 };
       }) });
   }
   return out;

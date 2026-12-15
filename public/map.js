@@ -11,7 +11,7 @@ import { cloudField, cloudsOver, cloudShade, cloudDrift, SHADE_EDGE } from './cl
 import { puddleFill, puddles, rainRings, wetness } from './wet.js';
 
 import { drawMapFigure } from './map-figure.js';
-import { drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
+import { drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawFence, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
 import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
@@ -401,6 +401,22 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     trace(c, rectPoly(grass), true);
     c.fillStyle = snowed('#a9b584'); c.fill();
     c.strokeStyle = '#7d865b88'; c.lineWidth = line; c.stroke();
+  }
+  const { pasture, sheepFence } = look.parish;
+  if (sheepFence.length) {
+    if (pasture?.at) {
+      // Worn grass connects the end of the footpath to the latch.
+      const [a, b] = sheepFence.find(span => span[2] === 'gate');
+      const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+      const [px, py] = pasture.at;
+      const endX = x + (x - px) * 0.7, endY = y + (y - py) * 0.7;
+      const worn = c.createLinearGradient(px, py, endX, endY);
+      worn.addColorStop(0, snowed(WAYS.track[1], 0.4));
+      worn.addColorStop(1, '#b6a47700');
+      c.beginPath(); c.moveTo(px, py); c.lineTo(endX, endY);
+      c.strokeStyle = worn; c.lineWidth = WAYS.track[0]; c.stroke();
+    }
+    if (!groundOnly) drawFence(c, sheepFence, snow, line);
   }
   for (const garden of look.parish.gardens) {
     if (!visible(garden.x, garden.y, Math.hypot(garden.w, garden.d) / 2 + 1)) continue;
