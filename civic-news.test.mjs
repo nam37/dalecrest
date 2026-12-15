@@ -34,6 +34,7 @@ function villageWithFieldProposal(additionalWitness) {
 
 test('a grower and a lodger can advance competing motions and an uninformed neighbour cannot take a position', () => {
   const { state, grower, listener, proposal } = villageWithFieldProposal();
+  state.actors.at(-1).home = listener.home; // The lodger has no vacant cottage to move back into.
   listener.home = 'hall';
   const menu = choices(listener, state);
   assert.ok(menu.has('civic:raise:cottage:' + listener.id));

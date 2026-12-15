@@ -63,7 +63,7 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
   const note = action.leadNote ? 'Field note “' + action.leadNote + '” ' : '';
-  if (action.verb === 'raise' && action.proposalKind === ALEHOUSE_MOTION) return action.label + '. ' + action.reason;
+  if (action.verb === 'raise' && (action.proposalKind === ALEHOUSE_MOTION || action.proposalKind === 'cottage')) return action.label + '. ' + action.reason;
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
   if (action.describe) return action.describe + ' (' + action.remaining + ' village minutes' + (action.onSpot ? '' : ' after arrival') + ').';
@@ -121,7 +121,9 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...civic,
     ...((ballot || civic.civicNews || [...menu.values()].some(action => action.kind === 'civic')) &&
       { home: names[actor.home]?.name || actor.home }),
-    ...(ballot && { ballot: { moot: ballot.mootId, motion: ballot.title, proposalKey: ballot.proposalKey } }),
+    ...(ballot && { ballot: { moot: ballot.mootId, motion: ballot.title, proposalKey: ballot.proposalKey,
+      ...(ballot.presumed && { daysInLodgings: ballot.waitingDays,
+        rule: 'With a quorum and all ballots returned, this cottage goes ahead unless more than half of those present oppose it.' }) } }),
     ...(lastAlehouseVisit && { lastAlehouseVisit: { place: names[lastAlehouseVisit.site]?.name, at: villageTime(lastAlehouseVisit.minute) } }),
     ...(keepingEvening && { alehouseTrial: { place: names[trial.site]?.name, nextEvening: villageTime(trial.nextAt),
       volunteered: true, ...(trial.batch && { aleReady: villageTime(trial.batch.readyAt) }) } }),

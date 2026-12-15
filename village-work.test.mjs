@@ -230,7 +230,7 @@ test('the east fishing bank is off the roads and must be found or heard about', 
 test('game and fish become meals, leather and preserves, while cooked stock spoils at dawn', () => {
   const village = createVillage();
   const oswin = village.actors.find(actor => actor.id === 'oswin'), { world } = village;
-  world.minute = 720;
+  world.minute = 600; // Finish both deliveries before the evening call to the keeper’s housing moot.
   moveTo(village, oswin, 'wood');
   const hunt = choose(village, oswin, 'work:hunt:');
   const result = tick(village, hunt.remaining).find(event => event.outcome?.job === 'hunt');

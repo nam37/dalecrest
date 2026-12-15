@@ -569,7 +569,8 @@ function renderAffairs() {
   }
   for(const talk of affairs.talk){
     const row=el('div','affair talk');
-    const positions = [talk.voices+' of '+talk.needed+' backers', talk.opposed && talk.opposed+' opposed', talk.undecided && talk.undecided+' undecided'].filter(Boolean);
+    const positions = [talk.presumed ? 'Goes ahead unless a majority objects' : talk.voices+' of '+talk.needed+' backers',
+      talk.presumed && talk.voices+' in favour', talk.opposed && talk.opposed+' opposed', talk.undecided && talk.undecided+' undecided'].filter(Boolean);
     row.append(el('span','affair-title',talk.title),el('span','num',positions.join(' · ')));
     rows.push(row);
   }
@@ -581,6 +582,7 @@ function renderAffairs() {
     for (const item of last.items) {
       const result = item.status[0].toUpperCase()+item.status.slice(1);
       rows.push(el('p','goal',item.title[0].toUpperCase()+item.title.slice(1)+' · '+result+(item.reason?' ('+item.reason+')':'')));
+      if (item.presumed) rows.push(el('p','reason','Lodgers have a claim to a cottage unless a majority objects.'));
       rows.push(el('p','reason',item.support+' for, '+item.oppose+' against, '+item.abstain+' abstained'+(item.missing?', '+item.missing+' unreturned':'')+'.'));
       if (last.attendees.length) {
         const roll = el('details','moot-roll');

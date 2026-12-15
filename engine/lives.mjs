@@ -11,6 +11,7 @@ import { forgetResident } from './happenings.mjs';
 import { warm, warmthOf, trustOf } from './bonds.mjs';
 import { canContact } from './exchanges.mjs';
 import { vacantCottages, waitingLodgers } from './households.mjs';
+import { moveLodgersIn } from './housing.mjs';
 import { eatsFromLarder } from './storehouse.mjs';
 import { cottageBatches, larderFoods, produceFoods, takeFoodBatches, takeStock } from './fresh-food.mjs';
 import { CHILD_NEED, HUNGER, HUNGRY_AT_DAWN, mealRecord } from './nutrition.mjs';
@@ -90,14 +91,10 @@ function dawnHealth(actor, state, emit, rand) {
   }
 }
 
-// A resident who cannot be fed or housed for long goes elsewhere.
+// Hunger and old age are settled before vacant homes are assigned.
 function dawnStaying(actor, state, emit, rand) {
-  const { world, map } = state, minute = world.minute;
+  const { world } = state, minute = world.minute;
   if (actor.hardship?.hungry >= 5 && !actor.illness) return removeResident(state, actor, 'hungry', emit, rand);
-  const lodging = place(map, actor.home)?.kind !== 'cottage';
-  const waited = minute - (actor.arrived ?? 0);
-  const underway = world.projects?.some(p => p.for === actor.id) || world.proposals?.some(p => p.key === 'cottage:' + actor.id && p.supporters.length >= 2);
-  if (lodging && !actor.spouse && waited > 60 * DAY && !underway && rand() < 0.04) return removeResident(state, actor, 'unhoused', emit, rand);
   if (world.mortal && ageOf(actor, minute) >= 60) {
     const over = ageOf(actor, minute) - 59;
     if (rand() < over * over / (365 * 220)) return removeResident(state, actor, 'died', emit, 'of old age');
@@ -409,16 +406,13 @@ function dawnHouses(state, emit) {
   for (const site of vacantCottages(state)) {
     const lodger = lodgers.shift();
     if (!lodger) break;
-    lodger.home = site.id;
-    if (lodger.workplace === 'hall' && lodger.trade === 'weave') lodger.workplace = site.id;
-    world.cottages ??= {};
-    const c = world.cottages[site.id] ??= {};
-    c.brokenBed ??= false;
-    world.proposals = (world.proposals || []).filter(p => p.key !== 'cottage:' + lodger.id);
+    const from = lodger.home === 'storehouse' ? 'the storehouse' : 'the hall';
+    const moved = moveLodgersIn(state, lodger, site), ids = moved.map(a => a.id);
     const road = map.roads[site.road]?.name;
-    const text = lodger.name + ' has moved from the hall into the empty cottage' + (road ? ' on ' + road : '') + '.';
-    remember(lodger, world.minute, text, [lodger.id], 'life', { importance: 8 });
-    emit('life', text, [lodger.id], { life: 'moved' }, site.id);
+    const text = moved.map(a => a.name).join(' and ') + (ids.length > 1 ? ' have moved together' : ' has moved from ' + from)
+      + ' into the empty cottage' + (road ? ' on ' + road : '') + '.';
+    for (const a of moved) remember(a, world.minute, text, ids, 'life', { importance: 8 });
+    emit('life', text, ids, { life: 'moved' }, site.id);
   }
 }
 
@@ -431,6 +425,14 @@ export function dawnLives(state, emit, rand, comeOfAge) {
   }
   const missedBreakfasts = dawnFamily(state, emit, rand, comeOfAge);
   dawnHouses(state, emit);
+  // Give someone the keys to a vacant cottage before testing their patience.
+  for (const actor of waitingLodgers(state)) {
+    const { world } = state;
+    if (actor.spouse || world.minute - (actor.arrived ?? 0) <= 60 * DAY) continue;
+    const underway = world.projects?.some(p => p.for === actor.id) ||
+      world.proposals?.some(p => p.key === 'cottage:' + actor.id && p.supporters.length >= 2);
+    if (!underway && rand() < 0.04) removeResident(state, actor, 'unhoused', emit, rand);
+  }
   return missedBreakfasts;
 }
 

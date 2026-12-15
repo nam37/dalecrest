@@ -107,6 +107,9 @@ function festivalExperience(actor, minute, { year, task, maker, keptPlan }) {
 // repeated mention of the same incident is not a second experience.
 export function experienceOutcome(actor, minute, outcome) {
   if (outcome.festival?.task) festivalExperience(actor, minute, outcome.festival);
+  else if (outcome.life === 'moved' || outcome.housing?.movedIn.includes(actor.id) ||
+      (outcome.arrival === 'family' && !outcome.lodging)) change(actor, minute, 'Settled into a home of my own', 10);
+  else if (outcome.housing) change(actor, minute, 'Helped finish a cottage', 3);
   else if (outcome.goal?.status === 'met') change(actor, minute, 'Met a goal', 5);
   else if (outcome.goal?.status === 'missed') change(actor, minute, 'Missed a goal', -4);
   else if (outcome.sharedMeal) change(actor, minute, 'Shared a meal', 1);

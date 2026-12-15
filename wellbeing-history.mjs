@@ -103,7 +103,7 @@ export async function wellbeingPreview(db, now, actors) {
       SELECT resident, minute, NULL, NULL, NULL, outcome, 3, id
         FROM dalecrest.events CROSS JOIN LATERAL unnest(actor_ids) AS resident
         WHERE minute BETWEEN $2 AND $3 AND resident=ANY($1::text[])
-          AND (outcome ?| ARRAY['goal','life','sharedMeal','happening','festival'] OR outcome->>'verb' IN ('kept','broken')
+          AND (outcome ?| ARRAY['goal','life','sharedMeal','happening','festival','housing','arrival'] OR outcome->>'verb' IN ('kept','broken')
             OR outcome->>'job'='fish')
     )
     SELECT actor_id, minute::float8 AS minute, needs, kind, phase, outcome FROM history

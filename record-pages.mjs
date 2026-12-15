@@ -201,6 +201,7 @@ function mootRecord(village, id) {
     const votes = saved?.ballots ?? live?.ballots ?? report?.outcome.ballots ?? [];
     return { key, title: item.title, status: item.status, reason: item.reason, support: item.support, oppose: item.oppose,
       abstain: item.abstain, missing: item.missing, account: report?.account,
+      ...(item.presumed && { presumed: true, waitingDays: item.waitingDays }),
       votes: votes.filter(v => v.proposalKey === key).map(v => ({ id: v.actorId, choice: v.choice })) };
   });
   const postponed = (quorum != null && attendees.length < quorum) || items.length && items.every(item => item.status === 'postponed');

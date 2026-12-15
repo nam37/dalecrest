@@ -2,6 +2,7 @@ import { agendaTitle, BYLAWS, concerns, isLodger, WORKS } from './civic.mjs';
 import { remember } from './memory.mjs';
 import { placeAt } from './roads.mjs';
 import { isFamilyCottage } from './families.mjs';
+import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { tooIll } from './lives.mjs';
 import { ALEHOUSE_EVENINGS, ALEHOUSE_MOTION, MIN_ALEHOUSE_FOOD_DAYS, alehouseJobs, alehouseProposal } from './alehouse.mjs';
 
@@ -143,10 +144,16 @@ function possibleMotions(actor, state) {
   const knownWorld = { ...world, supplies: { ...world.supplies, grain: recentGrain?.grain ?? 0 },
     capacity: { ...world.capacity, grain: recentGrain?.capacity ?? world.capacity.grain },
     strain: { ...world.strain, grain: lowGrain ? 2 : 0 } };
+  let waiting;
   for (const c of concerns(actor, { ...state, world: knownWorld })) {
     // Public buildings and the number of neighbours can ground a case. A case about a reserve
     // also needs something this resident has handled or heard about.
-    if (c.kind === 'cottage' && c.key !== 'cottage:' + actor.id && !isFamilyCottage(c.key)) continue;
+    if (c.kind === 'cottage' && c.key !== SPARE_COTTAGE && !isFamilyCottage(c.key)) {
+      waiting ??= uncoveredHouseholds(state);
+      const owner = waiting.find(a => c.key === 'cottage:' + a.id);
+      if (owner) add(c.kind, c.weight, c.key, { waitingDays: daysWaiting(owner, world.minute) });
+      continue;
+    }
     if (c.kind === 'field' && !farmer(actor)) continue;
     if (c.kind === 'granary' && (!farmer(actor) || !recentGrain)) continue;
     if (c.kind === 'well' && (actor.trade !== 'draw' || (world.capacity.water >= actors.length * 2 && !shortage('water')))) continue;
@@ -177,6 +184,8 @@ export function civicChoices(actor, state, menu) {
       label: 'Proposing ' + title + ' to the moot', onSpot: true, target, remaining: 1,
       localScore: p.localScore, reason: p.kind === ALEHOUSE_MOTION
         ? 'I have spent time at the alehouse and can volunteer to host. ' + termsText(terms({ ...p, by: actor.id })) + '.'
+        : p.key === SPARE_COTTAGE ? 'The last cottage is taken. We could build one before the next arrival.'
+        : p.waitingDays != null ? 'There is no cottage free. The household has waited ' + p.waitingDays + (p.waitingDays === 1 ? ' day.' : ' days.')
         : 'I can bring this matter before the village.' });
   }
   for (const p of state.world.proposals) {

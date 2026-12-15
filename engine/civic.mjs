@@ -3,13 +3,14 @@
 import { dist, clamp } from './geom.mjs';
 import { place, placesOf, addNode, addEdge, walkLength, clearWalk, touch, route, walkingSegment } from './roads.mjs';
 import { FIELD_NAMES, addPlace, pickLot, extendLane, fieldSite } from './sites.mjs';
-import { prepareCottage } from './village-work.mjs';
+import { householdHead, isLodger } from './households.mjs';
 import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './stores.mjs';
 import { breadJobs } from './commodities.mjs';
 import { signRoll } from './schooldays.mjs';
 import { witnessProposal } from './civic-news.mjs';
 import { weatherAt } from './seasons.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
+import { daysWaiting, moveLodgersIn, needsSpare, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { ALEHOUSE_MOTION, enactAlehouseTrial, viableAlehouseMotion } from './alehouse.mjs';
 
 // Shifts of labour and bundles of wood each kind of work needs.
@@ -41,11 +42,20 @@ function mootDate(at, minute) {
 }
 
 export const BYLAWS = { allowance: { a: 'a daily bread allowance of one and a half loaves per adult', adultBread: 1.5 } };
-export const isLodger = (actor, map) => place(map, actor.home)?.kind !== 'cottage';
+export { isLodger };
 export { remember } from './memory.mjs';
 import { remember } from './memory.mjs';
 const slots = actors => 1 + Math.floor(actors.length / 10);
-const ready = (p, actors) => p.supporters.length >= (p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3)));
+const namedCottage = p => p.kind === 'cottage' && p.key !== SPARE_COTTAGE && !isFamilyCottage(p.key);
+const backersNeeded = (p, actors) => namedCottage(p) ? 0
+  : p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3));
+const wantsSpare = state => needsSpare(state) && !familyCottageNeeded(state);
+const ownerOf = (proposal, state) => state.actors.find(a => 'cottage:' + a.id === proposal.key);
+function cottageNeeded(p, state) {
+  if (p.key === SPARE_COTTAGE) return wantsSpare(state);
+  if (isFamilyCottage(p.key)) return familyCottageNeeded(state) === p.key;
+  return uncoveredHouseholds(state).some(a => 'cottage:' + a.id === p.key);
+}
 const lane = (map, site) => map.roads[site.road]?.name;
 const whereabouts = (map, site) => lane(map, site) ? ' on ' + lane(map, site) : '';
 
@@ -62,19 +72,25 @@ export function concerns(actor, state) {
   };
   if (isLodger(actor, map)) {
     // A couple lodging together ask once, for the family.
-    const spouse = actors.find(a => a.id === actor.spouse), sharing = spouse && spouse.home === actor.home && isLodger(spouse, map);
+    const spouse = actors.find(a => a.id === actor.spouse), sharing = spouse && isLodger(spouse, map);
     const lodging = place(map, actor.home), children = world.cottages?.[actor.home]?.children?.length || 0;
     if (!sharing || actor.id < spouse.id) add('cottage:' + actor.id, sharing ? 95 : 90, actor.home === 'storehouse' ? 'that a cot among the storehouse shelves is no home'
       : lodging?.kind === 'barn' || lodging?.kind === 'alehouse' ? 'that a family of ' + (children + (sharing ? 2 : 1)) + ' cannot go on living in ' + lodgingName(lodging)
       : 'that a corner of the hall is no home');
   }
+  const steward = actor.trade === 'mend' || actor.trade === 'keep', generous = actor.traits.includes('generous');
   for (const other of actors) {
-    if (other === actor || !isLodger(other, map)) continue;
-    add('cottage:' + other.id, 24 + (actor.relationships[other.id] || 0) * 0.5 + (actor.traits.includes('generous') ? 14 : 0)
-      + (actor.trade === 'mend' ? 10 : 0), 'that ' + other.name + ' needs a cottage');
+    if (other === actor || other.id === actor.spouse || householdHead(other, state) !== other) continue;
+    const days = daysWaiting(other, world.minute), warmth = actor.relationships[other.id] || 0;
+    if (!steward && !generous && warmth < 30 && days < 7) continue;
+    add('cottage:' + other.id, 35 + Math.max(0, warmth) * 0.4 + (generous ? 14 : 0)
+      + (steward ? 10 : 0) + Math.min(40, days * 2), 'that ' + other.name + ' needs a cottage');
   }
-  const familyCottage = (actor.trade === 'mend' || actor.trade === 'keep') && familyCottageNeeded(state);
+  const familyCottage = steward && familyCottageNeeded(state);
   if (familyCottage) add(familyCottage, 67, 'that a family expected in Dalecrest needs a cottage');
+  if ((steward || generous) && wantsSpare(state)) {
+    add(SPARE_COTTAGE, steward ? 55 : 40, 'that the next household will need a home');
+  }
   const farms = actor.trade === 'harvest' || actor.trade === 'mill';
   // Farmers ask for land before the village outgrows it; everyone asks once the stores run short.
   if (world.strain.grain >= 2) add('field', (farms ? 68 : 40) + world.strain.grain * 4, 'that the strips cannot feed ' + pop + ' mouths');
@@ -121,9 +137,8 @@ function siteScore(kind, state, owner, random) {
 // Chooses ground for an agreed work and stakes it out. Returns the new project, or null if no ground suits.
 function begin(state, proposal, random, emit) {
   const { world, actors, map } = state, kind = proposal.kind, green = place(map, 'green');
-  const owner = kind === 'cottage' ? actors.find(a => a.id === proposal.key.split(':')[1]) : null;
-  if (kind === 'cottage' && (isFamilyCottage(proposal.key)
-    ? familyCottageNeeded(state) !== proposal.key : !owner || !isLodger(owner, map))) return null;
+  const owner = namedCottage(proposal) ? ownerOf(proposal, state) : null;
+  if (kind === 'cottage' && !cottageNeeded(proposal, state)) return null;
   let site, props = { stage: 0, founded: world.minute };
   if (kind === 'field') {
     site = fieldSite(map, random);
@@ -158,6 +173,7 @@ function begin(state, proposal, random, emit) {
 }
 
 function describe(project, state) {
+  if (project.key === SPARE_COTTAGE) return 'a spare cottage for the next household';
   if (isFamilyCottage(project.key)) return 'a cottage for an arriving family';
   const owner = project.for && state.actors.find(a => a.id === project.for);
   return owner ? 'a cottage for ' + ownerWords(owner, state.world) : WORKS[project.kind].a;
@@ -171,6 +187,7 @@ export function agendaTitle(proposal, state) {
     return 'three weekly hosted evenings at ' + (venue?.name || 'the alehouse');
   }
   if (proposal.kind === 'cottage') {
+    if (proposal.key === SPARE_COTTAGE) return 'a spare cottage for the next household';
     if (isFamilyCottage(proposal.key)) return 'a cottage for an arriving family';
     const owner = state.actors.find(a => a.id === proposal.key.split(':')[1]);
     return 'a cottage for ' + (owner ? ownerWords(owner, state.world) : 'the lodger');
@@ -184,8 +201,8 @@ const jsonCopy = value => JSON.parse(JSON.stringify(value));
 
 function eligible(p, state) {
   const { world, actors } = state;
-  if (!ready(p, actors) || world.cooldown[p.key] > world.minute) return false;
-  if (isFamilyCottage(p.key) && familyCottageNeeded(state) !== p.key) return false;
+  if (p.supporters.length < backersNeeded(p, actors) || world.cooldown[p.key] > world.minute) return false;
+  if (p.kind === 'cottage' && !cottageNeeded(p, state)) return false;
   if (p.kind === ALEHOUSE_MOTION) return viableAlehouseMotion(p, state);
   if (Object.hasOwn(BYLAWS, p.kind)) return !world.bylaws?.[p.kind] && p.key === p.kind;
   return Object.hasOwn(WORKS, p.kind) && world.projects.length < slots(actors);
@@ -199,8 +216,10 @@ function openMoot(state) {
   moot.attendees = [];
   moot.ballots = [];
   moot.agenda = world.proposals.filter(p => eligible(p, state))
-    .sort((a, b) => b.supporters.length - a.supporters.length || a.since - b.since)
-    .map(p => ({ ...jsonCopy(p), title: agendaTitle(p, state) }));
+    .map(p => ({ ...jsonCopy(p), title: agendaTitle(p, state),
+      ...(namedCottage(p) && { presumed: true, waitingDays: daysWaiting(ownerOf(p, state), world.minute) }) }))
+    .sort((a, b) => (b.waitingDays ?? -1) - (a.waitingDays ?? -1)
+      || b.supporters.length - a.supporters.length || a.since - b.since);
 }
 
 // There is one question at a time per voter. A replayed reply cannot cast a second ballot.
@@ -209,7 +228,8 @@ export function ballotOffers(actor, { world }) {
   if (!moot?.attendees?.includes(actor.id) || world.minute > moot.at + 100) return [];
   const item = moot.agenda.find(p => !moot.ballots.some(b => b.actorId === actor.id && b.proposalKey === p.key));
   if (!item) return [];
-  return choices.map(choice => ({ mootId: moot.id, proposalKey: item.key, title: item.title, choice }));
+  return choices.map(choice => ({ mootId: moot.id, proposalKey: item.key, title: item.title, choice,
+    ...(item.presumed && { presumed: true, waitingDays: item.waitingDays }) }));
 }
 
 export function recordBallot(actor, state, offer, trace) {
@@ -250,11 +270,12 @@ function settleItem(p, state, moot, emit, random) {
   const { world } = state, votes = moot.ballots.filter(b => b.proposalKey === p.key);
   const count = choice => votes.filter(b => b.choice === choice).length;
   const item = { key: p.key, kind: p.kind, title: p.title, by: p.by, status: 'postponed',
+    ...(p.presumed && { presumed: true, waitingDays: p.waitingDays }),
     support: count('support'), oppose: count('oppose'), abstain: count('abstain'), missing: moot.attendees.length - votes.length };
   if (moot.attendees.length < moot.quorum) item.reason = 'too few attended';
   else if (item.missing) item.reason = 'ballots outstanding';
   else if (item.oppose * 2 > moot.attendees.length) item.status = 'rejected';
-  else if (item.support * 2 <= moot.attendees.length) item.reason = 'no majority';
+  else if (!p.presumed && item.support * 2 <= moot.attendees.length) item.reason = 'no majority';
   else if (p.kind === ALEHOUSE_MOTION) {
     if (!viableAlehouseMotion(p, state)) item.reason = 'the keeper or alehouse was no longer available';
     else {
@@ -276,12 +297,15 @@ function settleItem(p, state, moot, emit, random) {
   }
   if (item.status !== 'postponed') world.proposals = world.proposals.filter(other => other.key !== p.key || other.since !== p.since);
   if (item.status === 'rejected') world.cooldown[p.key] = world.minute + 2880;
-  if (item.status === 'postponed' && moot.attendees.length >= moot.quorum) world.cooldown[p.key] = world.minute + 1440;
+  if (item.status === 'postponed' && moot.attendees.length >= moot.quorum) {
+    world.cooldown[p.key] = world.minute + (p.key === SPARE_COTTAGE ? 6 : 1) * dayLength;
+  }
   const positions = Object.entries(p.positions || {}).map(([actorId, entry]) =>
     ({ actorId, name: state.actors.find(a => a.id === actorId)?.name || actorId, position: entry.position }));
   const tally = item.support + ' in support, ' + item.oppose + ' opposed and ' + item.abstain + ' abstained';
   const verb = item.status === 'agreed' || item.status === 'enacted' ? 'agreed to ' : item.status === 'rejected' ? 'rejected ' : 'postponed ';
   emit('civic', 'The moot ' + verb + p.title + ' (' + tally + (item.missing ? ', ' + item.missing + ' unreturned' : '') + ')'
+    + (item.presumed && item.status === 'agreed' ? ' under the custom of housing lodgers unless a majority objects' : '')
     + (item.reason ? ' — ' + item.reason : '') + '.', moot.attendees.slice(),
     { civic: 'resolution', mootId: moot.id, at: moot.at, proposalKey: p.key, ...item, positions,
       attendees: moot.attendees.slice(), quorum: moot.quorum, ballots: votes }, 'hall');
@@ -328,18 +352,35 @@ export function affairs(state) {
       title: title(p), voices: p.supporters.length,
       opposed: Object.values(p.positions || {}).filter(s => s.position === 'oppose').length,
       undecided: Object.values(p.positions || {}).filter(s => s.position === 'undecided').length,
-      needed: p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3)),
-    })).sort((a, b) => b.voices / b.needed - a.voices / a.needed),
+      needed: backersNeeded(p, actors),
+      ...(namedCottage(p) && { presumed: true }),
+    })).sort((a, b) => Number(!!b.presumed) - Number(!!a.presumed)
+      || b.voices / Math.max(1, b.needed) - a.voices / Math.max(1, a.needed)),
   };
+}
+
+// If nobody has spoken for a household by five, the custom itself puts the
+// question before the evening moot. This records no invented speaker or vote.
+function lodgeRequests(state, emit) {
+  const { world } = state;
+  for (const owner of uncoveredHouseholds(state)) {
+    const key = 'cottage:' + owner.id;
+    if (world.cooldown[key] > world.minute || world.proposals.some(p => p.key === key)) continue;
+    const p = { key, kind: 'cottage', since: world.minute, by: null, supporters: [], heard: [], positions: {} };
+    world.proposals.push(p);
+    const title = agendaTitle(p, state);
+    emit('civic', 'Under village custom, the moot will consider ' + title + ' unless a home falls vacant.',
+      [owner.id], { civic: 'housing', proposalKey: key, title, presumed: true }, 'hall');
+  }
 }
 
 // Called once a simulated minute.
 export function tick(state, emit, random, onMootInterruption, { externalBallots = false } = {}) {
   const { world, actors } = state, minute = world.minute;
+  if (minute % dayLength === 17 * 60) lodgeRequests(state, emit);
   if (minute % 20 === 0 && !world.moot) {
-    world.proposals = world.proposals.filter(p => minute - p.since < 8640
-      && (p.kind !== 'cottage' || (isFamilyCottage(p.key) ? familyCottageNeeded(state) === p.key
-        : actors.some(a => a.id === p.key.split(':')[1] && isLodger(a, state.map)))));
+    world.proposals = world.proposals.filter(p => p.kind === 'cottage'
+      ? cottageNeeded(p, state) : minute - p.since < 6 * dayLength);
     if (world.proposals.some(p => eligible(p, state))) {
       const at = eveningMoot(world, minute + 90);
       world.moot = { at, tries: 0 };
@@ -401,7 +442,13 @@ export function buildChoice(actor, state) {
 
 function complete(project, state, emit) {
   const { world, actors, map } = state, site = place(map, project.id);
-  const tell = (text, ids = []) => emit('build', text, ids, undefined, site.id);
+  const tell = (text, ids = []) => {
+    if (project.kind !== 'cottage') return emit('build', text, ids, undefined, site.id);
+    const helpers = actors.filter(a => !ids.includes(a.id) && project.builders?.[a.id] === (a.arrived ?? 0));
+    for (const a of helpers) remember(a, world.minute, a.name + ' helped finish ' + describe(project, state) + '.',
+      [a.id, ...ids], 'work', { place: site.id });
+    emit('build', text, [...ids, ...helpers.map(a => a.id)], { housing: { movedIn: ids } }, site.id);
+  };
   world.projects = world.projects.filter(p => p !== project);
   site.built = world.minute;
   if (project.kind === 'cottage') {
@@ -411,10 +458,13 @@ function complete(project, state, emit) {
       tell('The cottage' + whereabouts(map, site) + ' is finished, and ' + moved.map(a => a.name).join(' and ') + ' have moved their family in from ' + from + '.', moved.map(a => a.id));
       for (const parent of moved) remember(parent, world.minute, parent.name + ' moved the family into a cottage of their own' + whereabouts(map, site) + '.', moved.map(a => a.id), 'work');
     } else if (owner && isLodger(owner, map)) {
-      owner.home = site.id;
-      prepareCottage(world, owner, site);
-      tell('The cottage' + whereabouts(map, site) + ' is finished, and ' + owner.name + ' has moved in from the hall.', [owner.id]);
-      remember(owner, world.minute, owner.name + ' moved into a cottage of their own' + whereabouts(map, site) + '.', [owner.id], 'work');
+      const from = owner.home === 'storehouse' ? 'the storehouse' : 'the hall';
+      const household = moveLodgersIn(state, owner, site), ids = household.map(a => a.id);
+      for (const a of household) {
+        remember(a, world.minute, a.name + ' moved into a cottage of their own' + whereabouts(map, site) + '.', ids, 'work');
+      }
+      tell('The cottage' + whereabouts(map, site) + ' is finished, and ' + household.map(a => a.name).join(' and ')
+        + (ids.length > 1 ? ' have moved in together.' : ' has moved in from ' + from + '.'), ids);
     } else tell('A cottage' + whereabouts(map, site) + ' is finished and stands empty.');
   } else if (project.kind === 'field') {
     world.fields[site.id] = 0;
@@ -444,6 +494,7 @@ export function labour(actor, state, emit) {
     project.used++;
   }
   project.done += actor.trade === 'mend' ? 1.5 : 1;
+  if (project.kind === 'cottage') (project.builders ??= {})[actor.id] = actor.arrived ?? 0;
   const site = place(map, project.id);
   const stage = project.done >= project.need ? 2 : project.done >= project.need * 0.35 ? 1 : 0;
   remember(actor, world.minute, actor.name + ' put in a shift on ' + (project.for === actor.id ? 'their own cottage' : describe(project, state)) + '.', [actor.id], 'work');

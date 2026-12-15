@@ -72,8 +72,19 @@ export function vacantCottages({ world, actors, map }) {
     && !(world.projects || []).some(project => project.id === site.id));
 }
 
-export function waitingLodgers({ actors, map }) {
-  return actors.filter(actor => place(map, actor.home)?.kind !== 'cottage' && !actor.spouse);
+export const isLodger = (actor, map) => place(map, actor.home)?.kind !== 'cottage';
+
+// One application per couple even when one lodges at the storehouse.
+export function householdHead(actor, { actors, map }) {
+  if (!isLodger(actor, map)) return null;
+  const spouse = actor.spouse && actors.find(a => a.id === actor.spouse && isLodger(a, map));
+  return spouse && spouse.id < actor.id ? spouse : actor;
+}
+
+export function waitingLodgers(state) {
+  // Arriving families move their children and larder together in settleLodgingFamilies.
+  return state.actors.filter(a => householdHead(a, state) === a &&
+    !state.world.familyArrivals?.some(f => f.lodging && f.parents.includes(a.id)));
 }
 
 // Days a woodpile lasts at a day's burn. A pile in mild weather lasts as long as it likes.

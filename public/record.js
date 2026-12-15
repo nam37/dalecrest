@@ -327,6 +327,7 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
     motion.append(el('h3', result ? result + item.title + '.' : item.title));
     if (item.status && !result) motion.append(el('p', label[item.status] ?? item.status));
     if (item.reason) motion.append(el('p', item.reason));
+    if (item.presumed) motion.append(el('p', 'With a quorum and all ballots returned, a lodger’s cottage goes ahead unless a majority objects.'));
     if (item.support != null) motion.append(el('p', item.support + ' for, ' + item.oppose + ' against, ' + item.abstain +
       ' abstained' + (item.missing ? ', ' + item.missing + ' unreturned' : '') + '.'));
     if (item.account) {
