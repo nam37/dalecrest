@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { Box3, Color, Matrix4, Scene, Vector3 } from 'three';
+import { Box3, Color, Matrix4, Raycaster, Scene, Vector3 } from 'three';
 import { createAppearance } from './engine/appearance.mjs';
 import { portraitFeatures } from './public/portrait.js';
 import { aprons } from './public/resident-pose.js';
@@ -21,6 +21,7 @@ const { makeDog, poseDog } = await import('./public/walk-dog.js');
 const { makeCat, poseCat } = await import('./public/walk-cat.js');
 const { makeLivestock, poseLivestock } = await import('./public/walk-livestock.js');
 const { riverModels } = await import('./public/walk-salmon.js');
+const { woodland } = await import('./public/walk-woods.js');
 
 // Only the painted material needs a canvas. Geometry and joint transforms are real Three objects.
 function withCanvas(t) {
@@ -183,6 +184,25 @@ test('the pack comes off when the pony stops to graze', () => {
   assert.ok(bounds(pony.animal).max.z < packed.max.z);
   poseLivestock(pony, { laden: true }, 0, true);
   assert.deepEqual(bounds(pony.animal), packed);
+});
+
+test('Walk trunks meet the ground and reach the centre of the canopy at both viewing distances', () => {
+  const ground = 1.25;
+  // The broadleaf by the sheep pasture, an orchard tree and a fir.
+  for (const tree of [[81.2, 38.2, 1.1, 0], [90, 60, 0.66, 0], [32, 18, 1.2, 1]]) {
+    const [x, z] = tree;
+    const woods = woodland([tree], 26133, () => ground);
+    const [trunk, crown] = woods.object.children;
+    const stem = new Box3().setFromObject(trunk);
+    assert.ok(Math.abs(stem.min.y - ground) < 1e-5);
+    // A low lobe off to one side can overlap the trunk's bounding box and still leave a gap.
+    const ray = new Raycaster(new Vector3(x, ground, z), new Vector3(0, 1, 0));
+    for (const distance of [3, 60, 3]) {
+      woods.focus({ position: new Vector3(x, ground, z + distance) });
+      const [underside] = ray.intersectObject(crown);
+      assert.ok(underside && underside.point.y < stem.max.y, `gap at ${x}, ${z} from distance ${distance}`);
+    }
+  }
 });
 
 test('seasonal river meshes fit the peak run, the catch and the gulls, and clear between frames', () => {

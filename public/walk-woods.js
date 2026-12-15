@@ -61,7 +61,8 @@ function bareBranches(detail) {
 // so a swaying camera doesn't change meshes on every step.
 export function woodland(trees, seed, ground) {
   const object = new THREE.Group(), tiles = new Map(), stands = [];
-  const trunks = new THREE.CylinderGeometry(0.06, 0.09, 0.6, 5, 1, true);
+  // Scale each trunk from its base so the roots stay on the terrain.
+  const trunks = new THREE.CylinderGeometry(0.06, 0.09, 1, 5, 1, true).translate(0, 0.5, 0);
   const near = [crown(false), crown(true)], far = [new THREE.IcosahedronGeometry(1), new THREE.ConeGeometry(0.62, 1.9, 6)];
   const bare = bareBranches(true), twigs = bareBranches(false);
   // Bark and nearby foliage use one shader. Crowns tint individual lobes,
@@ -91,7 +92,9 @@ export function woodland(trees, seed, ground) {
         const y = ground(x, z), k = hash2(seed, x * 10, z * 10);
         turn.setFromAxisAngle(up, k * TAU);
         stems.setColorAt(stem, bark);
-        stems.setMatrixAt(stem++, matrix.compose(position.set(x, y + 0.3 * r, z), turn, scale.setScalar(r)));
+        // The centre of a broadleaf crown sits higher than the lowest tier of a fir.
+        const height = (pine ? 0.6 : 0.9) * r;
+        stems.setMatrixAt(stem++, matrix.compose(position.set(x, y, z), turn, scale.set(r, height, r)));
         if (pine) scale.set(r, r * (0.9 + k * 0.4), r);
         else scale.set(r * 0.82, r * (0.72 + k * 0.25), r * 0.82);
         mesh.setMatrixAt(i, matrix.compose(position.set(x, y + (pine ? 1.4 : 1.17) * r, z), turn, scale));
