@@ -8,6 +8,8 @@ import { createMotion } from '/motion.js';
 import { roomReadings } from './rooms.js';
 import { joinTimber, painted, paintedGround, thatch, wash } from './walk-art.js';
 import { woodland } from './walk-woods.js';
+import { villageGreen } from './village-green.js';
+import { buildGreen } from './walk-green.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
 import { riverModels, saltFish } from './walk-salmon.js';
 import { createFestivalGreen } from './festival-green.js';
@@ -977,7 +979,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     if (p.name && p.kind !== 'field' && p.kind !== 'wood' && p.kind !== 'green') {
       const sprite = textSprite(p.stage < 2 ? p.name + ' (building)' : p.name);
-      const labelHeight = p.kind === 'willowStand' || p.kind === 'well' ? 1.5
+      if (p.id === 'well') sprite.center.x = 0.94;
+      const labelHeight = p.id === 'well' ? 1.26 : p.kind === 'willowStand' || p.kind === 'well' ? 1.5
         : p.kind === 'fishing' || p.kind === 'wildPatch' || isFarmSite(p.kind) ? 0.8 : 2.3;
       sprite.position.set(p.x, heightAt(map, p.x, p.y) + labelHeight, p.y);
       sprite.userData.reach = wildPlants ? 24 : 46; sprite.userData.size = 0.34;
@@ -1036,6 +1039,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     if (parish.hiveStand) reuse('orchard-hives', parish.hiveStand, () => ({ object: buildHives(parish.hiveStand, map) }));
     dressed.woods = reuse('trees', [map.trees, parish.appleTrees], buildTrees);
+    const green = villageGreen(map);
+    dressed.green = green && reuse('village-green', [green.lawn, green.well, green.tufts], () => buildGreen(green, ground, mat));
     for (const [key, entry] of scenery) if (!live.has(key)) removeScenery(key, entry);
     updateParish();
     post();
@@ -1099,6 +1104,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     dressed.paper.redraw(map, parish, world, clock, snow, wet);
     for (const [material, base] of roofed) material.color.set(snowed(base, 0.8));
     dressed.woods.season(year, snowed);
+    dressed.green?.season(year, snowed, snow);
   }
 
   // Rain and snow fall through a box around the camera and wrap from its floor to its top.
@@ -1184,7 +1190,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     under += (shaded - under) * (1 - Math.exp(-Math.min(0.25, dt) * 2.5));
     const damp = wx.lying > 0.3 || wx.temp < 0 ? 0 : wetness(clock, map.seed);
     const wetBand = Math.round(damp * 3);
-    const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4) + ':' + wetBand;
+    const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4) + ':' + wetBand
+      + ':' + gatherings.sites.some(f => f.key === 'bench');
     if (key !== seasonKey) { seasonKey = key; dress(wetBand / 3); }
     const L = light(clock), lit = hearths(map, actors, cold);
     // Cloud greys the sky and the light. Rain and snow close the distance in.
@@ -1604,8 +1611,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
           event: event.text && !event.festival ? event : null, mark: { x, y, id, events: [event] } };
         if (event.festival) {
           hold.before.yaw ??= look.yaw;
-          // In portrait, include the east end of the line when the swing
-          // has displaced the decorations from the middle of the green.
+          // Include the east end of the line beyond the ash.
           const centre = festival.decoration?.point(0.5).x ?? x;
           hold.x += (centre - x) * 0.18;
           look.yaw = camera.aspect < 1 ? Math.PI / 2 : 1.36;

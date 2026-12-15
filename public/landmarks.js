@@ -3,6 +3,7 @@ import { place } from '../engine/roads.mjs';
 import { exchange, outdoorExchanges } from '../engine/visits.mjs';
 import { fishingStands } from './parish.js';
 import { dayLink } from './record-links.js';
+import { benchPoint, swingPoint } from './village-green.js';
 
 export const makingLink = f => dayLink(f.minute) + (f.eventId ? '#event-' + f.eventId : '');
 export const credit = f => 'Made by ' + f.byName + (f.helpers?.length ? ' with help from ' + f.helpers.join(', ') : '') + '.';
@@ -22,8 +23,14 @@ export function landmarkSite(map, f) {
   const at = (dx, dy, w, d, a = 0) => ({ ...f, id: 'landmark-' + f.key, kind: 'landmark',
     name: work.title, stage: 2, x: p.x + dx, y: p.y + dy, w, d, a });
   switch (f.key) {
-    case 'bench': return at(p.rx * 0.59, 0.59, 1.65, 0.42);
-    case 'swing': return at(-1.04, -p.ry * 0.68, 1.36, 0.85);
+    case 'bench': {
+      const [x, y] = benchPoint(p);
+      return at(x - p.x, y - p.y, 1.65, 0.42);
+    }
+    case 'swing': {
+      const [x, y] = swingPoint(p);
+      return at(x - p.x, y - p.y, 1.36, 0.85);
+    }
     case 'fingerpost': return at(-1.26, p.ry * 0.4, 0.88, 0.5);
     case 'wellseat': return at(-0.89, 0.95, 1.22, 0.42);
     case 'lantern': return at(0.92, -0.54, 0.55, 0.46);

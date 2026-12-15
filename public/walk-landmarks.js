@@ -1,5 +1,6 @@
 import * as THREE from '/vendor/three.module.min.js';
 import { swingAt } from './landmarks.js';
+import { swingHeight } from './village-green.js';
 
 const oak = '#9b6638', edge = '#cb9452', bark = '#644631', rope = '#d6b979';
 
@@ -38,14 +39,7 @@ export function makeLandmarks({ scene, box, mat, ground, dispose }) {
         for (const x of [-0.289, 0.289]) block(0.57, 0.065, 0.295, x < 0 ? '#ada895' : '#b6b29f', x, 0.079).rotation.y = x * 0.08;
         break;
       case 'swing':
-        block(0.175, 1.82, 0.17, bark, -0.57, 0.73).rotation.z = 0.042;
-        beam([-0.58, 0.84, 0], [-0.25, 1.01, 0], 0.071, bark);
-        beam([-0.59, 0.97, 0], [0.47, 1.075, 0], 0.092, bark);
-        beam([-0.55, 0.98, 0], [0.18, 1.66, -0.25], 0.076, bark);
-        round(-0.69, 1.53, 0.02, 0.65, 0.57, 0.59, '#678043');
-        round(-0.24, 1.93, 0.05, 0.69, 0.49, 0.57, '#879c4c');
-        round(0.26, 1.56, -0.21, 0.55, 0.39, 0.5, '#758d40');
-        swing = new THREE.Group(); swing.position.y = 1.045; g.add(swing);
+        swing = new THREE.Group(); swing.position.y = swingHeight; g.add(swing);
         for (const x of [-0.093, 0.093]) {
           swing.add(box(0.012, 0.944, 0.012, rope, x, -0.441));
           swing.add(box(0.021, 0.032, 0.021, oak, x, -0.858));

@@ -39,11 +39,9 @@ export function drawLandmark(c, f, toScreen, scale, now, ridden) {
       break;
     case 'swing': {
       const shift = ridden ? swingAt(now).y * scale / s : 0;
-      plank(-0.59, -1.12, 0.17, 1.17, '#755336'); plank(-0.5, -1.02, 0.98, 0.1, oak);
-      for (const dx of [-0.21, 0.21]) cord(dx, -0.94, dx, shift - 0.07);
-      plank(-0.27, shift - 0.12, 0.54, 0.15, light);
-      oval(-0.57, -1.04, 0.44, 0.38, '#627744'); oval(-0.26, -1.29, 0.46, 0.29, '#8c9b56');
-      oval(0.12, -1.19, 0.32, 0.23, '#778c4c');
+      for (const dx of [-0.21, 0.21]) cord(dx, -0.21, dx, shift + 0.08);
+      plank(-0.27, shift - 0.05, 0.54, 0.17, light);
+      for (const dx of [-0.21, 0.21]) oval(dx, shift + 0.03, 0.026, 0.026, ink, false);
       break;
     }
     case 'scarecrow':

@@ -9,15 +9,14 @@ export const salmonOutline = [
 
 // Each carving gets a cord. Each garland fills one stretch of the line.
 // Rehearsals leave no object behind.
-export function festivalDressing(green, festival, swing = false) {
+export function festivalDressing(green, festival) {
   if (!green || !festival) return;
   const fish = festival.contributions.filter(c => c.task === 'carve').length;
   const reeds = festival.contributions.filter(c => c.task === 'garland').length;
   if (!fish && !reeds) return;
-  // The swing, when the village has built one, occupies the north-west
-  // corner. Leave the whole tree and the children's approach clear.
-  const half = Math.min(green.rx * (swing ? 0.42 : 0.63), 1.05 + (fish + reeds) * 0.19);
-  const x = green.x + (swing ? green.rx * 0.38 : 0), y = green.y - green.ry * 0.57;
+  // Leave the north-west ash and the children's approach clear all year.
+  const half = Math.min(green.rx * 0.42, 1.05 + (fish + reeds) * 0.19);
+  const x = green.x + green.rx * 0.38, y = green.y - green.ry * 0.57;
   const bays = Math.max(1, Math.ceil(half / 1.25));
   const point = t => ({
     x: x + (2 * t - 1) * half, y,
@@ -33,12 +32,11 @@ export function createFestivalGreen() {
     update(map, world, actors) {
       const festival = world?.happenings ? world.festival : null;
       const lawn = festival && map?.places.find(p => p.id === 'green');
-      const swing = lawn && world.landmarks?.some(l => l.key === 'swing' && l.site === lawn.id);
-      const next = lawn && festival.contributions.length + ':' + Boolean(swing);
+      const next = lawn && festival.contributions.length;
       if (green !== lawn || key !== next) {
         green = lawn;
         key = next;
-        decoration = festivalDressing(green, festival, swing);
+        decoration = festivalDressing(green, festival);
       }
       places.clear();
       for (const id of stepping.keys()) if (!actors.some(a => a.id === id)) stepping.delete(id);

@@ -29,6 +29,8 @@ import { isFarmSite } from '../engine/smallholding.mjs';
 import { residentActivity, residentScale } from './resident-pose.js';
 import { createGatherings } from './landmarks.js';
 import { drawLandmark, landmarkHit } from './map-landmarks.js';
+import { crownRadius, villageGreen } from './village-green.js';
+import { drawAsh, drawVerge, greenGround } from './map-green.js';
 
 export { villageColors } from './resident-pose.js';
 
@@ -102,6 +104,19 @@ export function chains(map) {
   // Stable brush seeds even when the close view skips distant roads.
   out.forEach((way, n) => { way.n = n; });
   return out;
+}
+
+// Paths on the common get their own wet and dry surfaces. Split them out
+// once so neither the ordinary road ink nor its rain overlay draws them twice.
+function surveyWays(look, map) {
+  look.green = villageGreen(map);
+  look.chains = [];
+  look.greenWays = [];
+  for (const way of chains(map)) {
+    const trail = look.green && (way.kind === 'path' || way.kind === 'track')
+      && way.pts.some(p => look.green.entries.has(p));
+    (trail ? look.greenWays : look.chains).push(way);
+  }
 }
 
 // The window of a building: the middle of the wall that faces its door. After dark a lit window
@@ -318,14 +333,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     }
   }
   const places = map.places;
-  const green = places.find(p => p.kind === 'green');
-  if (green) {
-    c.save(); c.translate(green.x, green.y); c.rotate(green.a);
-    c.beginPath(); c.ellipse(0, 0, green.rx, green.ry, 0, 0, TAU);
-    c.fillStyle = snowed(blend('#d2ceaa', '#bcd08a', year.lush)); c.fill();
-    c.setLineDash([0.01, 0.5]); c.strokeStyle = '#5f7a5299'; c.lineWidth = line * 1.5; c.stroke(); c.setLineDash([]);
-    c.restore();
-  }
+  const green = look.green;
   // River: an earth bank, a pale strand, then water that deepens toward a channel that wanders
   // from one side to the other. The current itself is drawn live, over this.
   const river = map.terrain.river, rw = map.terrain.riverWidth;
@@ -432,10 +440,17 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // Ways. Every edge line is laid first and every surface after it, so where a lane meets the road the
   // two run together with no line across the mouth. Surfaces go down narrowest first.
   const close = groundOnly && scale > 32;
-  const ways = close ? look.chains.filter(way => way.pts.some(([x, y], i) => {
+  const nearby = ways => close ? ways.filter(way => way.pts.some(([x, y], i) => {
     const [px, py] = way.pts[i - 1] ?? [x, y];
     return visible(x, y, 2 + Math.max(Math.abs(px - x), Math.abs(py - y)));
-  })) : look.chains;
+  })) : ways;
+  const ways = nearby(look.chains);
+  if (green) {
+    const trails = nearby(look.greenWays);
+    if (trails.length || visible(green.lawn.x, green.lawn.y, 8)) {
+      greenGround(c, green, trails, look.greenBench, year, snow, snowed, look.wet, scale);
+    }
+  }
   const made = ways.filter(way => way.kind === 'lane' || way.kind === 'road');
   for (const way of ways) {
     if (way.kind === 'track') continue;
@@ -516,6 +531,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
   if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
   if (groundOnly) return; // The walk supplies its own decks, shadows and everything above ground.
+  if (green) drawVerge(c, green, year, snow, snowed, scale);
   for (const { A, B, from, to } of look.bridges) {
     c.save(); c.translate(A[0], A[1]); c.rotate(Math.atan2(B[1] - A[1], B[0] - A[0]));
     c.fillStyle = '#2f454433'; c.fillRect(from + 0.1, -0.36, to - from - 0.2, 1.3);
@@ -535,6 +551,12 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   const ring = pts => { pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); };
   const away = Math.atan2(castY, castX);
   const treeShade = () => {
+    if (green && leafy) for (const { at: [dx, height, dy], r, tint } of green.ash.leaves) {
+      const radius = crownRadius(r, tint, year.leaf);
+      if (!radius) continue;
+      const x = green.ash.x + dx + castX * height * 0.54, y = green.ash.y + dy + castY * height * 0.54;
+      c.moveTo(x + radius, y); c.arc(x, y, radius, 0, TAU);
+    }
     for (const [x, y, r, pine] of look.woods) {
       if (!pine && !leafy) continue;
       if (!visible(x, y, r * (1.04 + Math.max(Math.abs(castX), Math.abs(castY)) * 0.73))) continue;
@@ -657,6 +679,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     }
   };
   trees(canopy || c);
+  if (green) drawAsh(canopy || c, green.ash, year, snowed, scale, lx, ly);
 }
 
 // Decoration that depends only on the terrain is worked out once per map.
@@ -725,7 +748,8 @@ export function groundPainter(map) {
     look.year = yearLook(minute);
     look.snow = snow;
     look.wet = wet;
-    look.chains = chains(map);
+    look.greenBench = world?.landmarks?.some(f => f.key === 'bench');
+    surveyWays(look, map);
     look.parish = parish;
     look.treads = treadLines(map, world?.wear);
     look.peas = peaRows(world, minute);
@@ -767,7 +791,7 @@ export function createSurvey(canvas) {
     const key = [map.seed, map.w, map.h, JSON.stringify(map.terrain.fell ?? 0)].join(':');
     if (key !== groundKey) { look = prepare(map); groundKey = key; lastMap = null; }
     if (map !== lastMap) {
-      look.chains = chains(map);
+      surveyWays(look, map);
       look.bridges = bridgeDecks(map);
       look.parish = parishLayout(map);
       look.woods = [...map.trees, ...look.parish.appleTrees].sort((a, b) => a[1] - b[1]);
@@ -893,6 +917,8 @@ export function createMap(canvas, onSelect, cards) {
   // The sheet is repainted when the day changes, when snow settles or goes, and as the sun moves.
   function seasonal() {
     if (!map || !look) return;
+    const bench = world?.landmarks?.some(f => f.key === 'bench');
+    if (look.greenBench !== bench) { look.greenBench = bench; stale = true; }
     wx = skyOver(clock, map.seed);
     wind = windAt(clock, map.seed);
     const snow = Math.round(wx.lying * 4) / 4;
@@ -1491,10 +1517,13 @@ export function createMap(canvas, onSelect, cards) {
     for (const p of map.places) {
       if (p.kind === 'cottage' || !p.name || (p.kind === 'well' && view.scale < 11)) continue;
       if ((p.kind === 'wildPatch' || p.kind === 'willowStand') && view.scale < 9 && !actors.some(actor => actor.action.target === p.id)) continue;
-      const [x, y] = toScreen(p.x, p.y);
+      const [cx, y] = toScreen(p.x, p.y);
+      // The ash stands just north of the village well.
+      const x = p.id === 'well' ? cx - view.scale * 0.83 - c.measureText(p.name).width / 2 - 3 : cx;
       const room = rooms.get(p.id);
       const depth = room ? Math.abs(p.w * Math.sin(p.a)) + Math.abs(p.d * Math.cos(p.a)) : p.d;
-      const drop = p.kind === 'field' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4 : p.kind === 'green' ? (p.ry + 1) * view.scale + 3 : ((depth || 2.4) / 2 + 0.9) * view.scale + 4;
+      const drop = p.kind === 'field' || p.id === 'well' ? 0 : p.kind === 'well' ? -1.3 * view.scale - 4
+        : p.kind === 'green' ? p.ry * view.scale : ((depth || 2.4) / 2 + 0.9) * view.scale + 4;
       const text = room && pinnedMark?.building?.id !== p.id ? room.label
         : p.stage < 2 && p.kind !== 'field' ? p.name + ' (building)' : p.name;
       // Close on screen, so zooming in gives each its own name again.
@@ -1973,7 +2002,7 @@ export function createMap(canvas, onSelect, cards) {
         if (site) pinnedMark = buildingMark(site);
         else dismissCard();
       }
-      look.chains = chains(map);
+      surveyWays(look, map);
       look.bridges = bridgeDecks(map);
       // Game and fish keep their places until the map itself changes under them.
       const wildKey = [map.seed, map.places.length, map.edges.length, map.trees.length].join(':');
