@@ -252,6 +252,7 @@ test('action requests give a parent recent facts about individual children in th
   world.minute = DAY + 359;
   cottage.children.forEach(child => { child.born -= 180; });
   cottage.larder = 1;
+  world.supplies.bread = 0;
   stepVillage(village, { minutes: 1, externalActions: true });
   world.minute = DAY + 680;
   assert.ok(runChildren(village, 880).some(event => event.outcome.chore === 'kindling'));

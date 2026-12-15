@@ -22,6 +22,14 @@ assert.ok(file && !extra.length && Number.isSafeInteger(first) && first >= 0 && 
 const saved = readFileSync(file, 'utf8');
 const provisioning = new Set(['fish', 'hunt', 'mendPole', 'dressGame', 'cookFish', 'cureFish', 'cookMeat', 'smokeMeat']);
 
+// Keep the original winter metric comparable. Count the wider food chain
+// separately, including the walk to work and the trip home with supplies.
+const foodJobs = new Set([...provisioning, 'cookMutton', 'smokeMutton', 'takeMutton',
+  'harvest', 'mill', 'bake', 'waterBarley', 'gatherWild', 'fetchBread', 'fetchPreserved',
+  'fetchPeas', 'fetchApples', 'fetchBilberries', 'fetchHazelnuts', 'sowPeas', 'tendPeas',
+  'harvestPeas', 'plantApple', 'pruneApples', 'harvestApples']);
+const freeTime = new Set(['social', 'leisure', 'pastime', 'festival']);
+
 for (let variant = first; variant < first + Number(variants); variant++) {
   const state = JSON.parse(saved), { world, map } = state;
   if (fullBarn) world.supplies.grain = world.capacity.grain;
@@ -37,6 +45,8 @@ for (let variant = first; variant < first + Number(variants); variant++) {
     flourMilled: 0, flourBaked: 0, loavesStocked: 0, emptyBreadMinutes: 0, emptyWithoutFlour: 0,
     emptyWithFlourAndWood: 0, preservedFullMinutes: 0, preservedPeak: 0, curedFishStocked: 0, curedFishTurnedAway: 0,
     fishingTrips: 0, netTrips: 0, salmonPortions: 0, huntingTrips: 0, fishLanded: 0, gameTaken: 0, provisioningMinutes: 0,
+    life: { foodMinutes: 0, freeMinutes: 0, restMinutes: 0, moraleSum: 0, staminaSum: 0, hourlySamples: 0,
+      dawns: 0, readyDaysSum: 0, lowDawns: 0, grown: [] },
     adultMinutes: 0, hunger70: 0, hunger85: 0, missedBreakfasts: 0, arrivals: [], departures: [],
     coldHearthMornings: 0, minutesWithoutWood: 0, decisions: 0, estimatedTokens: 0,
     festival: { enabled: !withoutFestival, menus: 0, minutes: 0, kept: 0, outcomes: {} } };
@@ -88,7 +98,11 @@ for (let variant = first; variant < first + Number(variants); variant++) {
       for (const [item, amount] of Object.entries(outcome?.spoiled ?? {})) {
         totals.spoiled[item] = (totals.spoiled[item] ?? 0) + amount;
       }
+      if (outcome?.life === 'grown') totals.life.grown.push(formatDate(world.minute));
       if (outcome?.foodReserve) {
+        totals.life.dawns++;
+        totals.life.readyDaysSum += outcome.foodReserve.readyDays;
+        if (outcome.foodReserve.readyDays < 1) totals.life.lowDawns++;
         totals.missedBreakfasts += outcome.missedBreakfasts;
         totals.coldHearthMornings += world.coldHearths.length;
       }
@@ -104,6 +118,15 @@ for (let variant = first; variant < first + Number(variants); variant++) {
     totals.preservedPeak = Math.max(totals.preservedPeak, preserved);
     for (const actor of state.actors) {
       totals.adultMinutes++;
+      const { life } = totals;
+      if (foodJobs.has(actor.action.job)) life.foodMinutes++;
+      if (freeTime.has(actor.action.kind)) life.freeMinutes++;
+      if (actor.action.kind === 'rest') life.restMinutes++;
+      if (world.minute % 60 === 0) {
+        life.moraleSum += actor.morale;
+        life.staminaSum += actor.stamina;
+        life.hourlySamples++;
+      }
       if (actor.needs.hunger >= 70) totals.hunger70++;
       if (actor.needs.hunger >= 85) totals.hunger85++;
       if (actor.action.kind !== 'waiting') continue;

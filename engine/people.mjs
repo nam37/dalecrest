@@ -54,12 +54,12 @@ function shortestTrade(state, random) {
 
 export function newcomerPlan(state) {
   const { world, actors, map } = state, pop = actors.length;
-  // Word of a small village with spare bread travels fast; a larger one fills more slowly.
+  // Word of a small village with food to spare travels fast. A larger one fills more slowly.
   if (pop >= POPULATION_LIMIT || world.minute - world.lastArrival < 1440 * (2 + 0.75 * Math.max(0, pop - 8)) - 60) return null;
   // The hall has two beds for lodgers. A storekeeper sleeps at the storehouse.
   if (actors.filter(a => a.home === 'hall').length > 1) return null;
   // Nobody takes to the roads between November and February.
-  if (!travelSeason(world.minute) || world.supplies.bread < pop * 0.75 || fieldsFeed(map) < pop + 1) return null;
+  if (!travelSeason(world.minute) || fieldsFeed(map) < pop + 1) return null;
   const food = assessArrivalFood(state);
   return food.safe ? food : null;
 }
@@ -139,7 +139,7 @@ export function newcomer(state, random, wanted, family) {
   const story = family ? name + ' came from ' + family.town + ' with their family.' : name + ' walked in from ' + pick(TOWNS) + ' after ' + pick(REASONS) + '.';
   const reason = family ? 'There was a cottage ready for their household in Dalecrest.'
     : trade === 'keep' ? 'Word on the road was that Dalecrest had built a storehouse and wanted someone to keep it.'
-    : 'Word on the road was that Dalecrest had bread and work to spare.';
+    : 'Word on the road was that Dalecrest had food and work to spare.';
   return {
     id, name: full, role, home, workplace, trade, traits,
     appearance: createAppearance({ id, arrived: world.minute }),

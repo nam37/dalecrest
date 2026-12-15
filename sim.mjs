@@ -24,13 +24,13 @@ import { finishSongSession, offerSongwriting, prepareSongwriter, songwritingWind
 import { finishSongLead, songLeadChoices, songLeadPilot } from './engine/song-leads.mjs';
 import { repairConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, settleShoeWork, expireHelp } from './engine/exchanges.mjs';
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
-import { bedJob, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
+import { bedJob, expandPreservedShelves, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
 import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult, preservedRoom } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
-import { breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, commodityJobs, coverCommodityReport,
+import { BATCHES_PER_SHIFT, breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, commodityJobs, coverCommodityReport,
   juniperSeasoning, leatherCommodities, materialCommodities, materialJobs, numberWords, provisionCommodities,
-  craftJobs, remainingCommonCommodities, wildFoodCommodities } from './engine/commodities.mjs';
+  craftJobs, remainingCommonCommodities, salmonCure, wildFoodCommodities } from './engine/commodities.mjs';
 import { beforeFeast, craftBatch, craftItem, deliverCraft, isCraftOrder, lightHall, stockMaterials, useMaterials } from './engine/crafts.mjs';
 import { closeCommodityBalance, openCommodityBalance } from './engine/commodity-balances.mjs';
 import { catalogObstacle, catalogRecipe, catalogWork, customFood, customFoods, finishCatalogWork,
@@ -267,6 +267,20 @@ function batchAt(key, job, world, site) {
   return { ...job, makes, wornBuilding: building };
 }
 
+// Decide the load when work finishes. Keep the last small batch possible
+// and leave space for loaves already on the road to the storehouse.
+function fillShift(key, job, { world, actors }) {
+  if (job.blocked || (key !== 'mill' && key !== 'bake')) return job;
+  const input = key === 'mill' ? 'grain' : 'flour', output = key === 'mill' ? 'flour' : 'bread';
+  const coming = actors.reduce((sum, other) => sum + (other.action.carrying?.[output] || 0), 0);
+  const room = world.capacity[output] - world.supplies[output] - coming;
+  const loads = Math.min(BATCHES_PER_SHIFT, Math.floor(world.supplies[input] / job.takes[input]),
+    Math.floor(room / job.makes[output]));
+  if (room < job.makes[output] && coming) return { ...job, blocked: 'the incoming bread had claimed the last shelf space' };
+  if (loads <= 1) return job;
+  return { ...job, takes: { ...job.takes, [input]: loads * job.takes[input] }, makes: { [output]: loads * job.makes[output] } };
+}
+
 function jobCandidate(actor, key, state, perceived, daylight) {
   const job = jobs[key];
   if (!tradeOpen(key, perceived.minute)) {
@@ -452,6 +466,8 @@ function choose(actor, state, menu, diagnostics) {
   // household's allowance and eaten at home; salt fish and cooked food are served at the hall.
   if (hunger >= MEAL_FLOOR) {
     const cottage = world.cottages?.[actor.home];
+    if (actor.travelPortions > 0) offer('food', 'Eating a meal from my travelling pack', 'hall', 15,
+      hunger * 1.35, 'I brought preserved food for the journey and can save the village stores.', { meal: 'travel', indoors: true });
     const draw = storehouseOf(map) && drawable(actor, world) >= 1;
     if (draw) offer('food', cottage ? 'Drawing the household’s bread at the storehouse' : 'Drawing my bread at the storehouse',
       STOREHOUSE, 17, hunger * 1.35 - 16 - (cottage?.larder >= 1 ? 8 : 0), 'The day’s bread is due at the storehouse and my hunger is ' + Math.round(hunger) + ' out of 100.', { meal: 'draw' });
@@ -729,10 +745,7 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
 const tracksShift = action => action.kind === 'work' && (action.job === 'bake' || action.job === 'cut' || Object.hasOwn(villageJobs, action.job));
 
 function shiftSpec(actor, world, action) {
-  if (action.job === 'cureFish' && action.largeCure) {
-    return { ...jobs.cureFish, takes: { fish: 4, wood: 1 }, makes: { preserved: 4 },
-      result: 'salted four portions of fish for winter' };
-  }
+  if (action.job === 'cureFish' && action.largeCure) return { ...jobs.cureFish, ...salmonCure };
   const item = catalogWork(world, action);
   return item ? catalogRecipe(item, action.catalogTask) : action.job === bedJob ? repairBedSpec(actor) : jobs[action.job];
 }
@@ -844,6 +857,7 @@ function finishShift(actor, state, emit, sky) {
   const changes = key === wildForageJob && !item ? finishWildForage(actor, state, emit)
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
+  if (!feastBake) job = fillShift(key, job, state);
   const localObstacle = item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
   if (!localObstacle && Object.hasOwn(craftJobs, key)) job = { ...job, makes: craftBatch(world, key) };
@@ -1030,6 +1044,7 @@ function registerArrival({ world, actors }, resident) {
   resident.desires = inferDesires(resident);
   normalizeGoals(resident, world.minute);
   actors.push(resident);
+  expandPreservedShelves(world, actors);
   if (resident.sex === 'f' && resident.name.split(' ')[0] === world.nextFemaleArrivalName) {
     delete world.nextFemaleArrivalName;
   }
@@ -1037,15 +1052,17 @@ function registerArrival({ world, actors }, resident) {
   world.arrivals = (world.arrivals ?? 0) + 1;
 }
 
-function arrival(state, trade) {
+function arrival(state, trade, travelPortions = 0) {
   const { world } = state;
   const resident = newcomer(state, () => random(world), trade);
+  if (travelPortions) resident.travelPortions = travelPortions;
   // A traveller is allowed a loaf on the day they arrive.
   if (!world.cottages?.[resident.home]) resident.ration = 1;
   registerArrival(state, resident);
   return { type: 'arrival', minute: world.minute, actorIds: [resident.id], ...spotOf(state, [resident.id]),
     text: resident.name + ', a ' + resident.role.toLowerCase() + ', came up the road ' + (resident.home === STOREHOUSE
-      ? 'to keep the storehouse, and will sleep there until there is a cottage to spare.' : 'looking for work and will lodge at the hall.') };
+      ? 'to keep the storehouse, and will sleep there until there is a cottage to spare.'
+      : 'looking for work and will lodge at the hall.' + (travelPortions ? ' There are two meals left in the travelling pack.' : '')) };
 }
 
 // The storehouse needs a keeper. One is sent for as soon as it stands, whatever the season.
@@ -1144,6 +1161,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       grown.desires = inferDesires(grown);
       normalizeGoals(grown, minute);
       actors.push(grown);
+      expandPreservedShelves(world, actors);
       emit('life', grown.name + ' has come of age and takes up work as a ' + grown.role.toLowerCase() + '.', [grown.id], { life: 'grown' });
     });
     settleLodgingFamilies(state, emit);
@@ -1173,7 +1191,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     for (const adult of family.adults) registerArrival(state, adult);
     emit('arrival', family.text, family.parents, family.outcome);
   } else if (traveller && random(world) < 0.7) {
-    events.push(arrival(state, traveller.trade));
+    events.push(arrival(state, traveller.trade, traveller.travelPortions));
   } else if (minute % 60 === 0 && minute % 1440 >= 480 && minute % 1440 <= 1080 && needsKeeper(state)) {
     events.push(arrival(state, 'keep'));
   }
@@ -1281,6 +1299,13 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       noteShift(actor, 'build');
     } else if (action.kind === 'work') {
       finishShift(actor, state, emit, sky);
+    } else if (action.kind === 'food' && action.meal === 'travel') {
+      if (!(actor.travelPortions > 0)) continue;
+      if (--actor.travelPortions === 0) delete actor.travelPortions;
+      const relief = relieveHunger(actor, HUNGER.preserved);
+      emit('meal', actor.name + ' ate a preserved meal from their travelling pack.', [actor.id],
+        { meal: mealRecord(actor.home, 'travel', relief, { travel: 1 }) });
+      shareTable(actor, state, emit);
     } else if (action.kind === 'food' && action.meal === 'draw') {
       const meal = drawAndEat(actor, world);
       if (!meal) {

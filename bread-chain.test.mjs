@@ -41,8 +41,8 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   world.condition.mill = 30;
   work(state, 'hugh', 'mill', 'mill');
   const mill = advance(state, 1).find(event => event.outcome?.job === 'mill');
-  assert.deepEqual(mill.outcome.stockDelta, { grain: -2, flour: 2 });
-  assert.equal(world.supplies.flour, opening.flour + 2);
+  assert.deepEqual(mill.outcome.stockDelta, { grain: -6, flour: 6 });
+  assert.equal(world.supplies.flour, opening.flour + 6);
 
   world.minute = 1438;
   world.supplies.bread = world.capacity.bread - 5;
@@ -53,7 +53,7 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   assert.deepEqual(production.outcome.stockDelta, { flour: -2, wood: -1 });
   assert.equal(baker.action.target, 'storehouse');
   assert.deepEqual(baker.action.carrying, { bread: 5 });
-  assert.equal(world.supplies.flour, opening.flour);
+  assert.equal(world.supplies.flour, opening.flour + 4);
   assert.equal(world.supplies.wood, opening.wood - 1);
 
   state = restore(state);
@@ -81,13 +81,35 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   const catalog = commodityStatus(saved);
   assert.equal(catalog.adultBreadAllowance, 1.5);
   assert.deepEqual(catalog.stocks.find(item => item.id === 'flour'),
-    { id: 'flour', name: 'Flour', unit: 'measures', storage: 'oven', amount: opening.flour, capacity: 54 });
-  assert.deepEqual(catalog.recipes.find(recipe => recipe.id === 'bake').takes, { flour: 2, wood: 1 });
+    { id: 'flour', name: 'Flour', unit: 'measures', storage: 'oven', amount: opening.flour + 4, capacity: 54 });
+  const recipe = id => catalog.recipes.find(row => row.id === id);
+  assert.deepEqual(recipe('bake').takes, { flour: 2, wood: 1 });
+  assert.ok(recipe('bake').variableInputs && recipe('bake').maximumOutput);
+  assert.deepEqual(recipe('bake').makes, { bread: 15 });
+  assert.deepEqual(recipe('mill').makes, { flour: 9 });
+  assert.deepEqual(recipe('cureFish').makes, { preserved: 8 });
+});
+
+test('a second baker fills only the space left by loaves already on the road', () => {
+  const state = createVillage(), { world } = state;
+  world.minute = 720;
+  Object.assign(world.supplies, { bread: world.capacity.bread - 15, flour: 12, wood: 2 });
+  const first = work(state, 'mabel', 'bake', 'oven');
+  first.action = { kind: 'work', job: 'bake', target: 'storehouse', phase: 'travelling',
+    remaining: 1, label: 'Carrying five loaves to the storehouse', carrying: { bread: 5 } };
+  first.position.x -= 10;
+  const second = work(state, 'hugh', 'bake', 'oven');
+  advance(state, 1);
+  assert.deepEqual(first.action.carrying, { bread: 5 });
+  assert.deepEqual(second.action.carrying, { bread: 10 });
+  assert.equal(world.supplies.flour, 8);
+  assert.equal(world.supplies.wood, 1);
 });
 
 test('a moot announcement leaves a delivery on the road until the baker reaches the Storehouse', () => {
   const state = createVillage(), { world } = state;
   world.minute = 1103;
+  world.supplies.flour = 2;
   world.moot = { at: 1140, tries: 0 };
   const baker = work(state, 'mabel', 'bake', 'oven');
   const opening = world.supplies.bread;
@@ -115,7 +137,7 @@ test('a lost destination records undelivered cargo without crediting the shelves
   assert.equal(records.length, 1);
   assert.equal(records[0].outcome.status, 'blocked');
   assert.deepEqual(records[0].outcome.stockDelta, {});
-  assert.deepEqual(records[0].outcome.delivery, { site: 'missing-storehouse', undelivered: { bread: 5 } });
+  assert.deepEqual(records[0].outcome.delivery, { site: 'missing-storehouse', undelivered: { bread: 15 } });
   assert.equal(world.supplies.bread, opening);
   assert.equal(baker.action.carrying, undefined);
 });
@@ -144,6 +166,7 @@ test('recipe quantities control work receipts and the original terms of a promis
   try {
     makes.bread = 2;
     const state = createVillage(), { world, actors } = state;
+    world.supplies.flour = 2;
     const baker = work(state, 'mabel', 'bake', 'oven');
     const customer = actors.find(actor => actor.id === 'agnes');
     customer.position = { ...baker.position };

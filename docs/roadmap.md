@@ -25,7 +25,7 @@
 | 3f. Foraging and household trades | Four trades built, flax proposed | 6 | 0 | 1 |
 | 3g. Commodity catalog and bread chain | Existing supplies migrated. Seasonal food editor in testing | 1 | 4 | 0 |
 | 3h. Stamina and morale | Meters, backfill and resident choices implemented | 3 | 0 | 0 |
-| 3i. Winter food and the salmon run | Winter changes on main, arrival forecast tested locally | 3 | 1 | 0 |
+| 3i. Winter food and the salmon run | Larger batches, shared breakfasts and travel provisions | 4 | 1 | 0 |
 | 4. Voices: competing interests and the moot | Built, awaiting a live moot | 5 | 0 | 0 |
 | 4a. Lead characters | Songwriting live, evening plans recorded | 5 | 1 | 2 |
 | 5. Worth watching | In hand | 8 | 0 | 0 |
@@ -35,7 +35,7 @@
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 98 | 18 | 30 |
+| All stages | | 99 | 18 | 30 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -477,7 +477,8 @@ Done when the migrated bread chain agrees with its baseline, `/admin` can accoun
 
 - [x] **Give fishing a winter role.** From 12 November through Christmas one shared net can go out once a day. Snow, room in the hall and a variable run matter. An empty net is possible. Cure four available fish together, reserve shelf space and count the delivery once.
 - [x] **Protect the route to a meal.** Conserve full portions, offer ways to replenish the stores, use hot embers for another batch and keep cottage fuel and children's breakfasts in view.
-- [x] **Check whether another resident can eat.** [The traveller assessment](../engine/arrival-food.mjs) counts shared stores and larders, discounts seasonal deliveries, and checks the labour, fuel and space to turn ingredients into meals. A useful trade can close a shortfall only if the traveller takes that trade. Recent hardship and the emergency reserve take priority. [Tests](../arrival-food.test.mjs) cover the food checks and a fisher arriving at the hall.
+- [x] **Check whether another resident can eat.** [The traveller assessment](../engine/arrival-food.mjs) counts shared stores and larders, discounts seasonal deliveries, and checks the labour, fuel and space to turn ingredients into meals. A useful trade can close a shortfall only if the traveller takes that trade. Recent hardship and the emergency reserve take priority. [Tests](../arrival-food.test.mjs) cover a fisher arriving, a village with no bread welcoming a traveller and the two preserved meals the traveller brings.
+- [x] **Make room for village life.** Millers and bakers can handle three batches in a shift. Cooks make five bowls of pottage from two fish or two measures of meat. Salt fish and smoked meat yield twice as many servings. Preserved storage grows with the village. Children can eat at the hall when a cottage runs out. A well-stocked village leaves room on the menu for other plans while keeping favourite outings. The forecast uses bread before the shared preserved reserve so a full shelf can turn over before a rest day.
 - [ ] **Measure survival and hardship.** Under way. Follow the seasonal catch in the Chronicle. Compare missed breakfasts, time at hunger 85 or above, cold hearths, departures, deliveries and action costs through the spring harvest. Check actual decisions after rollout.
 
 In three matched 165-day replays from 3 November 1312, the winter update reduced missed child breakfasts from 1,297 to 147 in total and all 18 starting adults stayed in each run. Adding the first decision changes raised missed breakfasts to 216. A trial that preserved meal choices brought that to 184. These are local runs using scripted decisions. They measure the combined changes and cannot isolate the contribution of the net or predict Luna's choices.
@@ -491,6 +492,47 @@ In three matched 165-day replays from 3 November 1312, the winter update reduced
 | 21 August, eight adults, 235 days | 9 → 8 | 0 → 0 | 0.132% → 0.127% |
 
 The November runs used a public snapshot without private histories. No traveller arrived through 30 April under either rule. The August case deliberately tested a village where another fisher could make a difference. It started with 26 loaves, 18 preserved portions, 16 grain, 8 flour and 30 wood, and two weeks of daily deliveries of ten wood, two fish from one cast and one game animal. A fisher arrived on the first day in all three forecast runs. Severe hunger rose slightly in one pair and fell in two. Every starting adult stayed. The seven departures under the old rule and five under the new one were all attributed to waiting for housing. These comparisons test the decision under specific conditions. They cannot establish a general survival benefit or predict live choices.
+
+**Travel provisions · 15 December 2026.** The original forecast reached main in `00e5e86`. A local follow-up removed the separate bread minimum and compared three scripted runs without a pack to three with two preserved meals per traveller. All started at 11:48 on 16 November 1312 from the same public village. Beatrix Greenway became the nineteenth adult on 23 August 1313 in all six runs. No traveller moved in through 31 October. Across the three runs with packs, shared stores held a full day of food on just two of 735 travel-season mornings. Ready food including cottage larders peaked at 2.74 days before crediting the pack. The two meals still left the village below its three-day minimum. In a separate two-week trial using the smaller August village above, six travellers ate 11 of their 12 packed meals across three runs.
+
+**Two-day reserve · 15 December 2026.** The arrival check requires two days of ready food for everyone including the traveller, with at least half a day in shared stores. The recent hardship checks and the one-day floor throughout the forecast stay in force. Six 350-day replays repeated the November snapshot and scripted variants above, three with travel meals and three without. All six reached 1 November 1313 without a new traveller. Beatrix Greenway came of age on 23 August in each run.
+
+In each group of three, 601 of 735 travel mornings were blocked by recent hardship or current severe hunger, 70 by land and 60 by reserves. On the four remaining mornings the forecast dropped below one day of food on day 9, 10 or 11. Those shortfalls describe the forecast with an extra resident. They do not predict anyone starving.
+
+**Food and village life.** Across the three runs with packs, residents spent an average of 187 minutes per adult per day on food work. This counts time on jobs such as hunting, fishing, gathering, harvesting, processing and fetching food, including travel. In August, unprepared ingredients averaged 102 theoretical days of food at dawn while ready meals averaged 0.99 days. That gap prompted the production and distribution trials below.
+
+A separate local experiment compared the first 60 days of each November run with a copy receiving up to 13 loaves at the storehouse before dawn, limited by shelf space. The simulated delivery averaged 12.7 loaves a day. It was an experiment only. The village engine has no automatic delivery.
+
+| Measure across three paired winters | Current food supply | Added bread |
+| --- | ---: | ---: |
+| Missed child breakfasts | 69 | 12 |
+| Share of adult minutes with hunger at least 85 | 0.82% | 0.12% |
+| Dawns with at least one severely hungry adult | 8 | 11 |
+| Food work per adult per day | 161 min | 135 min |
+| Social visits, leisure, pastimes and festival time per adult per day | 151 min | 160 min |
+| Menus with a social or leisure option hidden for an urgent meal | 3.78% | 0.81% |
+
+**Production and shared breakfasts · 15 December 2026, local.** Six more 350-day simulations started with the same 18 adults, public snapshot, weather and three sets of scripted decisions, each with and without two travel meals. The new rules gave the first traveller a place on 4 or 5 May 1313 in every pair. Mélanie arrived first in these runs. The name is reserved for the next woman travelling alone, and the next traveller could still be a man. Each run admitted seven travellers by 31 October. Beatrix Greenway came of age on 23 August. Each run ended with 24 or 25 adults at 11:48 on 1 November. The two travel meals made no difference to the first arrival date.
+
+We followed each traveller in the three runs with packs. Mélanie settled into a cottage and stayed in all three. She fished in two runs and worked the fields in one. All five departures across those runs followed long waits for a cottage.
+
+The following comparison uses the three runs with packs on each side. The earlier runs already used the two-day reserve. Both versions draw only on village production, stores, trades and the travellers' own meals. A separate [failed harvest test](../arrival-food.test.mjs) still predicts a shortfall when the barley runs out.
+
+| Measure | Two-day reserve alone | With production and sharing |
+| --- | ---: | ---: |
+| Average ready food at dawn | 0.73 days | 4.02 days |
+| Dawns below a full day of food, out of 1,050 | 805 | 2 |
+| Missed child breakfasts | 681 | 0 |
+| Adult minutes at hunger 85 or above | 0.231% | 0.079% |
+| Dawns with a severely hungry adult | 30 | 29 |
+| Food work per adult per day | 187 min | 139 min |
+| Social visits, leisure, pastimes and festival time per adult per day | 151 min | 163 min |
+| Sleep and rest per adult per day | 785 min | 823 min |
+| Menus hiding a social or leisure option for an urgent meal | 3.19% | 0.35% |
+| Stamina, hourly mean | 82.1 | 84.5 |
+| Morale, hourly mean | 66.8 | 67.3 |
+
+Fewer trips to fish and hunt saved 37 minutes per adult per day. Gathering barley took another 20 minutes per adult as the village grew. Time spent cutting wood is separate from the food total and rose from 61 to 80 minutes per adult per day. The larger batches left more cooked food to spoil overnight, about 32% of cooked output across the three runs compared with 18% before. Watch overnight waste and housing as well as hunger after rollout. The [winter replay tool](../tools/winter-replay.mjs) records the wider food workload, recreation, rest, dawn reserves and hourly wellbeing alongside the earlier winter measures.
 
 ### Stage 4. Voices: competing interests and the moot (L)
 
@@ -685,6 +727,8 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 **First live trial.** Stage 3d became healthy at 09:25 EST on 24 November 2026. The VPS is scheduled to check the full real-day and village-minute baseline at 09:28 EST on 25 November. After those checks pass, it will run fixed 2× for 24 real hours, save the comparison and restore 1×.
 
 **On the server.** Use [`deploy/dalecrest-set-clock`](../deploy/dalecrest-set-clock) with `real-time`, `1x`, `2x` or `day-night`. The helper takes the deploy lock, checks the installed Compose settings, and verifies the running pace after restarting the app on its current release. It restores the previous environment if the change fails.
+
+**18th Salmon Festival clock.** The [one-time timer](../deploy/dalecrest-salmon-2026.timer) starts at 11:50 PM Eastern on 15 December 2026. The [service](../deploy/dalecrest-salmon-2026.service) switches from Day/night to real time and restores Day/night when the village reaches 8 PM on 19 November 1312, minute 159600. The [scheduler](../deploy/salmon_schedule.py) respects a later verified operator change and recovers after a restart. It runs on the host independently of the app deployment. The installed copy is `/usr/local/lib/dalecrest-salmon-2026/clock.py`. Run `python -B deploy/test_salmon_schedule.py` to exercise the transitions without changing the live clock.
 
 #### 7B. Culture that emerges from shared experience
 

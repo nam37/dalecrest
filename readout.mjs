@@ -21,6 +21,7 @@ export const ACTION_CEILING = 480000;
 const DAY = 1440;
 const DAWN = 360;
 const FOOD_NAMES = { bread: 'Bread', produce: 'Other farm produce', fish: 'River fish', game: 'Hunted game',
+  travel: 'Travellers’ provisions',
   livestock: 'Livestock', tradedFish: 'Fish from trade', bilberries: forageNames.bilberries, hazelnuts: forageNames.hazelnuts, unknown: 'Unknown origin' };
 
 // A sentence with its names and numbers taken out, so "Mabel took a loaf" and "Hugh took a loaf" count

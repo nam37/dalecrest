@@ -126,6 +126,31 @@ test('a breadless family draws preserved portions for breakfast while another ho
   assert.ok(dawn.foodReserve.unpreparedDays > 0);
 });
 
+test('children exhaust the cottage first, then share real portions at the hall before missing breakfast', () => {
+  const village = createVillage(), { world, actors: [parent] } = village;
+  world.minute = 1799;
+  const home = world.cottages[parent.home];
+  home.children = ['Ann', 'Bea', 'Cat', 'Dora', 'Eve'].map(name => ({
+    name, sex: 'f', born: world.minute - 6 * 365.25 * 1440, parents: [],
+  }));
+  home.larder = 1;
+  home.ration = 0;
+  world.supplies.bread = 1;
+  addStock(world, 'cooked', 2, { game: 1 }); // One portion spoils overnight.
+  addStock(world, 'preserved', 1, { fish: 1 });
+  const events = step(village);
+  const breakfasts = events.filter(e => e.outcome?.meal?.child);
+  assert.deepEqual(breakfasts.map(e => e.outcome.meal.food), ['bread', 'cooked', 'bread', 'preserved']);
+  assert.deepEqual(breakfasts.map(e => e.place.id), [parent.home, 'hall', 'hall', 'hall']);
+  assert.deepEqual(breakfasts.map(e => e.outcome.meal.sources[0].source), ['bread', 'game', 'bread', 'fish']);
+  assert.ok(breakfasts.every(e => e.outcome.meal.household === parent.home));
+  assert.equal(home.ration, 5.25);
+  assert.equal(home.larder + world.supplies.bread + world.supplies.cooked + world.supplies.preserved, 0);
+  assert.equal(batchTotal(world.freshFood.preserved) + batchTotal(world.freshFood.cooked), 0);
+  assert.equal(events.find(e => e.outcome?.foodReserve).outcome.missedBreakfasts, 1);
+  assert.equal(home.children.at(-1).missedBreakfastAt, world.minute);
+});
+
 test('a mixed cooked batch preserves its source shares through spoilage and credits actual relief', () => {
   const village = createVillage(), { world, actors: [agnes] } = village;
   world.minute = 720;
@@ -134,11 +159,11 @@ test('a mixed cooked batch preserves its source shares through spoilage and cred
   step(village, 0);
   addStock(world, 'fish', 1, { fish: 1 });
   act(village, agnes, 'hall', 'work:cookFish:');
-  assert.equal(world.supplies.cooked, 4);
+  assert.equal(world.supplies.cooked, 6);
   world.minute = 1799;
   step(village);
-  assert.equal(world.supplies.cooked, 2);
-  assert.equal(batchTotal(world.freshFood.cooked), 2);
+  assert.equal(world.supplies.cooked, 3);
+  assert.equal(batchTotal(world.freshFood.cooked), 3);
   agnes.needs.hunger = 32;
   const { outcome: { meal } } = act(village, agnes, 'hall', 'food:cooked:').find(e => e.type === 'meal');
   assert.ok(meal.hungerRelieved >= 32 && meal.hungerRelieved < HUNGER.cooked);

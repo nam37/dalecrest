@@ -9,11 +9,18 @@ export const breadCommodities = {
   wood: { name: 'Firewood', unit: 'bundles', storage: 'oven', initial: 11, capacity: 32, low: 3 }
 };
 
+// The oven is fired once per shift even when several batches fit.
+export const BATCHES_PER_SHIFT = 3;
 export const breadJobs = {
   harvest: { at: 'field', label: 'Gathering barley', duration: 80, makes: { grain: 3 } },
   mill: { at: 'mill', label: 'Grinding barley', duration: 69, takes: { grain: 2 }, makes: { flour: 3 } },
   bake: { at: 'oven', label: 'Baking bread', duration: 58, takes: { flour: 2, wood: 1 }, makes: { bread: 5 } }
 };
+
+for (const job of [breadJobs.mill, breadJobs.bake]) {
+  job.variableInputs = true;
+  job.maximumOutput = Object.fromEntries(Object.entries(job.makes).map(([key, count]) => [key, count * BATCHES_PER_SHIFT]));
+}
 
 export const leatherCommodities = {
   game: { name: 'Undressed game', unit: 'animals', storage: 'hall', initial: 0, capacity: 4, freshMinutes: FRESH_LIFE },
@@ -142,22 +149,28 @@ export const farmJobs = {
     delivery: farmCommodities.mutton.storage, actualOutput: { mutton: 4 }, foodSource: 'livestock', score: 55, reason: 'The flock has a grown sheep to spare for meat.' },
 };
 
+// A salmon run lets one curer salt a double load on the same fire.
+export const salmonCure = {
+  label: 'Salting four fish for winter', duration: 76,
+  takes: { fish: 4, wood: 1 }, makes: { preserved: 8 }, result: 'salted eight portions of fish for winter',
+};
+
 export const provisionJobs = {
-  cookMeat: { site: 'hall', label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
-    result: 'cooked three portions of game for the hall' },
-  smokeMeat: { site: 'hall', label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true, hallFire: true, variableInputs: true,
-    result: 'smoked three portions of game to keep' },
-  cookMutton: { site: 'hall', label: 'Cooking mutton for supper', task: 'cooking', duration: 36, takes: { mutton: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
-    result: 'cooked three portions of mutton for the hall' },
-  smokeMutton: { site: 'hall', label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 3 }, indoors: true, hallFire: true, variableInputs: true,
-    result: 'smoked three portions of mutton to keep' },
+  cookMeat: { site: 'hall', label: 'Cooking game for supper', task: 'cooking', duration: 36, takes: { meat: 2, wood: 1 }, makes: { cooked: 5 }, indoors: true, hallFire: true, variableInputs: true,
+    result: 'made five portions of game pottage for the hall' },
+  smokeMeat: { site: 'hall', label: 'Smoking game for later', task: 'smoking', duration: 76, takes: { meat: 3, wood: 1 }, makes: { preserved: 6 }, indoors: true, hallFire: true, variableInputs: true,
+    result: 'smoked six portions of game to keep' },
+  cookMutton: { site: 'hall', label: 'Cooking mutton for supper', task: 'cooking', duration: 36, takes: { mutton: 2, wood: 1 }, makes: { cooked: 5 }, indoors: true, hallFire: true, variableInputs: true,
+    result: 'made five portions of mutton pottage for the hall' },
+  smokeMutton: { site: 'hall', label: 'Smoking mutton for later', task: 'smoking', duration: 76, takes: { mutton: 3, wood: 1 }, makes: { preserved: 6 }, indoors: true, hallFire: true, variableInputs: true,
+    result: 'smoked six portions of mutton to keep' },
   fish: { site: 'fishing', label: 'Fishing for supper', task: 'fishing', duration: 55, makes: { fish: 2 }, variableOutput: true, foodSource: 'fish' },
   mendPole: { site: 'cottage', label: 'Mending the fishing pole', task: 'pole repair', duration: 31, takes: { repair: 1 }, makes: {}, indoors: true,
     result: 'mended the fishing pole and can cast again' },
-  cookFish: { site: 'hall', label: 'Cooking the river catch', task: 'cooking', duration: 27, takes: { fish: 2, wood: 1 }, makes: { cooked: 3 }, indoors: true, hallFire: true, variableInputs: true,
-    result: 'cooked three portions of fish for the hall' },
-  cureFish: { site: 'hall', label: 'Curing fish for later', task: 'curing', duration: 62, takes: { fish: 2, wood: 1 }, makes: { preserved: 2 }, indoors: true, hallFire: true, variableInputs: true, variableOutput: true,
-    result: 'cured two portions of fish to keep' }
+  cookFish: { site: 'hall', label: 'Cooking the river catch', task: 'cooking', duration: 27, takes: { fish: 2, wood: 1 }, makes: { cooked: 5 }, indoors: true, hallFire: true, variableInputs: true,
+    result: 'made five portions of fish pottage for the hall' },
+  cureFish: { site: 'hall', label: 'Curing fish for later', task: 'curing', duration: 62, takes: { fish: 2, wood: 1 }, makes: { preserved: 4 }, indoors: true, hallFire: true, variableInputs: true, maximumOutput: salmonCure.makes,
+    result: 'cured four portions of fish to keep' }
 };
 
 export const craftCommodities = {
@@ -198,7 +211,7 @@ export const commodities = { ...breadCommodities, ...leatherCommodities, ...wild
 export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs,
   ...provisionJobs, ...farmJobs, ...materialJobs, ...householdSupplyJobs, ...craftJobs, trade: peddlerTrade, brewAle };
 
-const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);
 
 export function breadQuantity(item, quantity) {

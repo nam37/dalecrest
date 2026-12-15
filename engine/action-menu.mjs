@@ -25,7 +25,7 @@ const NEWS_LIMIT = 2;
 const SUPPER = ['cookFish', 'cookMeat', 'cookMutton', 'dressGame'];
 const BREAKFAST = ['fetchPreserved', 'cureFish', 'smokeMeat', 'smokeMutton'];
 const OUTINGS = ['fish', 'hunt', 'mendPole'];
-const FULL_MEALS = new Set(['draw', 'larder', 'homePreserved', 'cooked', 'preserved']);
+const FULL_MEALS = new Set(['draw', 'larder', 'homePreserved', 'cooked', 'preserved', 'travel']);
 const FOOD_WORK = new Set([...SUPPER, ...BREAKFAST, ...OUTINGS, 'cut', 'fetchWood', 'harvest', 'draw']);
 
 export function restockingPreference(actor, world, feasible) {
@@ -221,9 +221,17 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const venues = new Set(rows.filter(([, a]) => a.company).map(([, a]) => a.target));
   const venue = rows.find(([, a]) => a.alehouseEvening)?.[1].target ?? companyVenue(actor, state, venues);
   const hungry = protectedChoices.size < target && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
+  // Leave room for other plans once the shelves are stocked. Keep personal
+  // preferences, scouting, the salmon run and trade choices protected above.
+  const stocked = supplies.bread + supplies.preserved >= 2 * state.actors.length;
   const work = [], company = [], visiting = [], telling = [], needs = [], other = [], festival = [];
   for (const [id, action] of rows) {
     if (protectedChoices.has(id) || omitted.has(id)) continue;
+    if (stocked && !short && ((action.job === 'fish' && supplies.fish >= 4) ||
+        (action.job === 'hunt' && (supplies.meat >= 3 || supplies.game >= 1)))) {
+      omitted.set(id, 'food_in_store');
+      continue;
+    }
     // A pressing meal puts casual calls and walks on hold. If there is
     // food work to do but nothing ready to eat, leave optional chores
     // for later. Protected duties and a resident's own trade stay in view.

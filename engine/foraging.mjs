@@ -4,7 +4,7 @@ import { clearWalk, nearestOnRoads, place, route, touch, walkingSpeed } from './
 import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
 import { riverEast } from './terrain.mjs';
-import { leatherJobs, provisionJobs } from './commodities.mjs';
+import { leatherJobs, provisionJobs, salmonCure } from './commodities.mjs';
 import { salmonSeason } from './salmon.mjs';
 
 export const CAST_MINUTES = provisionJobs.fish.duration;
@@ -18,12 +18,12 @@ export const forageJobs = { hunt: leatherJobs.hunt, dressGame: leatherJobs.dress
 
 export const processing = {
   dressGame: { input: 'game', effect: 'Dressing one animal yields three portions of meat to cook or smoke and one hide to tan.' },
-  cookFish: { input: 'fish', effect: '2 fish for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
-  cureFish: { input: 'fish', effect: '2 fish for 2 salted portions at the storehouse. Use one wood bundle or hot embers.' },
-  cookMeat: { input: 'meat', effect: '2 game portions for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
-  smokeMeat: { input: 'meat', effect: '3 game portions for 3 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
-  cookMutton: { input: 'mutton', effect: '2 mutton portions for 3 fresh portions at the hall. Use one wood bundle or hot embers.' },
-  smokeMutton: { input: 'mutton', effect: '3 mutton portions for 3 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
+  cookFish: { input: 'fish', effect: '2 fish for 5 portions of pottage at the hall. Use one wood bundle or hot embers.' },
+  cureFish: { input: 'fish', effect: '2 fish for 4 salted portions at the storehouse. Use one wood bundle or hot embers.' },
+  cookMeat: { input: 'meat', effect: '2 game portions for 5 portions of pottage at the hall. Use one wood bundle or hot embers.' },
+  smokeMeat: { input: 'meat', effect: '3 game portions for 6 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
+  cookMutton: { input: 'mutton', effect: '2 mutton portions for 5 portions of pottage at the hall. Use one wood bundle or hot embers.' },
+  smokeMutton: { input: 'mutton', effect: '3 mutton portions for 6 smoked portions at the storehouse. Use one wood bundle or hot embers.' },
   tanHide: { input: 'hide', effect: 'Tanning uses a hide and two buckets of water, then delivers a piece of leather that can mend worn shoes.' },
 };
 
@@ -31,7 +31,10 @@ export function preparedBatchFits(actor, state, job, includeOtherCooks = true) {
   const portions = forageJobs[job]?.makes?.cooked;
   if (!portions) return true;
   const { world, actors } = state;
-  const target = Math.min(world.capacity.cooked, Math.max(portions, Math.ceil(actors.length / 2)));
+  // Aim to serve half the village, rounded up to whole pots. A small hall
+  // can start the next pot while there is still one helping left.
+  const pots = Math.ceil(actors.length / (2 * portions));
+  const target = Math.min(world.capacity.cooked, Math.max(portions + 1, portions * pots));
   const pending = includeOtherCooks ? actors.reduce((total, other) => {
     const action = other.action;
     if (other === actor || action.kind !== 'work' || action.remaining <= 0 || action.carrying) return total;
@@ -47,7 +50,7 @@ export function preservedRoom({ world, actors }, includeCooks = false) {
   for (const { action } of actors) {
     if (action.carrying) room -= action.carrying.preserved ?? 0;
     else if (includeCooks && action.kind === 'work' && action.remaining > 0) {
-      room -= action.largeCure ? 4 : forageJobs[action.job]?.makes?.preserved ?? 0;
+      room -= action.largeCure ? salmonCure.makes.preserved : forageJobs[action.job]?.makes?.preserved ?? 0;
     }
   }
   return room;
@@ -58,7 +61,7 @@ function unclaimedIngredients(actor, { world, actors }) {
   for (const other of actors) {
     if (other === actor || other.action.kind !== 'work' || other.action.remaining <= 0 || other.action.carrying) continue;
     const job = other.action.job, food = processing[job];
-    if (food) remaining[food.input] -= other.action.largeCure ? 4 : forageJobs[job].takes[food.input];
+    if (food) remaining[food.input] -= other.action.largeCure ? salmonCure.takes.fish : forageJobs[job].takes[food.input];
   }
   return remaining;
 }
@@ -239,9 +242,9 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
     // While the run is on, pack a larger batch on the same hearth.
     // Count only fish that other cooks have not already claimed.
     if (job === 'cureFish' && world.lastSalmonDay === dayOf(world.minute) &&
-        unclaimed.fish >= 4 && room >= 4) {
+        unclaimed.fish >= salmonCure.takes.fish && room >= salmonCure.makes.preserved) {
       offer(job, 'hall', 62 - weary, 'I can salt the catch before it spoils.',
-        { largeCure: true, label: 'Salting four fish for winter', duration: 76 });
+        { largeCure: true, label: salmonCure.label, duration: salmonCure.duration });
       continue;
     }
     process(job, bareShelf ? 58 : roomForSupper ? 40 : 53, 'Preserving the surplus will keep it for another day.');

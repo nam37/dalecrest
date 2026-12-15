@@ -20,6 +20,29 @@ function freshMenu(actor, village) {
   return { feasible, ...shapeActionMenu(actor, village, feasible, diagnostics.ownTrade) };
 }
 
+test('full shelves leave space for other plans without taking a favourite outing away', () => {
+  const village = createVillage(), { actors, world } = village;
+  world.minute = 720;
+  Object.assign(world.supplies, { bread: 0, preserved: 2 * actors.length, fish: 4, game: 1 });
+  const feasible = new Map([
+    ['fish', { kind: 'work', job: 'fish', target: 'fishing-bank' }],
+    ['hunt', { kind: 'work', job: 'hunt', target: 'wood' }],
+    ['walk', { kind: 'leisure', target: 'green' }],
+  ]);
+  const plan = id => {
+    const person = actors.find(actor => actor.id === id);
+    person.needs.hunger = 0;
+    return shapeActionMenu(person, village, feasible);
+  };
+  const ordinary = plan('agnes');
+  assert.deepEqual([...ordinary.menu.keys()], ['walk']);
+  assert.ok(ordinary.audit.omitted.every(row => row.reason === 'food_in_store'));
+  assert.ok(plan('alice').menu.has('fish'));
+  assert.ok(plan('oswin').menu.has('hunt'));
+  world.supplies.preserved = 0;
+  assert.equal(plan('agnes').menu.size, 3);
+});
+
 test('the curated menu preserves a real trade and preferred outing, with a bounded social shortlist', () => {
   const village = createVillage();
   village.world.minute = 720;

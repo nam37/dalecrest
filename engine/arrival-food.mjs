@@ -1,6 +1,6 @@
 // A traveller eats from the day they arrive. Count only meals that can reach the
 // table in time, without changing the stock counts residents use for other decisions.
-import { VILLAGE_DAY_MINUTES as DAY, breadJobs, leatherJobs, materialJobs, provisionJobs, wildFoodCommodities } from './commodities.mjs';
+import { BATCHES_PER_SHIFT, VILLAGE_DAY_MINUTES as DAY, breadJobs, leatherJobs, materialJobs, provisionJobs, wildFoodCommodities } from './commodities.mjs';
 import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute } from './nutrition.mjs';
 import { tooIll } from './lives.mjs';
 import { placesOf } from './roads.mjs';
@@ -12,7 +12,13 @@ import { wildAvailable } from './wild-forage.mjs';
 import { repairLoss, restDay } from './workday.mjs';
 
 const HISTORY = 14, MIN_HISTORY = 7, CREDIT = 0.5;
-const READY_DAYS = 3, EMERGENCY_DAYS = 1, MARGIN = 20;
+// The entry check includes private larders and the traveller's pack. Half a
+// day must be on shared shelves. Keep the full day for dawn and forecast checks.
+const READY_DAYS = 2, SHARED_DAYS = 0.5;
+const EMERGENCY_DAYS = 1, MARGIN = 20;
+// Two personal meals for the road. They can cover the traveller's own share
+// of the first two days, never the village's common emergency reserve.
+export const TRAVEL_PORTIONS = 2;
 const wildFoods = Object.keys(wildFoodCommodities).filter(item => HUNGER[item]);
 const inputs = ['wood', 'grain', 'fish', 'game', 'peas', 'apples', ...wildFoods];
 const dayOf = minute => Math.floor(minute / DAY);
@@ -71,14 +77,16 @@ const nonNegative = n => Math.max(0, n);
 // Allow four shifts per worker and up to six per working site, respecting the
 // queue and the smaller batches from a worn mill or oven. Never round up inputs.
 function batches(sites, workers, output, available) {
-  let made = 0, used = 0;
+  let made = 0, used = 0, shifts = 0;
   for (const loss of sites) {
-    const shifts = Math.min(6, workers * 4 - used, available - used);
-    if (shifts <= 0) break;
-    made += shifts * (output - loss);
-    used += shifts;
+    const count = Math.min(6, workers * 4 - shifts, Math.ceil((available - used) / BATCHES_PER_SHIFT));
+    if (count <= 0) break;
+    const loads = Math.min(available - used, count * BATCHES_PER_SHIFT);
+    made += loads * (output - loss);
+    used += loads;
+    shifts += count;
   }
-  return { made, used };
+  return { made, used, shifts };
 }
 
 function forecast(state, recent, reserve) {
@@ -126,7 +134,8 @@ function forecast(state, recent, reserve) {
     // The projected barn is private to this trial, including its grain loss.
     const barn = { supplies: { grain: supplies.grain }, grainLoss: world.grainLoss, pets: world.pets };
     let flour = supplies.flour, fuel = supplies.wood, bread = supplies.bread;
-    let other = reserve.readyDays * reserve.dailyNeed - bread * HUNGER.bread;
+    let preserved = supplies.preserved * HUNGER.preserved;
+    let other = reserve.readyDays * reserve.dailyNeed - bread * HUNGER.bread - preserved;
     let minimum = reserve.readyDays;
     const points = { bread: 0, provisions: 0, produce: 0 };
     for (const [i, day] of calendar.entries()) {
@@ -146,11 +155,11 @@ function forecast(state, recent, reserve) {
       let loaves = 0;
       if (day.work) {
         const baked = batches(ovens, bakers + extra('bake'), bake.makes.bread,
-          Math.floor(Math.min(flour / bake.takes.flour, fuel / bake.takes.wood, (capacity.bread - bread) / bake.makes.bread)));
+          Math.floor(Math.min(flour / bake.takes.flour, Math.floor(fuel / bake.takes.wood) * BATCHES_PER_SHIFT, (capacity.bread - bread) / bake.makes.bread)));
         loaves = baked.made;
         bread += loaves;
         flour -= baked.used * bake.takes.flour;
-        fuel -= baked.used * bake.takes.wood;
+        fuel -= baked.shifts * bake.takes.wood;
       }
       // Grain, catch and game enter once, at the table. Today's raw stores get
       // one chance to be cooked. Later catches share the hall, wood and shelf space.
@@ -165,12 +174,15 @@ function forecast(state, recent, reserve) {
       points.provisions += cooked;
       points.produce += day.produce;
       // Eat perishables first. Today's surplus catch cannot be carried into winter.
-      other -= nonNegative(day.need - cooked - day.produce);
-      if (other < 0) {
-        bread += other / HUNGER.bread;
-        other = 0;
-      }
-      minimum = Math.min(minimum, (other + bread * HUNGER.bread) / day.need);
+      const packedMeal = i < TRAVEL_PORTIONS ? HUNGER.preserved : 0;
+      // Empty the bread shelf before drawing on the preserved reserve.
+      // Otherwise the next bake has no room and days of rest cause false shortages.
+      const need = nonNegative(day.need - packedMeal - cooked - day.produce);
+      const fromBread = Math.min(bread * HUNGER.bread, nonNegative(need - other));
+      preserved -= nonNegative(need - other - fromBread);
+      other = nonNegative(other - need);
+      bread -= fromBread / HUNGER.bread;
+      minimum = Math.min(minimum, (other + bread * HUNGER.bread + preserved) / day.need);
       if (!Number.isFinite(minimum) || minimum < EMERGENCY_DAYS) return { safe: false, days, shortOnDay: i + 1, minimum, points };
     }
     return { safe: true, days, minimum, points };
@@ -182,9 +194,10 @@ export function assessArrivalFood(state) {
   const reserve = foodReserve(state, chill(dayTemp(world.minute, map.seed)), 1);
   const recent = recentFood(world);
   const base = { readyDays: reserve.readyDays, commonDays: reserve.hallDays + reserve.storehouseDays,
-    historyDays: recent.count, safe: false };
+    travelPortions: TRAVEL_PORTIONS, historyDays: recent.count, safe: false };
   if (recent.shortage || actors.some(a => a.needs.hunger >= HUNGRY_AT_DAWN)) return { ...base, reason: 'hunger' };
-  if (base.readyDays < READY_DAYS || base.commonDays < EMERGENCY_DAYS) return { ...base, reason: 'reserve' };
+  const packedDays = TRAVEL_PORTIONS * HUNGER.preserved / reserve.dailyNeed;
+  if (base.readyDays + packedDays < READY_DAYS || base.commonDays < SHARED_DAYS) return { ...base, reason: 'reserve' };
   const trial = forecast(state, recent, reserve);
   const ordinary = trial();
   if (ordinary.safe) return { ...base, ...ordinary, reason: 'sufficient' };

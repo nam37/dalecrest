@@ -94,7 +94,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     const work = processing[action.job];
     if (!work) return [];
     const expires = atHall ? nextFreshExpiry(world, work.input) : undefined;
-    const effect = action.largeCure ? '4 fish for 4 salted portions. Use one wood bundle or hot embers.' : work.effect;
+    const effect = action.largeCure ? '4 fish for 8 salted portions. Use one wood bundle or hot embers.' : work.effect;
     return [{ choice, effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }),
       ...(atHall && forageJobs[action.job].makes.cooked && { preparedPortionsOnShelf: world.supplies.cooked }) }];
   });

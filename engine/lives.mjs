@@ -12,7 +12,7 @@ import { warm, warmthOf, trustOf } from './bonds.mjs';
 import { canContact } from './exchanges.mjs';
 import { vacantCottages, waitingLodgers } from './households.mjs';
 import { eatsFromLarder } from './storehouse.mjs';
-import { cottageBatches, larderFoods, produceFoods, takeFoodBatches } from './fresh-food.mjs';
+import { cottageBatches, larderFoods, produceFoods, takeFoodBatches, takeStock } from './fresh-food.mjs';
 import { CHILD_NEED, HUNGER, HUNGRY_AT_DAWN, mealRecord } from './nutrition.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
 
@@ -346,13 +346,13 @@ function dawnFamily(state, emit, rand, comeOfAge) {
     }
   }
   let missedBreakfasts = 0;
-  // A child's breakfast comes from their own larder. Give credit to children who ate even when it ran out.
+  // Eat at home first. Children with empty larders share what is left at the hall.
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
     const eating = (cottage.children || []).filter(c => eatsFromLarder(c, minute));
     if (!eating.length) continue;
     let missed = 0;
     for (const child of eating) {
-      let food, amounts;
+      let food, amounts, shared = false;
       const fresh = larderFoods.find(item => item !== 'preserved' && cottageBatches(cottage, item)?.length);
       if (fresh) {
         amounts = takeFoodBatches(cottageBatches(cottage, fresh), 1);
@@ -364,14 +364,22 @@ function dawnFamily(state, emit, rand, comeOfAge) {
         amounts = takeFoodBatches(cottage.preservedFood, 1);
         food = 'preserved';
       } else {
-        missed++;
-        child.missedBreakfastAt = minute;
-        continue;
+        food = ['cooked', ...Object.keys(produceFoods), 'bread', 'preserved'].find(item =>
+          world.supplies[item] >= 1 && (item !== 'bread' || cottage.ration >= 1));
+        if (!food) {
+          missed++;
+          child.missedBreakfastAt = minute;
+          continue;
+        }
+        shared = true;
+        if (food === 'bread') cottage.ration--;
+        amounts = takeStock(world, food, 1);
       }
       const name = [child.name, child.surname].filter(Boolean).join(' ');
-      const meal = produceFoods[food] ?? (food === 'bread' ? 'bread' : 'preserved food');
-      emit('meal', name + ' ate ' + meal + ' for breakfast at home.',
-        child.id ? [child.id] : [], { meal: mealRecord(home, food, Math.min(CHILD_NEED, HUNGER[food]), amounts, name) }, home);
+      const meal = produceFoods[food] ?? (food === 'bread' ? 'bread' : food === 'cooked' ? 'pottage' : 'preserved food');
+      const record = mealRecord(home, food, Math.min(CHILD_NEED, HUNGER[food]), amounts, name);
+      emit('meal', name + ' ate ' + meal + ' for breakfast ' + (shared ? 'at the hall.' : 'at home.'),
+        child.id ? [child.id] : [], { meal: record, ...(shared && { commonUsed: { [food]: 1 } }) }, shared ? 'hall' : home);
     }
     if (!missed) { cottage.hungry = 0; continue; }
     missedBreakfasts += missed;

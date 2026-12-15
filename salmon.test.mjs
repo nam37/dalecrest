@@ -95,24 +95,24 @@ test('bulk curing reserves four real fish, spends one bundle and delivers the ba
   assert.deepEqual(tick(state, curer.action.remaining), [{ fish: -4, wood: -1 }]);
   assert.equal(world.supplies.preserved, 0);
   const saved = JSON.parse(JSON.stringify(state));
-  assert.deepEqual(tick(saved, 100), [{ preserved: 4 }]);
-  assert.deepEqual(saved.world.freshFood.preserved, [{ quantity: 4, origins: { fish: 1 } }]);
+  assert.deepEqual(tick(saved, 100), [{ preserved: 8 }]);
+  assert.deepEqual(saved.world.freshFood.preserved, [{ quantity: 8, origins: { fish: 1 } }]);
 });
 
-test('the last four places on the shelf cannot be promised to two curers or a smoker', () => {
+test('the last eight places on the shelf cannot be promised to two curers or a smoker', () => {
   const state = createVillage(), { world, actors: [cook, other] } = state;
   world.minute = november(21);
   world.lastSalmonDay = Math.floor(world.minute / 1440);
   addStock(world, 'fish', 8, { fish: 1 });
   addStock(world, 'meat', 3, { game: 1 });
-  addStock(world, 'preserved', world.capacity.preserved - 4, { fish: 1 });
+  addStock(world, 'preserved', world.capacity.preserved - 8, { fish: 1 });
   const jobs = () => [...availableActions(other, state).values()].filter(a => ['cureFish', 'smokeMeat'].includes(a.job));
   assert.ok(jobs().some(a => a.largeCure));
   cook.action = { kind: 'work', phase: 'working', job: 'cureFish', target: 'hall', largeCure: true, remaining: 1 };
   assert.deepEqual(jobs(), []);
-  cook.action = { ...cook.action, phase: 'travelling', target: 'storehouse', carrying: { preserved: 2 } };
+  cook.action = { ...cook.action, phase: 'travelling', target: 'storehouse', carrying: { preserved: 4 } };
   assert.deepEqual(jobs().map(a => [a.job, !!a.largeCure]), [['cureFish', false]]);
-  cook.action.carrying.preserved = 3;
+  cook.action.carrying.preserved = 5;
   assert.deepEqual(jobs(), []);
 
   // A batch already under way when the shelf fills must leave the fish and wood intact.

@@ -30,7 +30,7 @@ test('one paid fire can finish just one more batch, even across a save with comp
   world.supplies.wood = 1;
   addStock(world, 'fish', 6, { fish: 1 });
   const [paid] = finishAtHall(state, 'cookFish');
-  assert.deepEqual(paid.stockDelta, { fish: -2, wood: -1, cooked: 3 });
+  assert.deepEqual(paid.stockDelta, { fish: -2, wood: -1, cooked: 5 });
   const resumed = JSON.parse(JSON.stringify(state));
   const [blocked] = finishAtHall(resumed, 'cookFish');
   assert.equal(blocked.status, 'blocked', 'the fresh shelf is full');
@@ -42,7 +42,7 @@ test('one paid fire can finish just one more batch, even across a save with comp
   assert.equal(resumed.world.supplies.wood, 0);
   assert.equal(resumed.world.supplies.fish, 2);
   assert.equal(resumed.world.supplies.preserved, 0, 'the batch still has to reach the storehouse');
-  assert.deepEqual(resumed.actors[0].action.carrying, { preserved: 2 });
+  assert.deepEqual(resumed.actors[0].action.carrying, { preserved: 4 });
 });
 
 test('a cold fire or a summer batch cannot pay for a later supper', () => {

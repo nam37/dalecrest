@@ -1,0 +1,22 @@
+[Unit]
+Description=Dalecrest 18th Salmon Festival clock and recovery
+After=network-online.target docker.service
+ConditionPathExists=!/var/lib/dalecrest-salmon-2026/complete
+
+[Service]
+Type=exec
+User=dalecrest-admin
+Group=dalecrest-admin
+StateDirectory=dalecrest-salmon-2026
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/dalecrest-salmon-2026/clock.py
+Restart=on-failure
+RestartSec=20s
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+# Boot recovery for a switch already under way. The script also checks the start time.
+WantedBy=multi-user.target

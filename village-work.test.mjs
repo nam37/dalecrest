@@ -250,22 +250,22 @@ test('game and fish become meals, leather and preserves, while cooked stock spoi
   };
   assert.deepEqual(work('dressGame'), { game: -1, meat: 3, hide: 1 });
   assert.deepEqual(work('tanHide'), { hide: -1, water: -2, leather: 1 });
-  assert.deepEqual(work('smokeMeat'), { meat: -3, wood: -1, preserved: 3 });
-  assert.deepEqual(world.freshFood.preserved, [{ quantity: 3, origins: { game: 1 } }]);
+  assert.deepEqual(work('smokeMeat'), { meat: -3, wood: -1, preserved: 6 });
+  assert.deepEqual(world.freshFood.preserved, [{ quantity: 6, origins: { game: 1 } }]);
   world.supplies.fish = 4;
-  assert.deepEqual(work('cookFish'), { fish: -2, wood: -1, cooked: 3 });
-  assert.deepEqual(work('cureFish'), { fish: -2, wood: -1, preserved: 2 });
+  assert.deepEqual(work('cookFish'), { fish: -2, wood: -1, cooked: 5 });
+  assert.deepEqual(work('cureFish'), { fish: -2, wood: -1, preserved: 4 });
   world.minute = 1799;
   tick(village);
   assert.equal(world.supplies.fish, 0);
-  assert.equal(world.supplies.cooked, 1);
-  assert.equal(world.supplies.preserved, 5);
+  assert.equal(world.supplies.cooked, 2);
+  assert.equal(world.supplies.preserved, 10);
   oswin.needs.hunger = 80;
   choose(village, oswin, 'food:cooked:');
   let ate = false;
   for (let i = 0; i < 120 && !ate; i++) ate = tick(village).some(event => event.type === 'meal' && /cooked meal/.test(event.text));
   assert.ok(ate);
-  assert.equal(world.supplies.cooked, 0);
+  assert.equal(world.supplies.cooked, 1);
   assert.ok(oswin.needs.hunger < 25);
 });
 
@@ -367,13 +367,13 @@ test('one catch can be claimed for curing, carried to the storehouse and counted
   assert.deepEqual(cured.outcome.stockDelta, { fish: -2, wood: -1 });
   assert.equal(world.supplies.fish, 0);
   assert.equal(world.supplies.preserved, 0);
-  assert.deepEqual(fisher.action.carrying, { preserved: 2 });
+  assert.deepEqual(fisher.action.carrying, { preserved: 4 });
   const resumed = JSON.parse(JSON.stringify(village));
   const delivered = tick(resumed, 100).find(event => event.outcome?.job === 'cureFish');
-  assert.match(delivered.text, /cured two portions.*took them to the storehouse/);
-  assert.deepEqual(delivered.outcome.stockDelta, { preserved: 2 });
-  assert.equal(resumed.world.supplies.preserved, 2);
-  assert.deepEqual(resumed.world.freshFood.preserved, [{ quantity: 2, origins: { fish: 1 } }]);
+  assert.match(delivered.text, /cured four portions.*took them to the storehouse/);
+  assert.deepEqual(delivered.outcome.stockDelta, { preserved: 4 });
+  assert.equal(resumed.world.supplies.preserved, 4);
+  assert.deepEqual(resumed.world.freshFood.preserved, [{ quantity: 4, origins: { fish: 1 } }]);
 });
 
 test('processing takes the oldest fish and a new catch keeps its own expiry', () => {

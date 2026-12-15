@@ -50,7 +50,13 @@ export function prepareCottage(world, owner, site) {
 const addedStocks = ['game', 'meat', 'hide', 'fish', 'cooked', 'preserved', 'leather',
   ...Object.keys(farmCommodities), ...Object.keys(wildFoodCommodities), ...Object.keys(basketryCommodities), ...Object.keys(craftCommodities)];
 
+export function expandPreservedShelves(world, actors) {
+  // Add racks as the village grows. Never shrink a shelf under a delivery.
+  world.capacity.preserved = Math.max(world.capacity.preserved ?? commodities.preserved.capacity, 4 * actors.length);
+}
+
 export function normalizeVillageWork({ world, actors, map }) {
+  expandPreservedShelves(world, actors);
   for (const item of addedStocks) {
     world.capacity[item] ??= commodities[item].capacity;
     world.supplies[item] ??= commodities[item].initial;

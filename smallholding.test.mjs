@@ -92,7 +92,8 @@ test('hay carries the flock through winter, spring lambing replenishes it, and a
   assert.equal(world.supplies.mutton, 4);
   assert.ok(!availableActions(village.actors.find(actor => actor.id === 'oswin'), village).has('work:takeMutton:' + pasture));
   work(village, 'oswin', 'hall', 'work:smokeMutton:hall');
-  assert.equal(world.supplies.preserved, 3);
+  assert.equal(world.supplies.mutton, 1);
+  assert.equal(world.supplies.preserved, 6);
   village.actors[0].needs.hunger = 80;
   const supper = work(village, village.actors[0].id, 'hall', 'food:preserved:hall').find(event => event.type === 'meal');
   assert.equal(supper.outcome.meal.sources[0].source, 'livestock');

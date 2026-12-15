@@ -253,10 +253,11 @@ test('a married couple can have a child, who eats from the larder and comes of a
   const [child] = cottage.children;
   assert.ok(child.appearance);
   assert.deepEqual(childResidents(world).find(person => person.id === child.id).appearance, child.appearance);
-  // A year on the child eats a loaf a day from the larder, and goes hungry when it is empty.
+  // A year on the child eats a loaf a day from the larder, and goes hungry if the shared shelves are also empty.
   cottage.children[0].born -= 400 * DAY;
   world.minute = 4 * DAY + 359;
   cottage.larder = 0;
+  world.supplies.bread = 0;
   const morning = tick(village, 2);
   assert.ok(morning.some(e => /missed breakfast/.test(e.text) && e.outcome?.hungry === 1));
   assert.ok(mabel.memories.some(m => m.shortage === 'larder'));
@@ -325,21 +326,21 @@ test('a second baker waits for the oven, and a worn oven bakes less until the ca
   tick(village, 9, true);
   assert.equal(robin.action.queued, undefined);
   assert.ok(robin.action.remaining < 58);
-  // An oven in poor repair turns out four loaves, not five, which go to the storehouse.
+  // An oven in poor repair turns out twelve loaves, not five, which go to the storehouse.
   world.condition.oven = 30;
   mabel.action = { kind: 'work', job: 'bake', label: 'Baking bread', target: 'oven', phase: 'working', remaining: 1 };
   robin.action = { kind: 'rest', label: 'Resting', target: robin.home, phase: 'working', remaining: 500 };
   for (const a of village.actors) if (a !== mabel && a !== robin) a.action = { kind: 'rest', label: 'Resting', target: a.home, phase: 'working', remaining: 500 };
   const before = world.supplies.bread;
   tick(village, 1, true);
-  assert.equal(mabel.action.label, 'Carrying four loaves to the storehouse');
+  assert.equal(mabel.action.label, 'Carrying twelve loaves to the storehouse');
   assert.equal(world.supplies.bread, before);
   let baked;
   for (let i = 0; i < 60 && !baked; i++) baked = tick(village, 1, true).find(e => e.type === 'work' && e.actorIds.includes('mabel'));
-  assert.match(baked.text, /drew four loaves from the oven, the oven being in poor repair, and took them to the storehouse/);
+  assert.match(baked.text, /drew twelve loaves from the oven, the oven being in poor repair, and took them to the storehouse/);
   assert.equal(baked.outcome.site, 'oven');
-  assert.deepEqual(baked.outcome.stockDelta, { bread: 4 });
-  assert.equal(world.supplies.bread, before + 4);
+  assert.deepEqual(baked.outcome.stockDelta, { bread: 12 });
+  assert.equal(world.supplies.bread, before + 12);
   // The stock of repair work goes to the worst building at dawn.
   world.minute = 3 * DAY + 359;
   world.supplies.repair = 5;

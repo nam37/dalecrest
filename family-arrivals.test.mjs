@@ -181,6 +181,7 @@ test('the next family waits through a hungry dawn and three fed dawns, including
   at(village, 1, 360);
   assert.equal(village.world.familyArrivals[0].fedDawns, 1);
   village.world.cottages[first.outcome.home].larder = 0;
+  village.world.supplies.bread = 0;
   at(village, 2, 360);
   assert.equal(village.world.familyArrivals[0].fedDawns, 0);
   for (const day of [3, 4]) {
