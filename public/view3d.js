@@ -8,6 +8,7 @@ import { createMotion } from '/motion.js';
 import { roomReadings } from './rooms.js';
 import { joinTimber, painted, paintedGround, thatch, wash } from './walk-art.js';
 import { woodland } from './walk-woods.js';
+import { buildBarley } from './walk-barley.js';
 import { villageGreen } from './village-green.js';
 import { buildGreen } from './walk-green.js';
 import { waysideLayout } from './wayside.js';
@@ -1041,6 +1042,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     }
     if (parish.hiveStand) reuse('orchard-hives', parish.hiveStand, () => ({ object: buildHives(parish.hiveStand, map) }));
     dressed.woods = reuse('trees', [map.trees, parish.appleTrees], buildTrees);
+    dressed.barley = reuse('barley', map.revision, () => buildBarley(map, ground));
     const green = villageGreen(map);
     dressed.green = green && reuse('village-green', [green.lawn, green.well, green.tufts], () => buildGreen(green, ground, mat));
     dressed.wayside = reuse('wayside', map.revision, () => buildWayside(waysideLayout(map, parish), green, ground, mat));
@@ -1107,6 +1109,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     dressed.paper.redraw(map, parish, world, clock, snow, wet);
     for (const [material, base] of roofed) material.color.set(snowed(base, 0.8));
     dressed.woods.season(year, snowed);
+    dressed.barley.season(clock, snow);
     dressed.green?.season(year, snowed);
     dressed.wayside.season(year, snowed, snow);
   }
@@ -1429,6 +1432,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     sky(now, dt);
     dressed.paper.focus(look.target, look.reach);
     dressed.woods.focus(camera);
+    dressed.barley.focus(camera, wind, animalTime);
     // Submit the lighting and material variants together so the driver can
     // compile in parallel before the first draw waits for any one of them.
     if (firstFrame) {

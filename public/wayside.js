@@ -2,6 +2,7 @@ import { hash2, rng, segDist, TAU } from '../engine/geom.mjs';
 import { HALF } from '../engine/roads.mjs';
 import { isWater } from '../engine/terrain.mjs';
 import { doorOf } from './parish.js';
+import { countryside } from './countryside.js';
 
 const layouts = new WeakMap();
 
@@ -38,10 +39,10 @@ function clearance(map, parish) {
   for (const patch of parish.wild) for (const p of patch.plants) circle(p.x, p.y, p.spread);
   if (parish.block) circle(parish.block.x, parish.block.y, 0.6);
   for (const [a, b] of parish.sheepFence) line(a, b, 0.15);
-  const open = (x, y, r) => x > r && y > r && x < map.w - r && y < map.h - r &&
-    !cells.get(Math.floor(x / 4) + Math.floor(y / 4) * stride)?.some(test => test(x, y, r)) &&
-    !isWater(map, x, y, r + 0.65);
-  return { open, line };
+  const clear = (x, y, r) => x > r && y > r && x < map.w - r && y < map.h - r &&
+    !cells.get(Math.floor(x / 4) + Math.floor(y / 4) * stride)?.some(test => test(x, y, r));
+  const open = (x, y, r) => clear(x, y, r) && !isWater(map, x, y, r + 0.65);
+  return { open, clear, line, circle };
 }
 
 // A tree on the edge of a stand has close neighbours on one side and
@@ -78,15 +79,15 @@ function woodMargins(trees) {
 export function waysideLayout(map, parish) {
   const cached = layouts.get(map);
   if (cached && cached.revision === map.revision) return cached;
-  const { open, line } = clearance(map, parish);
+  const space = clearance(map, parish), { open, line } = space;
   const yardTracks = new Map();
   const yards = [], verges = [], margins = [], tufts = [], stones = [], briars = [], fungi = [], sticks = [];
   // Seeding each group by position keeps the rest of the parish still when
   // a new track opens or a cottage is finished.
   const at = (x, y, salt) => rng(hash2(map.seed + salt, x * 100, y * 100) * 4294967296);
-  function grass(rand, x, y, chance, height) {
+  function grass(rand, x, y, chance, height, roadside = false) {
     const h = height * (0.55 + rand() * 0.55), bloom = rand() < chance, tint = rand();
-    if (open(x, y, 0.09)) tufts.push({ x, y, h, tint, bloom });
+    if (open(x, y, 0.09)) tufts.push({ x, y, h, tint, bloom, roadside });
   }
   for (const p of map.places) {
     if (p.kind !== 'cottage' || p.stage !== 2) continue;
@@ -142,9 +143,10 @@ export function waysideLayout(map, parish) {
         const chance = rand() < 0.28 ? 0.35 : 0;
         for (let i = 0, n = 3 + rand() * 6; i < n; i++) {
           const t = (rand() - 0.5) * 1.54, z = (rand() - 0.5) * 0.72;
-          grass(rand, vx + c * t - s * z, vy + s * t + c * z, chance, 0.21);
+          grass(rand, vx + c * t - s * z, vy + s * t + c * z, chance, 0.21, true);
         }
-        if (rand() < 0.36) stones.push({ x: vx, y: vy, angle: angle + rand(), w: 0.065 + rand() * 0.05, h: 0.056, tint: rand() * 0.72 });
+        if (rand() < 0.36) stones.push({ x: vx, y: vy, angle: angle + rand(), w: 0.065 + rand() * 0.05,
+          h: 0.056, tint: rand() * 0.72, roadside: true });
       }
     }
   }
@@ -181,7 +183,8 @@ export function waysideLayout(map, parish) {
         0.16 + rand() * 0.23), radius: radius * 0.49 });
     }
   }
-  const layout = { revision: map.revision, yards, yardTracks, verges, margins, tufts, stones, briars, fungi, sticks };
+  const landscape = countryside(map, parish, space, at, grass);
+  const layout = { revision: map.revision, yards, yardTracks, verges, margins, tufts, stones, briars, fungi, sticks, landscape };
   layouts.set(map, layout);
   return layout;
 }

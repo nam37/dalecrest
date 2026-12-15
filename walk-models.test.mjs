@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { Box3, Color, Matrix4, MeshLambertMaterial, Raycaster, Scene, Vector3 } from 'three';
 import { createAppearance } from './engine/appearance.mjs';
+import { WATER_LEVEL } from './engine/terrain.mjs';
+import { sunDay } from './engine/seasons.mjs';
+import { HALF } from './engine/roads.mjs';
+import { inPoly, rectPoly, segDist } from './engine/geom.mjs';
+import { CARTING, REAPING } from './public/touches.js';
 import { portraitFeatures } from './public/portrait.js';
 import { aprons } from './public/resident-pose.js';
 import { petCoats } from './public/pets.js';
@@ -22,7 +27,89 @@ const { makeCat, poseCat } = await import('./public/walk-cat.js');
 const { makeLivestock, poseLivestock } = await import('./public/walk-livestock.js');
 const { riverModels } = await import('./public/walk-salmon.js');
 const { woodland } = await import('./public/walk-woods.js');
-const { buildWayside } = await import('./public/walk-wayside.js');
+const { buildWayside, detailBatch } = await import('./public/walk-wayside.js');
+const { buildCountryside } = await import('./public/walk-countryside.js');
+const { buildBarley } = await import('./public/walk-barley.js');
+
+test('Walk barley follows sloping fields, keeps the track clear and is cut in strips before carting', () => {
+  const field = { kind: 'field', id: 'fields', x: 12, y: 10, a: -2.1, w: 13, d: 7.4, stage: 2 };
+  const map = { seed: 13, places: [field, { ...field, id: 'new', stage: 1 }], nodes: [[6, 13.5], [10.2, 11]],
+    edges: [[0, 1, 'track']] };
+  const ground = (x, z) => 0.05 * x - 0.014 * z;
+  const crop = buildBarley(map, ground);
+  assert.equal(crop.object.children.length, 2);
+  const [rows, bundles] = crop.object.children, m = new Matrix4();
+  function season(day, snow = 0) {
+    let minute = 720;
+    while (minute < 800 * 1440 && (sunDay(minute) - 1) % 365 + 1 !== day) minute += 1440;
+    assert.ok(minute < 800 * 1440);
+    crop.season(minute, snow);
+    return minute;
+  }
+  const heights = () => Array.from({ length: rows.count }, (_, i) => {
+    rows.getMatrixAt(i, m);
+    return new Vector3().setFromMatrixScale(m).y;
+  });
+  season(125);
+  const sprouts = heights();
+  assert.ok(rows.visible && rows.count && !bundles.visible);
+  season(REAPING[0]);
+  const ripe = heights(), outline = rectPoly(field);
+  assert.ok(ripe.every((h, i) => h > sprouts[i]));
+  for (let i = 0; i < rows.count; i++) {
+    rows.getMatrixAt(i, m);
+    const { x, y, z } = new Vector3().setFromMatrixPosition(m);
+    assert.ok(inPoly([x, z], outline));
+    assert.ok(Math.abs(ground(x, z) - y) < 0.01);
+    assert.ok(segDist([x, z], ...map.nodes).d > HALF.track + 0.14);
+  }
+  season((REAPING[0] + REAPING[1]) / 2);
+  const half = heights();
+  assert.ok(half.some(h => h > 0.25) && half.some(h => h < 0.1));
+  assert.ok(bundles.visible && bundles.count);
+  const first = bundles.count;
+  season(REAPING[1]);
+  assert.ok(heights().every(h => h < 0.1) && bundles.count > first);
+  season(CARTING[1]);
+  assert.ok(rows.visible && !bundles.visible);
+  season(350);
+  assert.ok(!rows.visible && !bundles.visible);
+  season(150, 0.5);
+  assert.ok(!rows.visible && !bundles.visible);
+  season(REAPING[0]);
+  assert.deepEqual(heights(), ripe);
+  const wind = { toward: [1, 0], strength: 0.4 };
+  crop.focus({ position: new Vector3(100, 2, 100) }, wind, 1000);
+  assert.ok(!rows.visible);
+  crop.focus({ position: new Vector3(12, 2, 10) }, wind, 0);
+  assert.ok(rows.visible);
+});
+
+test('Walk roots follow sloping earth and reed heads stay above water through snow and thaw', () => {
+  const landscape = {
+    roots: [{ x: 1, y: 2, u: 1.4, v: 1.7, width: 0.09 }],
+    rocks: [{ x: 2, y: 2, r: 0.2, angle: 0.6, tint: 0.3 }],
+    rushes: [{ x: 1, y: 5, h: 0.52, tint: 0.68, angle: 0.46 }],
+  };
+  const ground = (x, y) => 0.55 + x * 0.11 - y * 0.22;
+  const batch = detailBatch(() => new MeshLambertMaterial());
+  const season = buildCountryside(landscape, ground, batch);
+  const [roots, stones, blades, stems, heads] = batch.object.children;
+  const at = (mesh, x = 0, y = 0) => {
+    const m = new Matrix4();
+    mesh.getMatrixAt(0, m);
+    return new Vector3(x, y, 0).applyMatrix4(m);
+  };
+  for (const snow of [0, 1, 0]) {
+    season({ lush: 1 - snow }, c => c, snow);
+    assert.equal(roots.visible, !snow);
+    assert.ok(at(roots).distanceTo(new Vector3(1, ground(1, 2), 2)) < 1e-6);
+    assert.ok(at(roots, 1).distanceTo(new Vector3(1.4, ground(1.4, 1.7), 1.7)) < 1e-6);
+    assert.ok(Math.abs(at(stones).y - ground(2, 2)) < 0.02);
+    assert.ok(at(blades).y < WATER_LEVEL && at(heads).y > WATER_LEVEL);
+    assert.ok(at(stems, 0, 0.5).distanceTo(at(heads)) < 1e-6);
+  }
+});
 
 test('wayside plants sit on sloping ground and lose their flowers and mushrooms under snow', () => {
   const patch = {

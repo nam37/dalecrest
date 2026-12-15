@@ -3,15 +3,19 @@ import { blend } from './ambient.js';
 
 // These soft marks are also the ground texture in Walk. Reuse a brush
 // across a whole stand or strip of road, varying its width and direction.
-export function waysideGround(c, details, visible, year, snowed, wet, scale) {
-  function brush(color) {
+export function groundBrush(c) {
+  return function brush(color) {
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, color); g.addColorStop(0.45, color + 'a0'); g.addColorStop(1, color + '00');
     return (x, y, a, w, h, strength) => {
       c.save(); c.translate(x, y); c.rotate(a); c.scale(w, h);
       c.fillStyle = g; c.globalAlpha = strength; c.fillRect(-1, -1, 2, 2); c.restore();
     };
-  }
+  };
+}
+
+export function waysideGround(c, details, visible, year, snowed, wet, scale, groundOnly) {
+  const brush = groundBrush(c);
   const shade = brush(snowed(blend('#998255', '#62743f', year.lush)));
   const grass = brush(snowed(blend('#c0a678', '#899f51', year.lush)));
   const soil = snowed(blend('#b48e5e', '#80644c', wet || 0), 0.72);
@@ -60,7 +64,9 @@ export function waysideGround(c, details, visible, year, snowed, wet, scale) {
     c.lineWidth = 0.39; c.globalAlpha = 0.24; c.stroke();
     c.lineWidth = 0.25; c.globalAlpha = 0.59; c.stroke(); c.globalAlpha = 1;
   }
-  if (scale > 6) for (const { x, y, h, tint } of details.tufts) {
+  // On the plan the soft verge is enough shade behind the faint roadside grass.
+  if (scale > 6) for (const { x, y, h, tint, roadside } of details.tufts) {
+    if (roadside && !groundOnly) continue;
     if (tint > 0.6 && visible(x, y, 0.6)) shade(x, y, tint * 6, h * 1.92, h * 1.4, 0.24);
   }
   c.restore();
@@ -97,7 +103,7 @@ export function drawUnderbrush(c, details, visible, year, snowed, snow, scale) {
   }
   const greens = ['#516639', '#6a7d3c', '#859249', '#798d4c'].map(col =>
     snowed(blend('#8b7049', blend(col, '#a66c32', year.turn * 0.76), year.leaf), 0.68));
-  for (const { x, y, r, tint } of details.briars) {
+  for (const cluster of [details.briars, details.landscape.hedges]) for (const { x, y, r, tint } of cluster) {
     if (!visible(x, y, r)) continue;
     const size = r * (0.61 + 0.39 * year.leaf);
     c.beginPath();

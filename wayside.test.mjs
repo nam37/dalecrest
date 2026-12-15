@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVillage } from './sim.mjs';
 import { inPoly, rectPoly, segDist } from './engine/geom.mjs';
-import { HALF, touch } from './engine/roads.mjs';
-import { isWater } from './engine/terrain.mjs';
-import { doorOf, parishLayout } from './public/parish.js';
+import { bridgeDecks, HALF, touch } from './engine/roads.mjs';
+import { isWater, riverDistance } from './engine/terrain.mjs';
+import { doorOf, fishingStands, parishLayout } from './public/parish.js';
+import { bankLayout } from './public/salmon.js';
 import { waysideLayout } from './public/wayside.js';
 
 test('each finished yard runs from the door around the wall to the path on the stored map', () => {
@@ -59,5 +60,66 @@ test('the fringe follows stands of trees and keeps planting out of water, garden
     touch(map);
     const open = waysideLayout(map, parishLayout(map));
     assert.ok(!open.margins.length && !open.briars.length && !open.sticks.length && !open.fungi.length);
+  }
+});
+
+test('field margins appear with cultivation and leave the furrows and approach tracks clear', () => {
+  const { map } = createVillage(26111);
+  const fields = map.places.filter(p => p.kind === 'field');
+  function survey(stage) {
+    for (const field of fields) field.stage = stage;
+    touch(map);
+    return waysideLayout(map, parishLayout(map)).landscape;
+  }
+  const staked = survey(0), ploughed = survey(1), established = survey(2);
+  assert.ok(!staked.strips.length && !staked.hedges.length);
+  assert.ok(ploughed.strips.length && !ploughed.hedges.length);
+  assert.ok(established.strips.length && established.hedges.length);
+  for (const { x, y, r = 0 } of [...established.strips, ...established.hedges]) {
+    const p = [x, y];
+    assert.ok(fields.some(f => inPoly(p, rectPoly(f, 0.8))));
+    assert.ok(fields.every(f => !inPoly(p, rectPoly(f, r))));
+    assert.ok(map.edges.every(([a, b, kind]) => segDist(p, map.nodes[a], map.nodes[b]).d >= HALF[kind] + r));
+  }
+});
+
+test('only mature trees have roots and removing a tree clears its entire base', () => {
+  const { map } = createVillage(7), parish = parishLayout(map);
+  const { bases, roots } = waysideLayout(map, parish).landscape;
+  assert.equal(bases.length, map.trees.length + parish.appleTrees.length);
+  const mature = new Set(bases.filter(b => b.r >= 0.85).map(b => [b.x, b.y].join()));
+  assert.ok(roots.length && roots.every(({ x, y }) => mature.has([x, y].join())));
+  const { x, y } = roots[0];
+  map.trees = map.trees.filter(([u, v]) => u !== x || v !== y);
+  touch(map);
+  const next = waysideLayout(map, parishLayout(map)).landscape;
+  assert.ok([...next.bases, ...next.roots].every(t => t.x !== x || t.y !== y));
+});
+
+test('river planting follows both banks and leaves the bridge, mill and fishing landings open', () => {
+  for (const seed of [7, 26111]) {
+    const { map } = createVillage(seed);
+    const { bars, rushes, rocks, landings } = waysideLayout(map, parishLayout(map)).landscape;
+    const banks = map.places.filter(p => p.kind === 'fishing');
+    assert.deepEqual(landings, banks.map(p => ({ from: p.at, spots: fishingStands(map, 5, p) })));
+    for (const side of [-1, 1]) {
+      assert.ok(bars.some(b => b.side === side && b.gravel) && bars.some(b => b.side === side && !b.gravel));
+    }
+    const mill = map.places.find(p => p.kind === 'mill');
+    const gear = bankLayout(map, banks.find(p => p.id === 'fishing-bank'));
+    const decks = bridgeDecks(map).map(({ A, ux, uy, from, to }) =>
+      [from, to].map(d => [A[0] + ux * d, A[1] + uy * d]));
+    const offset = t => riverDistance(map, t.x, t.y) - map.terrain.riverWidth / 2;
+    assert.ok(rocks.some(t => offset(t) < 1));
+    assert.ok(rushes.length && rushes.every(t => offset(t) > 0 && offset(t) < 1.25));
+    for (const { x, y, r = 0 } of [...rocks, ...rushes]) {
+      assert.ok(decks.every(([a, b]) => segDist([x, y], a, b).d >= 0.93 + r));
+      assert.ok(Math.hypot(x - mill.x, y - mill.y) >= mill.d / 2 + 1.18 + r);
+      assert.ok([gear.poles, gear.baskets].every(p => Math.hypot(x - p.x, y - p.y) >= 0.69 + r));
+      for (const { from, spots } of landings) {
+        assert.ok(spots.every(p => segDist([x, y], from, p).d >= 0.55 + r));
+        assert.ok(segDist([x, y], spots[0], spots.at(-1)).d >= 0.68 + r);
+      }
+    }
   }
 });

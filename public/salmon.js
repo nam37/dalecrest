@@ -6,7 +6,7 @@ import { hash2 } from '../engine/geom.mjs';
 // Set the poles along the bank and leave a clear approach to the landing.
 // Keep the same patch as people come and go, including while the net is out.
 const equipment = new WeakMap();
-function bankLayout(map, bank) {
+export function bankLayout(map, bank) {
   if (equipment.has(map)) return equipment.get(map);
   const trees = map.trees.filter(([x, y]) => Math.hypot(x - bank.x, y - bank.y) < 9);
   const spots = [];

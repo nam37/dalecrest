@@ -9,6 +9,16 @@ const tag = id => { let h = 0; for (const ch of String(id)) h = (Math.imul(h, 31
 const local = (p, lx, ly) => [p.x + lx * Math.cos(p.a) - ly * Math.sin(p.a), p.y + lx * Math.sin(p.a) + ly * Math.cos(p.a)];
 const doorSide = p => (p.at[0] - p.x) * -Math.sin(p.a) + (p.at[1] - p.y) * Math.cos(p.a) > 0 ? 1 : -1;
 
+// The paint and the raised crop follow the same curved furrows and harvest strips.
+export function furrowBow(f) {
+  const h = tag(f.id);
+  return (h % 2 ? 1 : -1) * (0.35 + (h % 5) * 0.1);
+}
+export const harvestGrid = f => ({
+  across: Math.max(1, Math.floor((f.w - 1.4) / 1.7)),
+  down: Math.max(1, Math.floor((f.d - 1.2) / 1.45)),
+});
+
 // Sheaves stood up in stooks to dry. Reaping starts once the barley has turned gold, a little after
 // Lammas, and goes across each field a row at a time over about two and a half weeks. The stooks stand
 // a while and are carted to the barn in the same order, the last gone by the time the stubble shows.
@@ -21,7 +31,7 @@ export function stooksOf(map, minute) {
   const out = [];
   for (const f of map.places) {
     if (f.kind !== 'field' || f.stage !== 2 || !f.w) continue;
-    const across = Math.max(1, Math.floor((f.w - 1.4) / 1.7)), down = Math.max(1, Math.floor((f.d - 1.2) / 1.45)), salt = tag(f.id);
+    const { across, down } = harvestGrid(f), salt = tag(f.id);
     for (let i = 0; i < across; i++) {
       const row = (i + 0.5) / across;
       if (row > reaped || row < carted) continue;

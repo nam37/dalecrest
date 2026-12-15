@@ -1,5 +1,6 @@
 import * as THREE from '/vendor/three.module.min.js';
 import { blend } from './ambient.js';
+import { buildCountryside } from './walk-countryside.js';
 
 // One draw per material/shape, even for the small details close to the path.
 export function detailBatch(mat) {
@@ -21,8 +22,11 @@ export function detailBatch(mat) {
 }
 
 export function buildWayside(details, green, ground, mat) {
-  const { object, pose, instances, put } = detailBatch(mat);
-  const { briars, fungi, sticks } = details;
+  const batch = detailBatch(mat);
+  const { object, pose, instances, put } = batch;
+  const { fungi, sticks, landscape } = details;
+  const briars = details.briars.concat(landscape?.hedges ?? []);
+  const countryside = landscape && buildCountryside(landscape, ground, batch);
   const stones = details.stones.concat(green?.stones ?? []);
   const tufts = details.tufts.concat(green?.tufts ?? []);
   const bloom = tufts.filter(t => t.bloom);
@@ -83,6 +87,7 @@ export function buildWayside(details, green, ground, mat) {
   return {
     object,
     season(year, snowed, snow) {
+      countryside?.(year, snowed, snow);
       briars.forEach(({ x, y, r, tint }, i) => {
         const size = r * (0.61 + 0.39 * year.leaf);
         pose.position.set(x, ground(x, y) + size * 0.44, y);

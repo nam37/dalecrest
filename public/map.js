@@ -14,7 +14,7 @@ import { drawMapFigure } from './map-figure.js';
 import { drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawFence, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
-import { createDucks, createTracks, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
+import { createDucks, createTracks, furrowBow, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
 import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
@@ -33,6 +33,7 @@ import { crownRadius, villageGreen } from './village-green.js';
 import { drawAsh, drawVerge, greenGround } from './map-green.js';
 import { waysideLayout } from './wayside.js';
 import { drawUnderbrush, roadEdges, waysideGround } from './map-wayside.js';
+import { drawCountryside, fieldMargins, riverGround, treeGround } from './map-countryside.js';
 
 export { villageColors } from './resident-pose.js';
 
@@ -339,7 +340,7 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   const places = map.places;
   const green = look.green;
   const details = look.wayside;
-  waysideGround(c, details, visible, year, snowed, look.wet, scale);
+  waysideGround(c, details, visible, year, snowed, look.wet, scale, groundOnly);
   // River: an earth bank, a pale strand, then water that deepens toward a channel that wanders
   // from one side to the other. The current itself is drawn live, over this.
   const river = map.terrain.river, rw = map.terrain.riverWidth;
@@ -361,21 +362,8 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // The west bank throws a little shade on the water and the east edge catches the light.
   band(beside(river, -rw * 0.4), rw * 0.14, '#3f5f5c26');
   band(beside(river, rw * 0.41), rw * 0.07, '#f4fbf266');
-  // Reeds and stones along both banks.
-  for (let i = 1; i < river.length - 1; i++) {
-    for (let j = 0; j < 4; j++) {
-      const roll = hash2(map.seed + 11, i * 4 + j, 9), side = roll < 0.5 ? -1 : 1, t = hash2(map.seed + 12, i * 4 + j, 4);
-      const a = river[i], b = river[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len;
-      const edge = rw / 2 + 0.12 + hash2(map.seed + 13, i, j) * 0.5;
-      const x = a[0] + (b[0] - a[0]) * t + nx * side * edge, y = a[1] + (b[1] - a[1]) * t + ny * side * edge;
-      if (hash2(map.seed + 14, i, j) < 0.62) {
-        c.strokeStyle = '#66754d'; c.lineWidth = line * 0.9; c.beginPath();
-        for (const lean of [-0.14, 0, 0.14]) { c.moveTo(x + lean * 0.6, y); c.lineTo(x + lean * 1.6, y - 0.42 - Math.abs(lean)); }
-        c.stroke();
-      } else disc(c, x, y, 0.1 + hash2(map.seed + 15, i, j) * 0.1, '#c9c3a2', '#8d8869', line * 0.6);
-    }
-  }
+  riverGround(c, details.landscape, visible, snowed, look.wet, scale);
+  fieldMargins(c, details.landscape.strips, visible, year, snowed);
   // Fields with furrows along their long side.
   places.filter(p => p.kind === 'field').forEach((f, i) => {
     if (!visible(f.x, f.y, Math.hypot(f.w, f.d) / 2 + 1)) return;
@@ -392,8 +380,8 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
     c.beginPath();
     if (c.roundRect) c.roundRect(-f.w / 2, -f.d / 2, f.w, f.d, 1.1); else c.rect(-f.w / 2, -f.d / 2, f.w, f.d);
     c.fillStyle = snowed(f.stage === 1 ? '#b9a488' : year.barley ? blend(year.barley, tone, 0.28) : tone); c.fill();
-    c.strokeStyle = '#7d705488'; c.lineWidth = line * 1.3; c.stroke(); c.clip();
-    const until = f.stage === 1 ? 0 : f.d / 2, bow = (tag(f.id) % 2 ? 1 : -1) * (0.35 + (tag(f.id) % 5) * 0.1);
+    c.strokeStyle = '#7d70545c'; c.lineWidth = line * 0.85; c.stroke(); c.clip();
+    const until = f.stage === 1 ? 0 : f.d / 2, bow = furrowBow(f);
     for (let y = -f.d / 2 - 0.4; y < until + 0.6; y += 0.5) {
       c.beginPath(); c.moveTo(-f.w / 2, y); c.quadraticCurveTo(0, y + bow, f.w / 2, y); c.strokeStyle = '#6f624680'; c.lineWidth = line * 0.8; c.stroke();
       c.beginPath(); c.moveTo(-f.w / 2, y + 0.14); c.quadraticCurveTo(0, y + bow + 0.14, f.w / 2, y + 0.14); c.strokeStyle = '#f0e6b380'; c.lineWidth = line; c.stroke();
@@ -534,10 +522,12 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
       c.fill();
     }
   }
+  treeGround(c, details.landscape, visible, year, snowed, snow, scale);
   roadEdges(c, details.verges, visible, year, snowed, scale);
   // Wet paths and puddles belong to the ground beneath bridges, roofs and trees.
   if (sodden && look.wet) paintWetWays(c, look, scale, sodden, bright);
   if (groundOnly) return; // The walk supplies its own decks, shadows and everything above ground.
+  drawCountryside(c, details.landscape, visible, year, snowed, snow, scale);
   drawVerge(c, details, year, snow, snowed, scale, visible);
   drawUnderbrush(c, details, visible, year, snowed, snow, scale);
   if (green) drawVerge(c, green, year, snow, snowed, scale, visible);
@@ -762,7 +752,7 @@ export function groundPainter(map) {
     surveyWays(look, map);
     look.treads = treadLines(map, world?.wear);
     look.peas = peaRows(world, minute);
-    look.stooks = stooksOf(map, minute);
+    // Walk raises the sheaves above the furrows in its barley mesh.
     return (c, scale) => paintPaper(c, map, look, scale, { groundOnly: true });
   };
 }

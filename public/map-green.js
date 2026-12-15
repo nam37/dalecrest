@@ -83,8 +83,11 @@ export function greenGround(c, green, ways, bench, year, snow, snowed, wet, scal
 
 export function drawVerge(c, details, year, snow, snowed, scale, visible) {
   c.save();
+  // Keep road edges quiet on the plan, especially when zoomed out.
+  const roadsideAlpha = Math.min(0.3, scale / 110);
   for (const s of details.stones) {
     if (!visible(s.x, s.y, 0.24) || scale * s.w < 0.65) continue;
+    c.globalAlpha = s.roadside ? roadsideAlpha : 1;
     c.beginPath(); c.ellipse(s.x, s.y, s.w, s.h, s.angle, 0, TAU);
     c.fillStyle = snowed(blend('#a3977e', '#ded3b4', s.tint)); c.fill();
     c.strokeStyle = '#65533999'; c.lineWidth = 0.024; c.stroke();
@@ -93,7 +96,8 @@ export function drawVerge(c, details, year, snow, snowed, scale, visible) {
   if (scale > 6) for (const t of details.tufts) {
     const { x, y, h } = t;
     if (!visible(x, y, 0.4) || (!t.bloom && h * scale < 1.7)) continue;
-    c.globalAlpha = 0.78 * (1 - 0.8 * snow);
+    const alpha = t.roadside ? roadsideAlpha : 1;
+    c.globalAlpha = alpha * 0.78 * (1 - 0.8 * snow);
     c.strokeStyle = greens[t.tint > 0.5 ? 0 : 1];
     c.lineWidth = 0.034; c.beginPath();
     const lean = (t.tint - 0.5) * 0.76;
@@ -102,7 +106,7 @@ export function drawVerge(c, details, year, snow, snowed, scale, visible) {
     }
     c.stroke();
     if (!t.bloom || !year.leaf) continue;
-    c.globalAlpha = year.leaf * (1 - year.turn) * (1 - snow);
+    c.globalAlpha = alpha * year.leaf * (1 - year.turn) * (1 - snow);
     c.fillStyle = t.tint < 0.28 ? '#ebc35a' : '#fff9df';
     c.beginPath(); c.arc(x, y - h, 0.061, 0, TAU); c.fill();
     c.fillStyle = '#b48534'; c.beginPath(); c.arc(x, y - h, 0.024, 0, TAU); c.fill();
