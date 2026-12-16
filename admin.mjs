@@ -20,6 +20,8 @@ const assets = new Map([
   ['/charts.js', ['charts.js', 'text/javascript']],
   ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
   ['/interactions.js', ['interactions.js', 'text/javascript']],
+  ['/welfare.js', ['welfare.js', 'text/javascript']],
+  ['/welfare.css', ['welfare.css', 'text/css']],
   ['/echarts.js', ['../node_modules/echarts/dist/echarts.min.js', 'text/javascript']],
   ['/admin.css', ['admin.css', 'text/css']],
 ]);
@@ -92,6 +94,20 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
   const validOrigin = req => req.headers.origin === origin.origin;
   let active = null, busy = false, cached, checked = 0, check;
   let metrics, metricsAt = 0, pendingMetrics;
+  let welfare, welfareAt = 0, pendingWelfare;
+
+  async function recentWelfare() {
+    if (Date.now() - welfareAt < 60000) return welfare;
+    if (!pendingWelfare && catalog) {
+      pendingWelfare = catalog('welfare', {}).then(result => {
+        welfare = result;
+        welfareAt = Date.now();
+        return result;
+      }).finally(() => { pendingWelfare = null; });
+    }
+    if (!pendingWelfare) throw new RequestError(503, 'Village welfare is temporarily unavailable.');
+    return pendingWelfare;
+  }
 
   async function health(fresh = false) {
     if (fresh && check) await check;
@@ -219,6 +235,7 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         return json(res, 200, { viewer, villageName, preview, health: await health(), active });
       }
       if (req.method === 'GET' && path === '/api/metrics') return json(res, 200, await recentMetrics());
+      if (req.method === 'GET' && path === '/api/welfare') return json(res, 200, await recentWelfare());
       if (req.method === 'GET' && path === '/api/daily-costs') {
         if (!catalog) throw new RequestError(503, 'Daily edition costs are temporarily unavailable.');
         return json(res, 200, await catalog('daily-costs', { before: url.searchParams.get('before') }));

@@ -1,6 +1,7 @@
 import { clearCharts, renderCharts } from './charts.js';
 import { commodityTools } from './commodity-tools.js';
 import { interactionPanel } from './interactions.js';
+import { welfarePanel } from './welfare.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, enabled) => { $(id).hidden = !enabled; };
@@ -27,6 +28,32 @@ let chartsChecked = 0, chartsLoading = false;
 let latestSuppliesReport = null;
 const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
 const interactions = interactionPanel(api);
+const welfare = welfarePanel(api, () => auth(null));
+let reportsStarted = false;
+
+function selectPage() {
+  if (!user) return;
+  const hash = location.hash.slice(1);
+  const reports = hash === 'reports' || $('reports-view').contains($(hash));
+  show('reports-view', reports);
+  show('welfare-view', !reports);
+  for (const page of ['welfare', 'reports']) {
+    const link = $(page + '-link');
+    if (reports === (page === 'reports')) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (reports && !reportsStarted) {
+    reportsStarted = true;
+    interactions.auth(user);
+  }
+  if (!reports) void welfare.refresh();
+}
+
+window.addEventListener('hashchange', () => {
+  if (!user) return;
+  selectPage();
+  if (!$('reports-view').hidden) void refresh();
+});
 
 const dailyCosts = $('daily-costs'), earlierCosts = $('daily-cost-next');
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 6 });
@@ -83,14 +110,20 @@ async function api(path, body) {
 }
 
 function auth(viewer) {
-  if (user?.name !== viewer?.name || user?.role !== viewer?.role) interactions.auth(viewer);
-  if (user?.name !== viewer?.name || user?.role !== viewer?.role || !viewer) commodityPanel.auth(viewer);
+  const changed = user?.name !== viewer?.name || user?.role !== viewer?.role;
+  if (changed) {
+    if (reportsStarted) interactions.auth(null);
+    reportsStarted = false;
+    welfare.clear();
+  }
+  if (changed || !viewer) commodityPanel.auth(viewer);
   user = viewer;
   show('sign-in', !user);
   show('dashboard', Boolean(user));
   show('account', Boolean(user));
   show('target', Boolean(user));
   show('operator-controls', user?.role === 'operator');
+  if (changed) selectPage();
   if (user) say('viewer', user.name + ' · ' + user.role);
   else {
     generation++;
@@ -137,12 +170,11 @@ function clockSummary() {
 }
 
 function renderHealth(status) {
-  const { health, villageName, preview } = status;
+  const { health } = status;
   // Start on the running pace. Refreshes must leave an operator's selection alone.
   if (!clockMode.value && health?.clock.mode) clockMode.value = health.clock.mode;
   current = health;
   active = status.active;
-  say('target', villageName + (preview ? ' · Preview village' : ' · Live village'));
   say('checked', health ? 'Checked ' + date(health.checkedAt) : '');
   say('health-message', health ? '' : active ? 'Waiting for the village after restart.' : 'Village health is temporarily unavailable.');
   const clock = health?.clock;
@@ -383,6 +415,11 @@ async function refresh() {
     const status = await api('status');
     if (started !== generation) return;
     auth(status.viewer);
+    say('target', status.villageName + (status.preview ? ' · Preview village' : ' · Live village'));
+    if ($('reports-view').hidden) {
+      void welfare.refresh();
+      return;
+    }
     renderHealth(status);
     void refreshCharts();
     const { changes } = await api('changes');
@@ -390,6 +427,7 @@ async function refresh() {
   } catch (error) {
     if (started !== generation) return;
     if (error.status === 401) auth(null);
+    else if (user && $('reports-view').hidden) say('welfare-message', 'The connection to the village was interrupted. Figures may be out of date.');
     else if (user) say('health-message', 'The dashboard could not refresh.');
     else say('login-message', 'The admin panel could not be reached.');
   } finally {

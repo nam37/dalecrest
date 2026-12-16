@@ -8,6 +8,7 @@ import { villageTime } from './engine/exchanges.mjs';
 import { place, route } from './engine/roads.mjs';
 import { readCommodityActivity } from './admin-commodities.mjs';
 import { readInteractions } from './admin-interactions.mjs';
+import { readWelfare } from './admin-welfare.mjs';
 
 export const catalogSchema = `
   CREATE TABLE IF NOT EXISTS dalecrest.catalog_revisions (
@@ -106,6 +107,7 @@ async function dailyCosts(db, before) {
 }
 
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (command === 'welfare') return readWelfare(db);
   if (command === 'daily-costs') return dailyCosts(db, payload.before);
   if (command === 'interactions') return readInteractions(db, payload);
   if (command === 'activity') return readCommodityActivity(db, payload);
@@ -149,7 +151,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
     await db.connect();
     await db.query(command === 'publish' ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await runCatalogCommand(db, command, payload, operator);

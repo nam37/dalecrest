@@ -416,6 +416,12 @@ function dawnHouses(state, emit) {
   }
 }
 
+export const HOUSING_PATIENCE = 60;
+export function hasHousingPlan(actor, world) {
+  return world.projects?.some(p => p.for === actor.id) ||
+    world.proposals?.some(p => p.key === 'cottage:' + actor.id && p.supporters.length >= 2);
+}
+
 // Called at dawn, after the stores are reckoned. comeOfAge(child, home) adds a grown child as a resident.
 export function dawnLives(state, emit, rand, comeOfAge) {
   for (const actor of [...state.actors]) {
@@ -428,10 +434,8 @@ export function dawnLives(state, emit, rand, comeOfAge) {
   // Give someone the keys to a vacant cottage before testing their patience.
   for (const actor of waitingLodgers(state)) {
     const { world } = state;
-    if (actor.spouse || world.minute - (actor.arrived ?? 0) <= 60 * DAY) continue;
-    const underway = world.projects?.some(p => p.for === actor.id) ||
-      world.proposals?.some(p => p.key === 'cottage:' + actor.id && p.supporters.length >= 2);
-    if (!underway && rand() < 0.04) removeResident(state, actor, 'unhoused', emit, rand);
+    if (actor.spouse || world.minute - (actor.arrived ?? 0) <= HOUSING_PATIENCE * DAY) continue;
+    if (!hasHousingPlan(actor, world) && rand() < 0.04) removeResident(state, actor, 'unhoused', emit, rand);
   }
   return missedBreakfasts;
 }

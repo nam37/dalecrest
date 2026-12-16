@@ -9,7 +9,11 @@
 
 ## State of the plan
 
-**Reviewed 15 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
+**Reviewed 16 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
+
+**Admin priority · [6b. Village welfare](#stage-6b-village-welfare).** Make food, housing and daily life the first things an operator can check. The read-only preview keeps the existing tools under Reports.
+
+**Next major overhaul · [7E. Interests, skills and invention](#7e-interests-skills-and-invention).** Let residents choose what they want to learn, use their skills to make something of their own and pass it on. Start with a piper who can invite neighbours to dance.
 
 | Stage | State | Done | Under way | Not begun |
 | --- | --- | ---: | ---: | ---: |
@@ -31,11 +35,12 @@
 | 5. Worth watching | In hand | 8 | 0 | 0 |
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
-| 7. A living village culture (A–D) | Customs and learning under way, Salmon Festival in local trials | 7 | 3 | 6 |
+| 6b. Village welfare | Read-only panel in preview | 5 | 0 | 1 |
+| 7. A living village culture (A–E) | Customs and learning under way. Skills and invention are next | 7 | 3 | 13 |
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 99 | 18 | 30 |
+| All stages | | 104 | 18 | 38 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -710,7 +715,18 @@ The first release is ready when an operator can sign in, set and verify a clock 
 
 Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#stage-3g-commodity-catalog-and-bread-chain-l).
 
-### Stage 7. A living village culture (A–D)
+### Stage 6b. Village welfare
+
+**Read-only preview · 16 December 2026.** Make it easy to see whether Dalecrest has enough to eat, whether newcomers can settle and whether residents still have time to enjoy village life. Use the existing records and simulation rules. Viewing a report must never advance the clock, run an arrival roll or change a resident.
+
+- [x] **Make welfare the landing page.** Open `/admin` on a read-only overview for monitors and operators. Keep the existing status, clock, commodity controls and reports together under Reports.
+- [x] **Count meals and hardship.** Separate shared shelves, private larders and unprepared ingredients. Show hunger, illness, cold hearths and missed breakfasts. Flag low reserves and repeated hungry dawns before someone leaves.
+- [x] **Test the food outlook.** Reuse the arrival model for current residents, weaker fishing, no further salmon, a colder winter and one more traveller. Date the lowest reserve and the first dip below a day. Keep these estimates separate from observed hardship.
+- [x] **Follow housing and arrivals.** Count cottages and lodging, trace each waiting household through the moot and construction, show departure risks and explain every ordinary arrival check, including the effect of a specialist.
+- [x] **Check daily life.** Review thirty village days of meals, spoilage, housing outcomes, stamina, morale and time for company, interests, creative work and celebrations. Identify gaps in the record.
+- [ ] **Verify after rollout.** Compare a dawn count, the next arrival check and a cottage move with the village record. Review alert frequency through winter before considering any controls.
+
+### Stage 7. A living village culture (A–E)
 
 **Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
@@ -770,6 +786,28 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 Between 10 and 14 residents attended each time. The scripted chooser made a plan for every adult, so it is a weak guide to actual interest. A separate rehearsal using residents’ local preferences had 16 planners, 15 contributors and 17 attendees. These trials show that a resident can come without signing up. They leave winter hardship and Luna's choices open for review.
 
 Done when the record can explain who chose to prepare or attend, how they felt and what the village remembers, even if nobody held a party.
+
+#### 7E. Interests, skills and invention
+
+**Next major overhaul · Proposed 16 December 2026 · L.** A resident can take up the pipe for the pleasure of it, become someone the village asks to play at a dance and eventually teach a tune that outlives them. Each step should open a choice that the resident or a neighbour can actually make. A hobby can also stay a private pleasure.
+
+**First pilot.** [Pipe practice](../engine/pastimes.mjs) already records a whole tune at five sittings and playing well enough to dance to at eleven. Use those milestones to try two new actions. The piper can offer a tune to a friend, then organise a dance on the green. Other residents can ask, accept, decline or leave. Keep ordinary singing, dancing and festival participation open to everyone.
+
+1. [ ] **Separate interest from ability.** Show the progression Curious → Interested → Hobbyist → Skilled → Mastered. A gift, encounter or lesson can spark curiosity. Voluntary returns on different days show sustained interest. Completed practice, finished work and demonstrated ability earn new actions in that particular craft. Let interest fade while learned skills persist beyond the seven-day [interest history](../engine/interests.mjs). Carry forward only milestones supported by saved evidence. A declaration, an offered choice or a retried decision earns no credit.
+2. [ ] **Give skills consequences.** Run the pipe pilot through the ordinary decision menu. A resident may deliberately practise for a goal. The simulation checks the skill, time, place and materials and records the outcome once. After the pilot, try whittling, fishing, needlework, birdwatching, gardening and storytelling. Keep essential work, meals, rest and promises available.
+3. [ ] **Let residents invent.** A hobbyist can propose a project related to their experience. More skilled makers can combine crafts or seek a collaborator. Let them choose a purpose, gather materials, try a design, revise it, set it aside or abandon it. Save unfinished work and account for what was used. Use supported materials and behaviours. Route unfamiliar effects or major permanent additions through admin review.
+4. [ ] **Make progress visible.** Show recent interests, lasting skills, the evidence for a milestone and unfinished projects on the resident page. Show the reason for the current choice on Watching cards. Quiet practice can restore stamina, demanding work can tire someone, and setbacks, pride or appreciation can change morale. Avoid rewarding the same achievement twice. Show completed physical creations in Map and Walk with their makers credited.
+5. [ ] **Pass skills on.** Let a learner ask and a willing teacher arrange lessons. The learner must practise independently. Record who taught whom, what they learned and where a tune, pattern or custom came from. Let newcomers and later generations carry it on or change it. Robin can report what he witnessed or learned from a source.
+6. [ ] **Let the village choose a new skill.** Residents can propose a practice they want to bring to Dalecrest, drawing on an interest, a project or a need they have seen. Neighbours weigh its value, the time and materials it might take, and what else needs doing. A vote in favour records the village’s intention to pursue it. People can look for a teacher, offer help or lose interest. Each person still chooses whether to learn, and the vote alone gives nobody a skill.
+7. [ ] **Test before expanding.** Compare matched 30–60 village-day runs with and without the pilot. Track voluntary returns, new actions offered and taken, projects finished or left idle, lessons, stamina, morale, missed meals and promises, decision waits and token use. Test interrupted work, duplicate decisions, save and reload, fading interest, a teacher leaving and a resident who never takes up a hobby. Check that a defeated motion creates no development task and a replayed vote creates no duplicate. Changing a review decision must leave residents’ knowledge, choices and the village record unchanged.
+
+**Private developer review.** After the vote, the simulation checks whether it can support the agreed practice. If it can, residents can pursue it through ordinary actions. If a capability is missing, the admin panel flags the gap once for the developers, with the motion, its history, the arguments and the vote. Keep review decisions, reasons, tests and release links private. They never enter residents’ prompts, memories, dialogue, the Chronicle or Robin’s reporting. Once the capability is live, residents can discover it through an actual event, encounter or opportunity and decide whether to pursue it.
+
+**A possible motion.** A piper asks, “Shall we take up pipe making in Dalecrest so the children can have pipes of their own?” A woodworker offers help. Another resident wants the wood for cottage repairs. If the motion carries, the village remembers agreeing to try. Months later, a visiting instrument maker might offer a lesson. The first pipe made in Dalecrest could be traced back to that evening.
+
+**One possible invention.** Hugh combines fishing and whittling to make a wooden salmon that turns in the current beside the mill. He might ask a neighbour to help fit the wheel, or leave the carving half finished for a winter. Residents choose the project and its fate.
+
+**Done when** a viewer can trace a new choice back to practice, see a resident’s original project used by someone else and follow a skill from teacher to independent pupil after the teacher has gone. Use controlled tests to prove these paths work. Record separately what residents chose freely in the trials.
 
 ### Stage 8. The world comes to Dalecrest (A–C)
 
@@ -838,8 +876,10 @@ More than one village with a road between them. This multiplies everything above
 - Stage 4a builds on Stage 2’s goals and memories. Start with Robin’s solo songwriting project, then use its records for the Journal and Stage 6’s explanations. Later appointments can build on Stage 1’s promises, and the teacher pilot follows evidence from Stage 3c’s lessons.
 - Stage 6 needs the records from Stages 1 and 2 and reads best after Stage 5's daily account.
 - Stage 6a can start with Stage 0’s activity records and the clock helper from Stage 7A. Rehearse the panel in a preview before connecting it to the live village.
+- Stage 6b uses Stage 6a’s sign-in, the food and wellbeing records from Stage 3 and the cottage decisions from Stage 4. See the [operator guide](admin-control-panel.md#village-welfare) for coverage and warning thresholds.
 - Stage 7 measures how clock speed affects decision waits and costs in a single village.
 - Stage 7D uses Stage 3h's personal scores, Stage 3i's fishing season, Stage 7B's shared experiences and the existing Daily. Keep winter provisioning available throughout.
+- **Stage 7E is the next major overhaul.** Build on Stage 2’s goals and memories, Stage 3h’s stamina and morale and Stage 7B’s shared experiences. Prove the pipe pilot before widening the crafts. Use Stage 3c’s lessons for teaching. Use Stage 4’s ballots to decide village priorities. Stage 6a’s admin panel privately identifies gaps for Stage 3b’s process for adding new activities.
 - Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.
 - Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.
 

@@ -28,7 +28,7 @@ h3 { font-size: .91rem; color: var(--muted); font-weight: 600; }
 .top p { margin-top: .4rem; }
 #account { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 main { max-width: 75rem; margin: 0 auto; padding: 1.6rem clamp(1rem, 5vw, 2rem) 3rem; }
-#dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+#dashboard, #reports-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
 .card { border: 1px solid var(--border); background: #fffefa; border-radius: .5rem; padding: 1.15rem; }
 .login { max-width: 27rem; margin: 2rem auto; }
 .heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; margin-bottom: .75rem; }

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dalecrest administration</title>
   <link rel="stylesheet" href="./admin.css">
+  <link rel="stylesheet" href="./welfare.css">
   <script defer src="./echarts.js"></script>
   <script type="module" src="./admin.js"></script>
 </head>
@@ -24,6 +25,66 @@
       </form>
     </section>
     <div id="dashboard" hidden>
+      <nav class="admin-views" aria-label="Administration">
+        <a id="welfare-link" href="#welfare">Village Welfare</a>
+        <a id="reports-link" href="#reports">Reports</a>
+      </nav>
+      <section id="welfare-view" aria-label="Village Welfare" hidden>
+        <p id="welfare-message" role="status"></p>
+        <div id="welfare-content" hidden>
+          <div class="welfare-heading">
+            <h2 id="welfare-date"></h2>
+            <p><span class="tag">Read only</span> <span id="welfare-updated"></span></p>
+          </div>
+          <div class="welfare-stats" id="welfare-stats"></div>
+          <section id="welfare-notices" aria-label="Early warnings"></section>
+          <div class="welfare-grid">
+            <section class="card">
+              <div class="heading"><h2>Daily life</h2><p id="welfare-period"></p></div>
+              <div id="welfare-views" role="group" aria-label="Daily measures"></div>
+              <div id="welfare-chart" aria-hidden="true"></div>
+              <p class="welfare-note" id="welfare-note"></p>
+              <details id="welfare-details">
+                <summary>Daily figures</summary>
+                <div class="table-scroll" id="welfare-data"></div>
+              </details>
+            </section>
+            <section class="card">
+              <div class="heading"><h2>Food outlook</h2><p id="welfare-horizon"></p></div>
+              <p id="welfare-forecast"></p>
+              <div class="table-scroll" id="welfare-trials"></div>
+              <p class="welfare-note" id="welfare-inputs"></p>
+              <details>
+                <summary>How the forecast works</summary>
+                <p>The estimate runs to the next growing season plus 20 days, or 20 days during it. After seven complete days it credits half the recent delivery rates, allowing for losses, seasonal limits, labour, hearths and cooking fuel.</p>
+                <p>Half catch reduces future fishing, including salmon. No salmon removes only future net catches. The colder case lowers temperatures by 5°C for heating and appetite. Stored food stays the same. Only the extra traveller adds an adult and two private meals, without specialist help.</p>
+                <p>Cooking uses wood even when some of the catch goes uneaten. A smaller catch can leave more fuel for bread and sometimes delay a shortage.</p>
+                <p>The low includes today's reserve. A dip below one day means less margin for missed deliveries. It cannot predict who will go hungry.</p>
+              </details>
+            </section>
+            <section class="card">
+              <div class="heading"><h2>Housing</h2><p id="welfare-hall"></p></div>
+              <div id="welfare-housing"></div>
+              <details>
+                <summary>How long will lodgers stay?</summary>
+                <p>A named request goes to the moot with approval presumed unless a majority objects. A quorum, completed vote and available crew are still required. A spare cottage needs majority support.</p>
+                <p>After 60 days, a single lodger still waiting after dawn assignments has a 4% chance of leaving each dawn. A build in their name or a proposal with at least two supporters protects them. Married residents and lodging families are exempt.</p>
+              </details>
+            </section>
+            <section class="card">
+              <div class="heading"><h2>New arrivals</h2><span id="welfare-gate" class="tag"></span></div>
+              <div id="welfare-checks"></div>
+              <p class="welfare-note" id="welfare-trade"></p>
+              <details>
+                <summary>When can someone arrive?</summary>
+                <p>Ordinary travellers have a 70% chance at 09:00 village time when all checks pass and a family hasn't arrived. An empty cottage is optional. Families and the storekeeper follow separate rules.</p>
+                <p>Food is recalculated for one more adult. Two meals in their pack help with the two-day minimum. At least half a day must be on shared shelves. A needed specialist can sometimes close a forecast shortfall.</p>
+              </details>
+            </section>
+          </div>
+        </div>
+      </section>
+      <div id="reports-view" hidden>
       <section aria-labelledby="health-heading">
         <div class="heading"><h2 id="health-heading">Village health</h2><p id="checked"></p></div>
         <p id="health-message" role="status"></p>
@@ -287,6 +348,7 @@
           </table>
         </div>
       </section>
+      </div>
     </div>
   </main>
 </body>

@@ -89,7 +89,7 @@ function batches(sites, workers, output, available) {
   return { made, used, shifts };
 }
 
-function forecast(state, recent, reserve) {
+function forecast(state, recent, reserve, { traveller = true, fishing = 1, salmon = true, cooling = 0, outlook = false } = {}) {
   const { actors, map, world } = state, { capacity, supplies, minute } = world;
   const able = actors.filter(actor => !tooIll(actor));
   const millers = able.filter(actor => actor.trade === 'mill').length;
@@ -99,8 +99,10 @@ function forecast(state, recent, reserve) {
   const hall = sites('hall').length > 0, wood = sites('wood').length > 0, bank = sites('fishing').length > 0;
   const garden = sites('garden').length > 0, orchard = sites('orchard').length > 0;
   const patches = placesOf(map, 'wildPatch').filter(site => wildFoods.includes(site.crop));
-  const hearths = new Set([...actors.map(a => a.home), 'hall']).size;
-  const dailyAdults = temp => (actors.length + 1) * DAY * hungerPerMinute(chill(temp));
+  const homes = new Set(actors.map(a => a.home));
+  if (traveller) homes.add('hall');
+  const hearths = homes.size;
+  const dailyAdults = temp => (actors.length + Number(traveller)) * DAY * hungerPerMinute(chill(temp));
   const children = reserve.dailyNeed - dailyAdults(dayTemp(minute, map.seed));
   const days = daysToHarvest(minute) + MARGIN;
   const { rates } = recent;
@@ -113,7 +115,7 @@ function forecast(state, recent, reserve) {
   // weather are shared by all trials because no specialist changes them.
   const picked = { peas: 0, apples: 0 };
   const calendar = Array.from({ length: days }, (_, i) => {
-    const when = minute + i * DAY, temp = dayTemp(when, map.seed), sky = weatherAt(when, map.seed);
+    const when = minute + i * DAY, temp = dayTemp(when, map.seed) - cooling, sky = weatherAt(when, map.seed);
     const crop = standingProduce(world.smallholding, when);
     let produce = wildFoods.reduce((points, item) => {
       const available = patches.filter(site => site.crop === item).reduce((sum, site) =>
@@ -128,7 +130,7 @@ function forecast(state, recent, reserve) {
     }
     return { need: children + dailyAdults(temp), fuel: hearths * fuelPerHearth(temp), work: !restDay(when),
       grain: Math.min(rates.grain, fields * ripeningOn(when, map.seed, sky)), produce,
-      fishing: bank && sky.snow < 0.55, salmon: salmonSeason(when) ? rates.salmon : 0 };
+      fishing: bank && sky.snow < 0.55, salmon: salmon && salmonSeason(when) ? rates.salmon : 0 };
   });
   return trade => {
     // The projected barn is private to this trial, including its grain loss.
@@ -137,6 +139,7 @@ function forecast(state, recent, reserve) {
     let preserved = supplies.preserved * HUNGER.preserved;
     let other = reserve.readyDays * reserve.dailyNeed - bread * HUNGER.bread - preserved;
     let minimum = reserve.readyDays;
+    let lowDay = 0, shortOnDay = minimum < EMERGENCY_DAYS ? 0 : null, fuelLimited = null;
     const points = { bread: 0, provisions: 0, produce: 0 };
     for (const [i, day] of calendar.entries()) {
       // Credit half a specialist's work from tomorrow. A second fisher cannot add a second net.
@@ -151,11 +154,14 @@ function forecast(state, recent, reserve) {
         flour += ground.made;
         barn.supplies.grain -= ground.used * mill.takes.grain;
       }
+      if (outlook && fuel < day.fuel) fuelLimited ??= i + 1;
       fuel = nonNegative(fuel - day.fuel);
       let loaves = 0;
       if (day.work) {
-        const baked = batches(ovens, bakers + extra('bake'), bake.makes.bread,
-          Math.floor(Math.min(flour / bake.takes.flour, Math.floor(fuel / bake.takes.wood) * BATCHES_PER_SHIFT, (capacity.bread - bread) / bake.makes.bread)));
+        const room = Math.floor(Math.min(flour / bake.takes.flour, (capacity.bread - bread) / bake.makes.bread));
+        const loads = Math.min(room, Math.floor(fuel / bake.takes.wood) * BATCHES_PER_SHIFT);
+        const baked = batches(ovens, bakers + extra('bake'), bake.makes.bread, loads);
+        if (outlook && loads < room && batches(ovens, bakers, bake.makes.bread, room).made > baked.made) fuelLimited ??= i + 1;
         loaves = baked.made;
         bread += loaves;
         flour -= baked.used * bake.takes.flour;
@@ -163,18 +169,19 @@ function forecast(state, recent, reserve) {
       }
       // Grain, catch and game enter once, at the table. Today's raw stores get
       // one chance to be cooked. Later catches share the hall, wood and shelf space.
-      const catchToday = day.fishing ? Math.min(capacity.fish, able.length * fish.makes.fish + day.salmon,
+      const catchToday = day.fishing ? fishing * Math.min(capacity.fish, able.length * fish.makes.fish + day.salmon,
         rates.fish + day.salmon + (extra('fish') ? recent.perCast : 0)) : 0;
       const expected = catchToday / cookFish.takes.fish + meat / provisionJobs.cookMeat.takes.meat;
-      const cookedBatches = hall ? Math.min(Math.floor(capacity.cooked / cookFish.makes.cooked), able.length,
-        Math.floor(fuel / cookFish.takes.wood), i ? expected : rawBatches) : 0;
+      const available = hall ? Math.min(Math.floor(capacity.cooked / cookFish.makes.cooked), able.length, i ? expected : rawBatches) : 0;
+      const cookedBatches = Math.min(available, Math.floor(fuel / cookFish.takes.wood));
+      if (outlook && cookedBatches < available) fuelLimited ??= i + 1;
       fuel -= cookedBatches * cookFish.takes.wood;
       const cooked = nonNegative(cookedBatches * cookFish.makes.cooked - recent.cookedLost) * HUNGER.cooked;
       points.bread += loaves * HUNGER.bread;
       points.provisions += cooked;
       points.produce += day.produce;
       // Eat perishables first. Today's surplus catch cannot be carried into winter.
-      const packedMeal = i < TRAVEL_PORTIONS ? HUNGER.preserved : 0;
+      const packedMeal = traveller && i < TRAVEL_PORTIONS ? HUNGER.preserved : 0;
       // Empty the bread shelf before drawing on the preserved reserve.
       // Otherwise the next bake has no room and days of rest cause false shortages.
       const need = nonNegative(day.need - packedMeal - cooked - day.produce);
@@ -182,10 +189,37 @@ function forecast(state, recent, reserve) {
       preserved -= nonNegative(need - other - fromBread);
       other = nonNegative(other - need);
       bread -= fromBread / HUNGER.bread;
-      minimum = Math.min(minimum, (other + bread * HUNGER.bread + preserved) / day.need);
+      const left = (other + bread * HUNGER.bread + preserved) / day.need;
+      if (left < minimum) lowDay = i + 1;
+      minimum = Math.min(minimum, left);
+      // The arrival check stops on the first breach. A report follows the
+      // same trial to its lowest point, stopping at an empty reserve.
+      if (outlook) {
+        if (minimum < EMERGENCY_DAYS) shortOnDay ??= i + 1;
+        if (minimum <= 0) break;
+        continue;
+      }
       if (!Number.isFinite(minimum) || minimum < EMERGENCY_DAYS) return { safe: false, days, shortOnDay: i + 1, minimum, points };
     }
+    if (outlook) return { days, minimum: nonNegative(minimum), lowDay, shortOnDay, fuelLimited };
     return { safe: true, days, minimum, points };
+  };
+}
+
+export function foodOutlook(state) {
+  const recent = recentFood(state.world);
+  const cold = chill(dayTemp(state.world.minute, state.map.seed));
+  const current = foodReserve(state, cold), enlarged = foodReserve(state, cold, 1);
+  const trial = (options = {}) => forecast(state, recent, options.traveller ? enlarged : current,
+    { outlook: true, traveller: false, ...options })();
+  return {
+    current, historyDays: recent.count, minimumHistory: MIN_HISTORY, recentShortage: recent.shortage,
+    entry: { ...assessArrivalFood(state), readyTarget: READY_DAYS, sharedTarget: SHARED_DAYS,
+      withPack: enlarged.readyDays + TRAVEL_PORTIONS * HUNGER.preserved / enlarged.dailyNeed },
+    scenarios: current.dailyNeed ? {
+      expected: trial(), poorFishing: trial({ fishing: 0.5 }), noSalmon: trial({ salmon: false }),
+      harshWinter: trial({ cooling: 5 }), traveller: trial({ traveller: true }),
+    } : {},
   };
 }
 

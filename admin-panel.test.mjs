@@ -84,6 +84,11 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/status', { headers: agent })).status, 401);
     const proposed = { mode: '2x', expected: '1x', reason: 'Check the queue at a faster pace.' };
     const monitor = await login('monitor');
+    assert.equal((await request('/api/welfare')).status, 401);
+    assert.equal((await request('/api/welfare', { headers: agent })).status, 401);
+    assert.equal((await request('/api/welfare?publish=true', { cookie: monitor })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), { command: 'welfare', payload: {}, operator: undefined });
+    assert.equal((await request('/api/welfare', { cookie: monitor, body: {} })).status, 404);
     assert.equal((await request('/api/daily-costs')).status, 401);
     assert.equal((await request('/api/daily-costs?before=21', { cookie: monitor })).status, 200);
     assert.deepEqual(catalogCalls.pop(), { command: 'daily-costs', payload: { before: '21' }, operator: undefined });
@@ -98,6 +103,9 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/clock', { cookie: monitor, body: proposed })).status, 403);
     assert.equal((await request('/api/clock', { headers: agent, body: proposed })).status, 401);
     let operator = await login('operator');
+    assert.equal((await request('/api/welfare', { cookie: operator })).status, 200);
+    assert.equal((await request('/api/welfare', { cookie: operator, body: {} })).status, 404);
+    assert.equal(catalogCalls.filter(c => c.command === 'welfare').length, 0, 'second reader shares the cached report');
     assert.equal((await request('/api/commodities/catalog', { cookie: operator })).status, 200);
     assert.equal((await request('/api/commodities/preview', { cookie: operator, body: {}, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
     assert.equal((await request('/api/commodities/preview', { cookie: operator, body: { expected: 0 } })).status, 200);
@@ -205,6 +213,10 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.match(markup, /aria-label="Daily common supplies activity"/);
     assert.match(markup, /aria-label="Daily alehouse activity"/);
     assert.equal((await request('/admin/admin.js')).status, 200);
+    assert.match(markup, /href="#welfare">Village Welfare/);
+    assert.match(markup, /href="#reports">Reports/);
+    assert.equal((await request('/admin/welfare.js')).status, 200);
+    assert.equal((await request('/admin/welfare.css')).status, 200);
     assert.equal((await request('/admin/commodity-tools.js')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');

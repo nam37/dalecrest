@@ -45,7 +45,7 @@ export const BYLAWS = { allowance: { a: 'a daily bread allowance of one and a ha
 export { isLodger };
 export { remember } from './memory.mjs';
 import { remember } from './memory.mjs';
-const slots = actors => 1 + Math.floor(actors.length / 10);
+export const slots = actors => 1 + Math.floor(actors.length / 10);
 const namedCottage = p => p.kind === 'cottage' && p.key !== SPARE_COTTAGE && !isFamilyCottage(p.key);
 const backersNeeded = (p, actors) => namedCottage(p) ? 0
   : p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3));

@@ -37,7 +37,7 @@ const TRADES = {
   keep: ['storehouse', ['Storekeeper'], 'Keep the storehouse honest and tell the village what is running short', 'kept the tally sticks at a priory grange and can count a shelf at a glance'],
 };
 
-function shortestTrade(state, random) {
+export function shortestTrade(state, random) {
   const { actors, map } = state, pop = actors.length + 1;
   const ideal = {
     harvest: Math.ceil(placesOf(map, 'field', false).length * 0.9), mill: 1 + Math.floor(pop / 16), bake: 1 + Math.floor(pop / 12),
@@ -52,14 +52,19 @@ function shortestTrade(state, random) {
   return best;
 }
 
-export function newcomerPlan(state) {
+export function newcomerConditions(state) {
   const { world, actors, map } = state, pop = actors.length;
   // Word of a small village with food to spare travels fast. A larger one fills more slowly.
-  if (pop >= POPULATION_LIMIT || world.minute - world.lastArrival < 1440 * (2 + 0.75 * Math.max(0, pop - 8)) - 60) return null;
-  // The hall has two beds for lodgers. A storekeeper sleeps at the storehouse.
-  if (actors.filter(a => a.home === 'hall').length > 1) return null;
-  // Nobody takes to the roads between November and February.
-  if (!travelSeason(world.minute) || fieldsFeed(map) < pop + 1) return null;
+  const interval = 1440 * (2 + 0.75 * Math.max(0, pop - 8)) - 60;
+  const remaining = Math.max(0, interval - (world.minute - world.lastArrival)) || 0;
+  const hallBeds = 2, occupied = actors.filter(a => a.home === 'hall').length;
+  const inSeason = travelSeason(world.minute), capacity = fieldsFeed(map);
+  return { limit: POPULATION_LIMIT, remaining, hallBeds, occupied, inSeason, capacity,
+    open: pop < POPULATION_LIMIT && !remaining && occupied < hallBeds && inSeason && capacity >= pop + 1 };
+}
+
+export function newcomerPlan(state) {
+  if (!newcomerConditions(state).open) return null;
   const food = assessArrivalFood(state);
   return food.safe ? food : null;
 }

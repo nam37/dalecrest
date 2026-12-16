@@ -17,7 +17,25 @@ The host service uses Node.js 22 and runs as the unprivileged `dalecrest-admin` 
 | `deploy/dalecrest-admin.sudoers` | `/etc/sudoers.d/dalecrest-admin`, validated with `visudo` and mode `0440` |
 | `deploy/dalecrest-admin.service` | `/etc/systemd/system/dalecrest-admin.service` |
 
-The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs` and `admin-commodities.mjs`. The installed village Compose file must pass both clock settings. Use a root-owned working directory and keep credentials in `/etc/dalecrest-admin`, readable only by the service account and host administrators.
+The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs`, `admin-commodities.mjs`, `admin-catalog.mjs` and `admin-welfare.mjs`. The installed village Compose file must pass both clock settings. Use a root-owned working directory and keep credentials in `/etc/dalecrest-admin`, readable only by the service account and host administrators.
+
+### Village Welfare
+
+After sign-in, `/admin/` opens Village Welfare. Both monitors and operators can read it. The **Reports** tab at `/admin/#reports` contains the previous dashboard, clock, change history, interactions, commodities, costs and charts. Operator permissions there stay the same. Existing links to `#resident-follow-through` and `#activity-choices` open Reports directly.
+
+The authenticated `GET /admin/api/welfare` runs through the catalog helper in a repeatable-read, read-only transaction. The panel shares a snapshot for up to 60 real seconds. There are no intervention endpoints or background decisions. The report uses the village date shown at the top, including a partial current day.
+
+| Reading | How to interpret it |
+|---|---|
+| Ready food | Days for the current adults and eating children, including household larders. The unprepared estimate needs labour, fuel and time. Under two days raises a warning and under one day needs attention. |
+| Hunger | Hunger of 85 or more now and consecutive hungry dawns are separate. Two such dawns raise a warning and four need attention. At five an adult without illness can leave. A missed child breakfast at the last recorded dawn, illness from hunger and unheated homes are flagged separately. |
+| Food outlook | The usual arrival model follows current residents through the next growing season's start plus 20 days, or 20 days during it. The comparisons halve future fishing, omit future net catches, lower temperatures by 5°C or add an ordinary traveller with two private meals. The first day below a day of ready food is a warning about reserves. The forecast stops at zero. Fuel for cooking competes with heating and baking. |
+| Housing | Couples count once. The panel flags a lack of vacancy and active builds, blocked timber, waits over 30 days and unprotected single lodgers from day 50. After 60 days they can leave at dawn. Named proposals need two supporters to protect against leaving even though approval is presumed at the moot. The mean wait uses adults with recorded move-ins and known arrival times, excluding helpers. |
+| Arrivals | The panel evaluates the ordinary 09:00 checks against current conditions without rolling for arrival. The displayed trade breaks ties deterministically. A specialist required for a safe forecast takes priority. Family and storekeeper arrivals use separate rules. |
+| Daily life | The previous 29 village dates and today use recorded dawn counts, delivered ready portions, meals and spoilage. Full stock coverage is tracked for seven days. Other dates can have incomplete counts. Missing readings are left blank. A resident’s last fresh decision each day supplies stamina and morale. Low morale requires 50 or less now and in the three previous daily samples. |
+| Time use | Estimates come from fresh and standing activity starts, clipped at midnight and at three hours per activity. Rest and known waits are excluded. Food, water and fuel include eating and provisioning. Company includes conversations and leisure. Other covers uncategorised activities including other work. |
+
+After rollout, compare the next dawn with the recorded food count, then check an arrival decision and the next household move against the village record. Keep the read-only view available to both roles while monitoring warning frequency.
 
 ### Commodities
 
