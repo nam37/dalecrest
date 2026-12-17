@@ -842,6 +842,7 @@ export function createSurvey(canvas) {
 export function createMap(canvas, onSelect, cards) {
   const c = canvas.getContext('2d');
   const paper = document.createElement('canvas'), canopy = document.createElement('canvas');
+  const underAsh = document.createElement('canvas').getContext('2d');
   const motion = createMotion();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compactWatch = window.matchMedia('(max-width: 690px), (max-width: 960px) and (pointer: coarse)');
@@ -1005,6 +1006,34 @@ export function createMap(canvas, onSelect, cards) {
   function steered() { if (watching) { watching = null; cards?.steered?.(); } }
   const toScreen = (x, y) => [(x - view.x) * view.scale + w / 2, (y - view.y) * view.scale + h / 2];
   const toWorld = (sx, sy) => [(sx - w / 2) / view.scale + view.x, (sy - h / 2) / view.scale + view.y];
+
+  // The crown and the long swing branch fit within three map units of the ash.
+  // Only nearby figures need a separate layer. Keep names and selection marks
+  // on the main canvas so a resident can still be followed under the tree.
+  function drawByAsh(ashAt, x, y, size, draw) {
+    const reach = 3 * view.scale;
+    if (!ashAt || Math.hypot(x - ashAt[0], y - ashAt[1]) > reach + 2 * size) return draw(c);
+    const half = Math.ceil(2 * size * dpr), tile = underAsh.canvas;
+    const left = Math.floor(x * dpr) - half, top = Math.floor((y - size / 2) * dpr) - half;
+    if (tile.width !== 2 * half) tile.width = tile.height = 2 * half;
+    underAsh.resetTransform();
+    underAsh.clearRect(0, 0, tile.width, tile.height);
+    underAsh.setTransform(dpr, 0, 0, dpr, -left, -top);
+    draw(underAsh);
+    // Use the already painted tree as a mask. Gaps between bare branches
+    // stay open and we keep the weather and lighting on the original tree.
+    underAsh.save();
+    underAsh.beginPath();
+    underAsh.rect(ashAt[0] - reach, ashAt[1] - reach, 2 * reach, 2 * reach);
+    underAsh.clip();
+    underAsh.globalCompositeOperation = 'destination-out';
+    underAsh.drawImage(canopy, 0, 0, w, h);
+    underAsh.restore();
+    c.save();
+    c.resetTransform();
+    c.drawImage(tile, left, top);
+    c.restore();
+  }
 
   const face = '"IM Fell English", Georgia, serif';
   function label(text, x, y, size, italic = true, angle = 0) {
@@ -1615,6 +1644,8 @@ export function createMap(canvas, onSelect, cards) {
       }
       c.restore();
     }
+    const ash = look.green?.ash;
+    const ashAt = ash && toScreen(ash.x, ash.y);
     for (const { actor, index, x, y, p, home } of markers) {
       const chosen = actor.id === selectedId, inside = indoors(actor);
       if (chosen && home) {
@@ -1629,13 +1660,15 @@ export function createMap(canvas, onSelect, cards) {
         const activity = residentActivity(actor, p.moving, p);
         const heading = activity.job === 'fish' || activity.kind === 'salmonWatch' ? p.heading : workHeading(p, activity, look.parish.common);
         const facing = Math.cos(heading) >= 0 ? 1 : -1;
-        drawMapFigure(c, { x, y, size: s * residentScale(actor), actor, activity, index, moving: p.moving, gone: p.gone, now: time,
-          facing, still: reduced.matches });
-        // The lantern itself, held out at the side, with a flame that flickers.
-        if (lamp > 0.01) {
-          const flicker = reduced.matches ? 1 : 0.85 + 0.15 * Math.sin(time * 0.019 + index * 2.3) * Math.sin(time * 0.007 + index);
-          disc(c, x + facing * s * 0.34, y - s * 0.38, Math.max(1.7, s * 0.085), 'rgba(255,228,150,' + (lamp * flicker).toFixed(3) + ')', 'rgba(70,50,30,' + (0.6 * lamp).toFixed(3) + ')', 0.7);
-        }
+        drawByAsh(ashAt, x, y, s, layer => {
+          drawMapFigure(layer, { x, y, size: s * residentScale(actor), actor, activity, index, moving: p.moving, gone: p.gone, now: time,
+            facing, still: reduced.matches });
+          // The lantern itself, held out at the side, with a flame that flickers.
+          if (lamp > 0.01) {
+            const flicker = reduced.matches ? 1 : 0.85 + 0.15 * Math.sin(time * 0.019 + index * 2.3) * Math.sin(time * 0.007 + index);
+            disc(layer, x + facing * s * 0.34, y - s * 0.38, Math.max(1.7, s * 0.085), 'rgba(255,228,150,' + (lamp * flicker).toFixed(3) + ')', 'rgba(70,50,30,' + (0.6 * lamp).toFixed(3) + ')', 0.7);
+          }
+        });
         if (actor.action?.kind === 'waiting') {
           const bx = x + s * 0.42, by = y - s * 1.06;
           disc(c, bx, by, Math.max(5.2, s * 0.3), '#fffdf2', '#5d5341', 0.9);
