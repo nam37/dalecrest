@@ -6,6 +6,7 @@
   <title>Dalecrest administration</title>
   <link rel="stylesheet" href="./admin.css">
   <link rel="stylesheet" href="./welfare.css">
+  <link rel="stylesheet" href="./skills.css">
   <script defer src="./echarts.js"></script>
   <script type="module" src="./admin.js"></script>
 </head>
@@ -27,8 +28,17 @@
     <div id="dashboard" hidden>
       <nav class="admin-views" aria-label="Administration">
         <a id="welfare-link" href="#welfare">Village Welfare</a>
+        <a id="skills-link" href="#skills" hidden>Skills</a>
         <a id="reports-link" href="#reports">Reports</a>
       </nav>
+      <section id="skills-view" aria-label="Skills and progression" hidden>
+        <div class="heading">
+          <h2>Skills &amp; progression</h2>
+          <p id="skills-version"></p>
+        </div>
+        <p id="skills-message" role="status"></p>
+        <div id="skills-content"></div>
+      </section>
       <section id="welfare-view" aria-label="Village Welfare" hidden>
         <p id="welfare-message" role="status"></p>
         <div id="welfare-content" hidden>

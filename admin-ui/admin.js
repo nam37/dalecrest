@@ -2,6 +2,7 @@ import { clearCharts, renderCharts } from './charts.js';
 import { commodityTools } from './commodity-tools.js';
 import { interactionPanel } from './interactions.js';
 import { welfarePanel } from './welfare.js';
+import { skillsPanel } from './skills.js';
 
 const $ = id => document.getElementById(id);
 const show = (id, enabled) => { $(id).hidden = !enabled; };
@@ -29,24 +30,26 @@ let latestSuppliesReport = null;
 const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
 const interactions = interactionPanel(api);
 const welfare = welfarePanel(api, () => auth(null));
+const skills = skillsPanel(api, () => auth(null));
 let reportsStarted = false;
 
 function selectPage() {
   if (!user) return;
   const hash = location.hash.slice(1);
   const reports = hash === 'reports' || $('reports-view').contains($(hash));
-  show('reports-view', reports);
-  show('welfare-view', !reports);
-  for (const page of ['welfare', 'reports']) {
+  const selected = reports ? 'reports' : hash === 'skills' && user.role === 'operator' ? 'skills' : 'welfare';
+  for (const page of ['welfare', 'skills', 'reports']) {
+    show(page + '-view', selected === page);
     const link = $(page + '-link');
-    if (reports === (page === 'reports')) link.setAttribute('aria-current', 'page');
+    if (selected === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   if (reports && !reportsStarted) {
     reportsStarted = true;
     interactions.auth(user);
   }
-  if (!reports) void welfare.refresh();
+  if (selected === 'welfare') void welfare.refresh();
+  if (selected === 'skills') void skills.open();
 }
 
 window.addEventListener('hashchange', () => {
@@ -115,6 +118,7 @@ function auth(viewer) {
     if (reportsStarted) interactions.auth(null);
     reportsStarted = false;
     welfare.clear();
+    skills.clear();
   }
   if (changed || !viewer) commodityPanel.auth(viewer);
   user = viewer;
@@ -123,6 +127,7 @@ function auth(viewer) {
   show('account', Boolean(user));
   show('target', Boolean(user));
   show('operator-controls', user?.role === 'operator');
+  show('skills-link', user?.role === 'operator');
   if (changed) selectPage();
   if (user) say('viewer', user.name + ' · ' + user.role);
   else {
@@ -416,6 +421,7 @@ async function refresh() {
     if (started !== generation) return;
     auth(status.viewer);
     say('target', status.villageName + (status.preview ? ' · Preview village' : ' · Live village'));
+    if (!$('skills-view').hidden) return;
     if ($('reports-view').hidden) {
       void welfare.refresh();
       return;
@@ -427,6 +433,7 @@ async function refresh() {
   } catch (error) {
     if (started !== generation) return;
     if (error.status === 401) auth(null);
+    else if (user && !$('skills-view').hidden) say('skills-message', 'The connection to the village was interrupted.');
     else if (user && $('reports-view').hidden) say('welfare-message', 'The connection to the village was interrupted. Figures may be out of date.');
     else if (user) say('health-message', 'The dashboard could not refresh.');
     else say('login-message', 'The admin panel could not be reached.');

@@ -44,7 +44,7 @@ export function clearHappenings(world, actors) {
     delete actor.needs.tedium;
     delete actor.lastMatterAt;
     delete actor.moods;
-    if (['matter', 'pastime', 'festival'].includes(actor.action.kind)) actor.action.remaining = 0;
+    if (['matter', 'pastime', 'skill', 'festival'].includes(actor.action.kind)) actor.action.remaining = 0;
   }
 }
 

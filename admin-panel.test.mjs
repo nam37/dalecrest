@@ -98,11 +98,23 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.deepEqual(catalogCalls.at(-1), { command: 'interactions', payload: { view: 'resident', resident: 'mabel' }, operator: undefined });
     assert.equal((await request('/api/commodities/activity?item=fish&day=4', { cookie: monitor })).status, 200);
     assert.equal((await request('/api/commodities/catalog', { cookie: monitor })).status, 403);
+    assert.equal((await request('/api/skills', { cookie: monitor })).status, 403);
+    for (const op of ['save', 'discard', 'test', 'publish']) {
+      assert.equal((await request('/api/skills/' + op, { cookie: monitor, body: {} })).status, 403);
+    }
     assert.equal((await request('/api/commodities/publish', { cookie: monitor, body: {} })).status, 403);
     assert.equal((await request('/api/commodities/activity?item=fish&day=4', { headers: agent })).status, 401);
     assert.equal((await request('/api/clock', { cookie: monitor, body: proposed })).status, 403);
     assert.equal((await request('/api/clock', { headers: agent, body: proposed })).status, 401);
     let operator = await login('operator');
+    assert.equal((await request('/api/skills', { cookie: operator })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), { command: 'skills-config', payload: {}, operator: 'operator' });
+    assert.equal((await request('/api/skills/publish', { cookie: operator, body: {}, headers: { Origin: 'https://elsewhere.example' } })).status, 403);
+    for (const op of ['save', 'discard', 'test', 'publish']) {
+      const body = { expected: 3, operator: 'imposter', id: 'carving', ...(op === 'save' && { data: 'x'.repeat(5000) }) };
+      assert.equal((await request('/api/skills/' + op, { cookie: operator, body })).status, 200);
+      assert.deepEqual(catalogCalls.pop(), { command: 'skills-' + op, payload: body, operator: 'operator' });
+    }
     assert.equal((await request('/api/welfare', { cookie: operator })).status, 200);
     assert.equal((await request('/api/welfare', { cookie: operator, body: {} })).status, 404);
     assert.equal(catalogCalls.filter(c => c.command === 'welfare').length, 0, 'second reader shares the cached report');
@@ -218,6 +230,8 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.equal((await request('/admin/welfare.js')).status, 200);
     assert.equal((await request('/admin/welfare.css')).status, 200);
     assert.equal((await request('/admin/commodity-tools.js')).status, 200);
+    assert.equal((await request('/admin/skills.js')).status, 200);
+    assert.equal((await request('/admin/skills.css')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');
     assert.equal(chartLibrary.status, 200);

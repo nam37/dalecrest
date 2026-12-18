@@ -1,6 +1,6 @@
 # Dalecrest admin control panel
 
-The panel runs as a separate host service. It reads health from the running village and uses the installed helpers for clock and commodity operations. The clock helper retains the deploy lock and verifies the running pace. The panel stays available while the village app restarts and records each clock request and outcome.
+The panel runs as a separate host service. It reads health from the running village and uses the installed helpers for clock, commodity and skill operations. The clock helper retains the deploy lock and verifies the running pace. The panel stays available while the village app restarts and records each clock request and outcome.
 
 ## Sign-in and access
 
@@ -18,6 +18,12 @@ The host service uses Node.js 22 and runs as the unprivileged `dalecrest-admin` 
 | `deploy/dalecrest-admin.service` | `/etc/systemd/system/dalecrest-admin.service` |
 
 The deployed village image must contain `admin-health.mjs`, `admin-metrics.mjs`, `admin-commodities.mjs`, `admin-catalog.mjs` and `admin-welfare.mjs`. The installed village Compose file must pass both clock settings. Use a root-owned working directory and keep credentials in `/etc/dalecrest-admin`, readable only by the service account and host administrators.
+
+### Skills and progression
+
+Open `/admin/#skills` as an operator. The [skill editor guide](skills.md) covers new practice routines, branching milestones, tests, resident impact, publication and recovery. Monitors and agent keys have no access to the editor or its API.
+
+For the initial release, install the matching host panel files listed above and restart the admin service after the application image has initialized the database. The image includes `admin-skills.mjs`, `admin-skill-rules.mjs` and `admin-skill-trials.mjs`. The existing catalog helper runs these commands. No new host permission is needed. Later catalog changes take effect in the running application without a restart.
 
 ### Village Welfare
 

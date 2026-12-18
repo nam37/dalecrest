@@ -30,6 +30,7 @@ function standingOf(actor) {
   else if (a.kind === 'festival') [weight, kicker] = ['dance', 'music', 'visit'].includes(a.festivalTask)
     ? [8.5, 'Salmon Festival'] : [7, 'Preparing for the Salmon Festival'];
   else if (a.kind === 'pastime') [weight, kicker] = [6, 'An hour of their own'];
+  else if (a.kind === 'skill') [weight, kicker] = [8, a.skillName];
   else if (a.kind === 'civic') [weight, kicker] = [8, 'Village affairs'];
   else if (a.kind === 'arrive') [weight, kicker] = [8, 'A newcomer on the road'];
   else if (a.kind === 'work' && a.job === 'build') [weight, kicker] = [7.5, 'Building'];

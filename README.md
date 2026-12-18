@@ -110,6 +110,8 @@ With Happenings on, the **Life** tab and resident pages show up to four recent p
 
 Set `VILLAGE_INTERESTS=1` alongside Happenings to let that history change the choices. Without it, the village observes the usual menus. The local Happenings preview (`node --env-file=.env tools/happenings-village.mjs`) enables both by default. Set `VILLAGE_INTERESTS=0` to compare. No extra model calls are made.
 
+With both features on, the [Stage 7E piper pilot](docs/skills.md) lets residents play a tune for a friend after five completed practices and lead a dance after eleven. Guests choose whether to join. Resident pages show recent interest separately from lasting skills. Operators can [create and test skill trees](docs/skills.md) in **Admin → Skills**. Publishing applies a new catalog to the running village. Run `node tools/skill-replay.mjs - 30` for a local comparison.
+
 * Once per resident per day at most, an unfinished project or an overlooked interest can replace one of two options. The resident keeps any projects already offered. An overlooked pastime must have appeared on fewer than a quarter of at least three eligible menus in the past week.
 * A spare place can go to an existing interest such as Alice’s fishing or to a pastime encountered through a handmade gift, a jug of good ale or a story heard at the alehouse. The suggestion lasts a week and trying it can renew it.
 * Residents keep their usual choices while they owe someone a promised shift. Both changes require hunger below 50, fatigue below 65 and cold below 45. The usual rules for work, time, weather, travel, illness and the two daily sittings still apply.

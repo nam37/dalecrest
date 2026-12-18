@@ -34,7 +34,7 @@ const goalsKey = actor => JSON.stringify(actor.goals || []);
 export function routineOf(action, minute) {
   // A feast is a one-off gathering. It shares a destination with an ordinary
   // walk, but should never authorize one when the celebration ends.
-  if (!action || action.commitmentId || action.feast || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime', 'festival'].includes(action.kind)) return null;
+  if (!action || action.commitmentId || action.feast || action.alehouseEvening || action.workplaceVisit || Object.hasOwn(villageJobs, action.job) || ['review', 'conversation', 'inspect', 'meeting', 'ballot', 'civic', 'teach', 'compose', 'song_lead', 'arrive', 'waiting', 'idle', 'matter', 'pastime', 'skill', 'festival'].includes(action.kind)) return null;
   if (action.kind === 'rest' && isNight(minute)) return 'sleep';
   if (action.kind === 'food') return 'meal';
   return 'again:' + matchOf(action);

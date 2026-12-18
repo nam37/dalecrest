@@ -124,6 +124,8 @@ export function residentCaption(actor, names = {}, events = []) {
   let why = visitChangeText(a.blockedVisit || a.basis?.visitChange, names);
   if (!why && a.kind === 'waiting' && a.why !== 'no instruction applies') why = whyText(a.why);
   if (a.kind !== 'waiting' && !a.basis && recorded == null) why = a.reason || '';
+  if (a.skillGoal) why = 'Practice goal · ' + a.skillGoal;
+  if (a.skillEvidence) why = a.skillEvidence;
   return { line, why };
 }
 

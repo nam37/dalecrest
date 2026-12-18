@@ -56,7 +56,7 @@ function housingReport(state) {
 // Estimate active time from recorded starts, clipping at midnight and taking
 // decision waits out of the preceding activity. Never fill a long gap in the log.
 const groups = { food: 'necessities', social: 'social', conversation: 'social', leisure: 'social',
-  pastime: 'pastimes', compose: 'creative', song_lead: 'creative', festival: 'festival' };
+  pastime: 'pastimes', skill: 'creative', compose: 'creative', song_lead: 'creative', festival: 'festival' };
 const necessities = new Set(['hunt', 'dressGame', 'waterBarley', 'draw', 'cut', 'trade',
   ...Object.keys({ ...breadJobs, ...farmJobs, ...provisionJobs, ...householdSupplyJobs, ...wildFoodJobs })]);
 function activityGroup(kind, job) {

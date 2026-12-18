@@ -9,8 +9,10 @@ import { place, route } from './engine/roads.mjs';
 import { readCommodityActivity } from './admin-commodities.mjs';
 import { readInteractions } from './admin-interactions.mjs';
 import { readWelfare } from './admin-welfare.mjs';
+import { runSkillCommand, skillSchema, skillCommands } from './admin-skills.mjs';
 
 export const catalogSchema = `
+  ${skillSchema}
   CREATE TABLE IF NOT EXISTS dalecrest.catalog_revisions (
     revision integer PRIMARY KEY, minute bigint NOT NULL, operator text NOT NULL, reason text NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT now(), before jsonb NOT NULL, restored integer
@@ -107,6 +109,7 @@ async function dailyCosts(db, before) {
 }
 
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (skillCommands.includes(command)) return runSkillCommand(db, command, payload, operator);
   if (command === 'welfare') return readWelfare(db);
   if (command === 'daily-costs') return dailyCosts(db, payload.before);
   if (command === 'interactions') return readInteractions(db, payload);
@@ -146,14 +149,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 3000, statement_timeout: 4000 });
   try {
     let text = '';
+    process.stdin.setEncoding('utf8');
     for await (const chunk of process.stdin) {
       text += chunk;
-      if (Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
+      if (Buffer.byteLength(text) > 68 * 1024) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare'].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare', ...skillCommands].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (command !== 'skills-save' && Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     await db.connect();
-    await db.query(command === 'publish' ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const write = command === 'publish' || (skillCommands.includes(command) && command !== 'skills-config');
+    await db.query(!write ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' :
+      command === 'skills-test' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN');
     const result = await runCatalogCommand(db, command, payload, operator);
     await db.query('COMMIT');
     console.log(JSON.stringify({ result }));

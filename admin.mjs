@@ -19,6 +19,8 @@ const assets = new Map([
   ['/admin.js', ['admin.js', 'text/javascript']],
   ['/charts.js', ['charts.js', 'text/javascript']],
   ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
+  ['/skills.js', ['skills.js', 'text/javascript']],
+  ['/skills.css', ['skills.css', 'text/css']],
   ['/interactions.js', ['interactions.js', 'text/javascript']],
   ['/welfare.js', ['welfare.js', 'text/javascript']],
   ['/welfare.css', ['welfare.css', 'text/css']],
@@ -33,13 +35,13 @@ class RequestError extends Error {
   }
 }
 
-async function readJson(req) {
+async function readJson(req, limit = maxBody) {
   if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new RequestError(415, 'Send a JSON request.');
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > maxBody) {
+    if (size > limit) {
       req.resume();
       throw new RequestError(413, 'This request is too large.');
     }
@@ -64,7 +66,7 @@ export function hostClockCommands() {
 
 function hostCatalogCommand(command, payload, operator) {
   return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout: 9000, maxBuffer: 128 * 1024 }, (error, stdout) => {
+    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout: 9000, maxBuffer: command.startsWith('skills-') ? 4 * 1024 * 1024 : 128 * 1024 }, (error, stdout) => {
       if (error) return reject(new RequestError(503, 'The village could not be reached for this request.'));
       try {
         const result = JSON.parse(stdout);
@@ -249,6 +251,14 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         if (!catalog) throw new RequestError(503, 'Commodity activity is unavailable.');
         const day = url.searchParams.get('day');
         return json(res, 200, await catalog('activity', { item: url.searchParams.get('item'), day: /^\d+$/.test(day ?? '') ? Number(day) : null }));
+      }
+      const skillOp = req.method === 'GET' && path === '/api/skills' ? 'config' :
+        req.method === 'POST' && /^\/api\/skills\/(save|discard|test|publish)$/.exec(path)?.[1];
+      if (skillOp) {
+        if (viewer.role !== 'operator') throw new RequestError(403, 'Skill management requires an operator account.');
+        if (!catalog) throw new RequestError(503, 'Skill management is unavailable.');
+        const payload = skillOp === 'config' ? {} : await readJson(req, skillOp === 'save' ? 64 * 1024 : maxBody);
+        return json(res, 200, await catalog('skills-' + skillOp, payload, viewer.name));
       }
       if (path === '/api/commodities/catalog' && req.method === 'GET') {
         if (viewer.role !== 'operator') throw new RequestError(403, 'The catalog editor requires an operator account.');

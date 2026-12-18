@@ -18,7 +18,7 @@ export function introduce(actor, key, minute, cause) {
   history(actor).introductions[key] = { minute, cause };
 }
 
-export function recordSitting(actor, minute, key, mood, finished) {
+export function recordSitting(actor, minute, key, mood, finished, doing) {
   const h = history(actor), choice = h.decisions.at(-1);
   const compared = choice?.picked === key && choice.shown.length === 2 && choice.traceId === actor.action.decisionTraceId;
   const source = h.introductions[key];
@@ -27,7 +27,7 @@ export function recordSitting(actor, minute, key, mood, finished) {
   // while already telling one cannot explain the choice to start telling it.
   const introduced = source && source.minute > minute - WEEK && choice?.picked === key && choice.minute >= source.minute
     && !sessions.some(s => s.key === key && s.minute >= source.minute);
-  sessions.push({ key, minute, ...(compared && { compared }), ...(mood && { mood }), ...(finished && { finished }),
+  sessions.push({ key, minute, ...(doing && { doing }), ...(compared && { compared }), ...(mood && { mood }), ...(finished && { finished }),
     ...(introduced && { introduction: source }) });
   h.sessions = sessions;
 }
@@ -114,7 +114,7 @@ const capitalise = text => text[0].toUpperCase() + text.slice(1);
 export function interestProfile(h, minute, pastimes) {
   const sessions = recent(h?.sessions, minute).reverse();
   return [...Map.groupBy(sessions, s => s.key)].slice(0, 4).map(([key, rows]) => {
-    const name = pastimes[key].doing;
+    const name = pastimes[key]?.doing ?? rows[0].doing ?? 'a former pastime';
     const days = new Set(rows.map(s => day(s.minute))).size;
     const last = rows[0], gap = rows.length > 1 ? Math.floor((last.minute - rows[1].minute) / DAY) : 0;
     const parts = [];

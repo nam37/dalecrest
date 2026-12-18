@@ -10,6 +10,7 @@ import { createDial } from './clock-dial.js';
 import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
 import { wellbeingMeters, updateWellbeing, changeText } from './wellbeing.js';
+import { skillRow } from './skills.js';
 import { eventLink, highlights, incidentFor, reportSummary, stockReport, storyText } from './stories.js';
 import { createDirector } from '/director.js';
 import { ageOf } from '/engine/lives.mjs';
@@ -376,6 +377,7 @@ function renderProfile(actor) {
     row.append(el('strong', '', name), el('br'), el('span', 'reason', detail));
     return row;
   })));
+  if (actor.skills?.length) detail.append(block('Skills', ...actor.skills.map(skillRow)));
   detail.append(...pupilNotes(actor));
   const circles = (state.world.customs ?? []).filter(r => r.people.some(p => p.id === actor.id));
   if (circles.length) detail.append(block('Familiar company', ...circles.map(r => {

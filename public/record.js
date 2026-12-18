@@ -5,6 +5,7 @@ import { kinds } from './card.js';
 import { householdCrafts } from './crafts.js';
 import { portrait } from './portrait.js';
 import { wellbeingMeters, changeText } from './wellbeing.js';
+import { skillRow } from './skills.js';
 import { festivalEntries } from './festival.js';
 import { eventLink, storyText } from './stories.js';
 import { copyLink, dayLink, mootLink, promiseLink, recordPath } from './record-links.js';
@@ -264,6 +265,7 @@ function resident({ person, household, minute, journal, path, recent }) {
     row.append(el('strong', name), el('br'), detail);
     return row;
   }));
+  if (person.skills?.length) section('Skills', ...person.skills.map(skillRow));
   historySection(living ? 'Lately' : 'From the village records', recent);
   if (person.goal) section('On their mind', linkedDetail(person.goal.text, person.goal.about));
   if (person.keepsake) {

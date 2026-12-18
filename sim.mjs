@@ -55,6 +55,7 @@ import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
+import { finishPerformance, performMinute, skillChoices } from './engine/skill-actions.mjs';
 import { recordChoice } from './engine/interests.mjs';
 import { startWellbeing, sustain, noteExperiences, localPreference } from './engine/wellbeing.mjs';
 import { aftermath, nightfall } from './engine/storylines.mjs';
@@ -576,6 +577,7 @@ function choose(actor, state, menu, diagnostics) {
     };
     happenings.matterChoices(actor, state, add);
     pastimes = pastimeChoices(actor, state, add);
+    skillChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
     // Merely considering the festival must not change the village's random stream.
     if (world.festival) festivalChoices(actor, state, (id, action, score, reason) => {
@@ -1267,6 +1269,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       continue;
     }
     advanceForageShift(actor);
+    if (action.kind === 'skill' && !performMinute(actor, state)) {
+      action.remaining = 0;
+      continue;
+    }
     if (action.kind === 'compose') action.songStarted ??= minute;
     if (action.kind === 'food' && action.meal !== 'draw' && (action.target === 'hall' || world.cottages?.[action.target])) {
       action.satDown ??= minute;
@@ -1279,8 +1285,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (draft) songDrafts?.push(draft);
     } else if (action.kind === 'festival') {
       finishFestival(actor, state, emit);
-    } else if (action.kind === 'matter' || action.kind === 'pastime') {
-      const finish = action.kind === 'matter' ? happenings.finishMatter : finishPastime;
+    } else if (action.kind === 'matter' || action.kind === 'pastime' || action.kind === 'skill') {
+      const finish = action.kind === 'matter' ? happenings.finishMatter : action.kind === 'skill' ? finishPerformance : finishPastime;
       const traceId = action.decisionTraceId;
       finish(actor, state, traceId == null ? emit : (type, text, ids, outcome, site) =>
         emit(type, text, ids, { ...outcome, actionTraceId: traceId }, site));

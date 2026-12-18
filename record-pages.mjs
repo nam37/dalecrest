@@ -1,5 +1,6 @@
 import { placeName } from './sim.mjs';
 import { pastimeProfile } from './engine/pastimes.mjs';
+import { skillProfile, skillsOn } from './engine/skills.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { childView } from './engine/children.mjs';
 import { larderFoodStock } from './engine/fresh-food.mjs';
@@ -36,6 +37,8 @@ async function directory(db, mootId = '', residentId = '') {
       (SELECT jsonb_build_object('sex', a.state->'sex', 'appearance', a.state->'appearance',
         'stamina', a.state->'stamina', 'morale', a.state->'morale', 'wellbeingChange', a.state->'wellbeingChange',
         'festival', CASE WHEN w.state->>'happenings'='true' THEN a.state->'festival' END,
+        'happenings', w.state->'happenings', 'interests', w.state->'interests', 'skillsEnabled', w.state->'skillsEnabled',
+        'skillDefinitions', w.state->'skillDefinitions', 'skillProgress', a.state->'skillProgress', 'pastimes', a.state->'pastimes',
         'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
         'writing', a.state->'writing', 'schoolmates', a.state->'schoolmates',
         'lastLessonAt', a.state->'lastLessonAt', 'signedRoll', a.state->'signedRoll',
@@ -99,6 +102,10 @@ function residentRecord(village, ref, params) {
     }
     const interests = pastimeProfile(village.profile.interestHistory, village.minute);
     if (interests.length) person.interests = interests;
+    if (skillsOn(village.profile)) {
+      const skills = skillProfile(village.profile, village.minute, village.profile);
+      if (skills.length) person.skills = skills;
+    }
     if (neighbour && person.action?.label) {
       const other = participant(village, neighbour, village.minute);
       if (other.path && person.action.label.includes(other.name)) person.action.neighbour = other;
