@@ -14,6 +14,12 @@ The launcher installs the dependencies and prepares a dedicated local PostgreSQL
 
 To use an existing PostgreSQL server, set `DATABASE_URL` in the environment or a project-local `.env`. The database must exist, and the application role must be able to create and manage the `dalecrest` schema. Then run `npm ci` and `npm start`. A new database starts with eight founders. The hosted village welcomes newcomers into the two hall beds until it reaches ten residents. Existing households and their history carry forward.
 
+## Resident lifetimes
+
+The live village and Sandbox both allow residents to die from severe illness or old age. The daily risk from age begins at 60. Children join the adult simulation at 14. Deaths appear in the chronicle and former residents’ records.
+
+An existing save without a mortality setting enables it on the next tick. Set `world.mortal = false` for a local comparison without deaths, or run `node tools/year.mjs 365 26111 --no-mortal`.
+
 ## Enable model planning
 
 Local rules work as soon as the village starts. To enable Luna, set `PLANNER_PROVIDER=openai` and `OPENAI_API_KEY` in the server environment and restart the server. Luna is asked whenever a resident has a real choice to make. Routine, such as a night's sleep, follows a choice Luna made earlier. Residents can use up to 48,000 decision tokens per rolling real hour. Robin’s reporting allowance is 60,000, within the same village-wide ceiling of 480,000. Set `OPENAI_ACTION_TOKENS_PER_HOUR` to lower the shared allowance. At $0.10 per million uncached input tokens on the Decisions API, sustained use of the full allowance costs about $35.71 in 31 days. Village time advances at `VILLAGE_SECONDS_PER_MINUTE` real seconds per village minute, 30 by default with Luna enabled, whether or not replies arrive. A resident whose choice has not arrived waits where they are. To use a local Ollama installation, set `PLANNER_PROVIDER=ollama`, `OLLAMA_MODEL`, and `OLLAMA_BASE_URL`.

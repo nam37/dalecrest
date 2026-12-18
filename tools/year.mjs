@@ -1,5 +1,5 @@
 // Runs a village through a year under local rules and reports how it fared, month by month.
-//   node tools/year.mjs [days=365] [seed=26111] [--mortal]
+//   node tools/year.mjs [days=365] [seed=26111] [--no-mortal]
 // Columns: date, residents, children, food in days, barley ripe in the fields, stores, average hunger
 // and cold, residents ill, and the chronicle's commonest sentence and its share.
 import { createVillage, stepVillage } from '../sim.mjs';
@@ -9,7 +9,7 @@ import { salienceOf, PUBLIC } from '../engine/chronicle.mjs';
 
 const days = Number(process.argv[2] || 365), seed = Number(process.argv[3] || 26111);
 const village = createVillage(seed);
-if (process.argv.includes('--mortal')) village.world.mortal = true;
+if (process.argv.includes('--no-mortal')) village.world.mortal = false;
 const sentences = new Map(), kinds = {}, notable = [];
 let shown = 0;
 // A sentence with its names and numbers taken out, so "Mabel took a loaf" and "Hugh took a loaf" count together.

@@ -49,6 +49,7 @@ test('PostgreSQL moves an old village onto a map, then stores a newcomer and the
     assert.ok(snapshot.actors.every(a => /^cottage-\d$/.test(a.home) && a.action.target === a.home));
     assert.ok(snapshot.actors.every(a => a.appearance?.seed === a.id));
     assert.equal(snapshot.world.minute, world.minute);
+    assert.equal(snapshot.world.mortal, true);
     assert.deepEqual(await mapRevisions(db.pool), [{ revision: first, minute: world.minute }]);
     assert.deepEqual((await mapRevision(db.pool, first)).map, initialObserver.map);
     assert.equal((await residentHeat(db.pool, 'agnes', 7)).minutes, 0);

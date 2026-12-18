@@ -66,8 +66,6 @@ function advance(minutes) {
 }
 function found() {
   village = createVillage(Number($('seed').value) || 26111);
-  // The Sandbox shows whole lives, death included. The live village leaves death out.
-  village.world.mortal = true;
   if (asked.get('families') === '1') {
     const { world, map } = village;
     world.familyArrivals = [];

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createVillage, stepVillage, availableActions, startChosen } from './sim.mjs';
 import { FIELD_HOLDS, foodDays, growing, harvestYear, mouths, ripening, storeDays } from './engine/stores.mjs';
 import { forgetTold, judge, salienceOf, PUBLIC } from './engine/chronicle.mjs';
-import { ageOf, maybeCourt, removeResident } from './engine/lives.mjs';
+import { ageOf, dawnLives, maybeCourt, removeResident, YEAR } from './engine/lives.mjs';
 import { restDay, tradeOpen } from './engine/workday.mjs';
 import { dateOf } from './engine/calendar.mjs';
 import { concerns } from './engine/civic.mjs';
@@ -124,6 +124,40 @@ test('the same people doing the same thing again within three days is routine th
   assert.ok(later[0].salience >= PUBLIC);
 });
 
+test('mortality defaults on for new villages and older saves but respects an explicit opt-out', () => {
+  const village = createVillage();
+  assert.equal(village.world.mortal, true);
+  delete village.world.mortal;
+  tick(village);
+  assert.equal(village.world.mortal, true);
+  village.world.mortal = false;
+  tick(village);
+  assert.equal(village.world.mortal, false);
+});
+
+test('old age can cause death from age 60 and records the resident only once', () => {
+  const village = createVillage(), { world, actors } = village;
+  const oswin = resident(village, 'oswin');
+  oswin.born = world.minute - 60 * YEAR + DAY;
+  const events = [];
+  const rolls = [0.99, 0]; // No age-related illness, then a fatal old-age roll.
+  const dawn = () => dawnLives(village, (type, text, ids, outcome) => events.push({ type, text, ids, outcome }),
+    () => rolls.shift() ?? 0.99, () => assert.fail('unexpected coming of age'));
+  dawn();
+  assert.ok(actors.includes(oswin));
+  world.minute += DAY;
+  dawn();
+  assert.ok(!actors.includes(oswin));
+  assert.equal(world.departed[0].how, 'died');
+  assert.equal(world.departed[0].age, 60);
+  world.minute += DAY;
+  dawn();
+  const deaths = events.filter(e => e.outcome?.life === 'died');
+  assert.equal(deaths.length, 1);
+  assert.deepEqual(deaths[0].ids, ['oswin']);
+  assert.match(deaths[0].text, /Oswin Holt died of old age/);
+});
+
 test('residents age, fall ill from hunger, mend when fed, and a long illness takes them away', () => {
   const village = createVillage(), { world } = village;
   const agnes = resident(village, 'agnes');
@@ -151,23 +185,23 @@ test('residents age, fall ill from hunger, mend when fed, and a long illness tak
     tick(village, DAY);
   }
   assert.equal(agnes.illness, undefined);
-  // A long, grave illness: in the live village the resident leaves to be nursed elsewhere.
-  const live = createVillage(), hugh = resident(live, 'hugh');
-  live.world.minute = 3 * DAY + 300;
-  hugh.illness = { since: live.world.minute - 30 * DAY, cause: 'cold', severity: 3, worst: 3, gravely: 5 };
+  // A comparison run with mortality disabled sends a gravely ill resident to kin.
+  const safe = createVillage(), hugh = resident(safe, 'hugh');
+  safe.world.mortal = false;
+  safe.world.minute = 3 * DAY + 300;
+  hugh.illness = { since: safe.world.minute - 30 * DAY, cause: 'cold', severity: 3, worst: 3, gravely: 5 };
   const events = [];
-  for (let d = 0; d < 3 && live.actors.includes(hugh); d++) {
+  for (let d = 0; d < 3 && safe.actors.includes(hugh); d++) {
     Object.assign(hugh.needs, { hunger: 99, cold: 99, fatigue: 99 });
-    events.push(...tick(live, DAY));
+    events.push(...tick(safe, DAY));
   }
-  assert.ok(!live.actors.includes(hugh));
+  assert.ok(!safe.actors.includes(hugh));
   assert.ok(events.some(e => e.type === 'life' && /Hugh Fen has left Dalecrest, too ill to stay/.test(e.text)));
-  assert.equal(live.world.departed.at(-1).how, 'nursed');
-  // Where the village allows it, a long illness can end in death.
+  assert.equal(safe.world.departed.at(-1).how, 'nursed');
+  // A long illness can end in death under the default rules.
   let died = false;
   for (let seed = 1; seed < 12 && !died; seed++) {
     const mortal = createVillage(26000 + seed), oswin = resident(mortal, 'oswin');
-    mortal.world.mortal = true;
     mortal.world.minute = 3 * DAY + 300;
     oswin.illness = { since: mortal.world.minute - 17 * DAY, cause: 'age', severity: 3, worst: 3, gravely: 5 };
     Object.assign(oswin.needs, { hunger: 99, cold: 99, fatigue: 99 });

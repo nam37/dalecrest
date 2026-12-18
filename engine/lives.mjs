@@ -1,9 +1,8 @@
 // Lives. Residents have an age. Hunger, cold or overwork that goes on for days makes them ill, and
 // they mend when they are fed, warm and rested. Two residents who grow close begin walking out
 // together, and either may ask the other to marry: the asking and the answer are their own choices.
-// A married couple keep one house, and children are born into it. A resident who is ill too long, or
-// cannot be fed or housed, leaves Dalecrest. A village that allows it (world.mortal) also knows death,
-// by a long illness or by old age. The live village does not, by its founders' decision.
+// A married couple keep one house, and children are born into it. Residents may leave if they
+// cannot be fed or housed. Severe illness and old age can cause death unless world.mortal is false.
 import { ageOf, dateOf, formatDate, YEAR } from './calendar.mjs';
 import { place } from './roads.mjs';
 import { remember } from './memory.mjs';

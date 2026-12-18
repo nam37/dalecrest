@@ -135,6 +135,7 @@ function decisionAfter(verb, label = '') {
 
 // Fills in anything a stored village predates. Safe to repeat.
 function normalize({ world, actors, map }) {
+  world.mortal ??= true;
   restoreLandmarks(world, map);
   // A village founded with today's stores has its barn already.
   if (!world.capacity) { world.capacity = { ...CAPACITY }; world.barn = true; }
