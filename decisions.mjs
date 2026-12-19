@@ -63,7 +63,16 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
   const note = action.leadNote ? 'Field note “' + action.leadNote + '” ' : '';
-  if (action.verb === 'raise' && (action.proposalKind === ALEHOUSE_MOTION || action.proposalKind === 'cottage')) return action.label + '. ' + action.reason;
+  if (action.verb === 'raise' && (action.clearing || [ALEHOUSE_MOTION, 'cottage', 'workshop'].includes(action.proposalKind))) return action.label + '. ' + action.reason;
+  if (action.farm) {
+    const { spec, crop, quantity } = action.farm;
+    const cost = Object.entries(spec.takes).map(([item,n]) => n + ' ' + item);
+    if (action.catalogTask === 'sowPlot' && crop.tool) cost.push('one tool use');
+    const detail = action.catalogTask === 'sowPlot' ? ' Matures in ' + crop.maturity + ' days.'
+      : quantity ? ' Up to ' + quantity + ' portions for the hall.' : '';
+    return action.label + ' at ' + (names[action.target]?.name || action.target) + ' (' + action.remaining
+      + ' minutes' + (cost.length ? ', costs ' + cost.join(', ') : '') + ').' + detail;
+  }
   if (action.kind === 'ballot' || action.kind === 'civic') return action.label + '.';
   if (action.kind === 'review') return action.label + '.';
   if (action.describe) return action.describe + ' (' + action.remaining + ' village minutes' + (action.onSpot ? '' : ' after arrival') + ').';

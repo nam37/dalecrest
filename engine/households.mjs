@@ -3,12 +3,15 @@
 // only from its own pile, so one household can wake to a cold house while the village's woodpile still
 // stands. The hall, where lodgers sleep, is kept by the village and draws on the common store directly.
 import { LARDER_HOLDS, drawable, eatingChildren, stockLarder, storehouseOf, STOREHOUSE } from './storehouse.mjs';
-import { batchTotal, cottageBatches, larderFoods, larderFoodStock } from './fresh-food.mjs';
+import { batchTotal, cottageBatches, cottageFoods, larderFoodStock } from './fresh-food.mjs';
+import { customFood, customFoods } from './custom-commodities.mjs';
+import { cropReserve } from './agriculture.mjs';
 import { place } from './roads.mjs';
-import { ageOf } from './calendar.mjs';
+import { ageOf, dateOf } from './calendar.mjs';
+import { catalogFor, skillsOn } from './skills.mjs';
 import { growing } from './stores.mjs';
 import { restDay } from './workday.mjs';
-import { householdSupplyJobs, wildFoodJobs } from './commodities.mjs';
+import { commodities, householdSupplyJobs, wildFoodJobs } from './commodities.mjs';
 
 export { LARDER_HOLDS };
 export const WOODPILE_HOLDS = 9;
@@ -20,6 +23,7 @@ export function sweepCottage(cottage, minute) {
 // How many loaves a bread draw takes is settled when the shift ends, by what is due to the household.
 export const householdJobs = {
   ...householdSupplyJobs,
+  fetchCrop: { ...householdSupplyJobs.fetchPeas, label: 'Fetching produce for the larder', task: 'fetching produce', takes: {} },
   fetchBilberries: wildFoodJobs.fetchBilberries,
   fetchHazelnuts: wildFoodJobs.fetchHazelnuts,
 };
@@ -28,7 +32,8 @@ const woodDraw = householdJobs.fetchWood.takes.wood;
 // The loaves a bread draw would take now.
 export const breadDraw = (actor, world) => ({ bread: Math.max(1, drawable(actor, world)) });
 
-const storedPortions = cottage => larderFoods.reduce((sum, item) => sum + batchTotal(cottageBatches(cottage, item)), 0);
+export const drawnItem = action => action.job === 'fetchCrop' ? action.commodity : foodDrawJobs[action.job];
+const storedPortions = cottage => cottageFoods(cottage).reduce((sum, item) => sum + batchTotal(cottageBatches(cottage, item)), 0);
 
 // A loaf already set aside for a child can stay in the larder when the adult
 // has another meal available. Use the same head count as the morning meal.
@@ -42,12 +47,37 @@ export function breakfastLoaves(cottage, minute) {
 export const breakfastStillShort = (cottage, minute) =>
   cottage?.hungry > 0 && (cottage.larder ?? 0) < breakfastLoaves(cottage, minute);
 
+// A short hold applies only to routine trips to fill a cottage larder.
+// Count recently delivered batches by their existing expiry, so reloading
+// or bringing in another crop cannot reset an earlier batch's clock.
+export function heldForPreserving(world, item) {
+  if (!world.supplies[item] || !skillsOn(world) || !world.skillDefinitions) return 0;
+  const life = commodities[item]?.freshMinutes ?? customFood(world, item)?.freshMinutes;
+  if (!life) return 0;
+  let held = 0;
+  for (const spec of catalogFor(world).values()) for (const node of spec.nodes) {
+    const reservation = node.benefit?.reservation, hold = reservation?.hold;
+    if (hold?.crop !== item || !reservation.months.includes(dateOf(world.minute).month)) continue;
+    let recent = 0;
+    for (const batch of world.freshFood?.[item] ?? []) {
+      const arrived = batch.expires - life;
+      if (arrived <= world.minute && world.minute - arrived < hold.minutes) recent += batch.quantity;
+    }
+    held = Math.max(held, Math.min(recent, hold.portions));
+  }
+  return held;
+}
+
 export function foodDraw(actor, world, item) {
   const cottage = world.cottages?.[actor.home];
   if (!cottage) return 0;
   const children = eatingChildren(cottage, world.minute);
   const need = item === 'preserved' ? children - cottage.larder : Math.min(8, Math.max(2, children + 1));
-  return Math.max(0, Math.min(need - storedPortions(cottage), world.supplies[item]));
+  const stored = storedPortions(cottage);
+  const held = Math.max(heldForPreserving(world, item), cropReserve(world, item));
+  const breakfast = held && drawable(actor, world) < 1 ? children - cottage.larder - stored : 0;
+  const available = Math.max(world.supplies[item] - held, breakfast);
+  return Math.max(0, Math.min(need - stored, available, world.supplies[item]));
 }
 
 export function spareFood(cottage, item, minute) {
@@ -127,6 +157,14 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
       offer(job, 'hall', (needed ? 39 + kids * 8 : 34) - weary, 'There are ' + item + ' at the hall that I can take home to eat.',
         { householdBreakfast: needed });
     }
+    for (const food of customFoods(world)) {
+      if (!food.agriculture || !food.cottages || !food.active || foodDraw(actor, world, food.id) < 1) continue;
+      const needed = kids > cottage.larder + storedPortions(cottage) && drawable(actor, world) < 1;
+      const name = food.name.toLowerCase();
+      offer('fetchCrop', 'hall', (needed ? 39 + kids * 8 : 34) - weary,
+        'There is a portion of ' + name + ' at the hall that I can take home to eat.',
+        { householdBreakfast: needed, commodity: food.id, label: 'Fetching ' + name + ' for the larder' });
+    }
   }
 }
 
@@ -140,8 +178,11 @@ export function householdObstacle(actor, world) {
     if (cottage.larder >= LARDER_HOLDS) return 'the larder at home was already full';
     if (drawable(actor, world) < 1) return world.supplies.bread < 1 ? 'the shelves at the storehouse were bare' : 'nothing more was due to the household today';
   }
-  const food = foodDrawJobs[job];
+  const food = drawnItem(actor.action);
+  if (job === 'fetchCrop' && !customFood(world, food)?.agriculture) return 'the crop was no longer available';
   if (food && foodDraw(actor, world, food) < 1) {
+    if (cropReserve(world, food)) return 'the crop was set aside for later meals';
+    if (heldForPreserving(world, food)) return 'the fresh crop was set aside for preserving';
     return world.supplies[food] < 1 ? 'there was no food of that kind left' : 'the household already had enough for the larder';
   }
   return null;
@@ -159,9 +200,9 @@ export function finishHousehold(actor, world, taken) {
     stockLarder(actor, world, n);
     return 'drew ' + (n === 1 ? 'the household’s loaf' : n + ' loaves') + ' at the storehouse for the larder at home';
   }
-  const food = foodDrawJobs[job];
+  const food = drawnItem(actor.action);
   if (food) {
-    const portion = food === 'preserved' ? 'preserved food' : food;
+    const portion = food === 'preserved' ? 'preserved food' : customFood(world, food)?.name.toLowerCase() ?? food;
     return 'brought ' + taken[food] + (taken[food] === 1 ? ' portion of ' : ' portions of ') + portion + ' home for the larder';
   }
 }

@@ -35,7 +35,7 @@ const link = (text, href, cls) => Object.assign(el('a', cls, text), { href });
 const names = { village: 'Village observatory', residents: 'Village residents', chronicle: 'Village chronicle' };
 const stores = { grain:'Barley', flour:'Flour', bread:'Loaves · storehouse', wood:'Firewood', cloth:'Linen · storehouse', water:'Water', repair:'Building repairs' };
 const hallStores = { game:'Undressed game', meat:'Game meat', mutton:'Raw mutton', hide:'Raw hides', fish:'Fresh fish', cooked:'Cooked meals',
-  peas:'Peas · hall', apples:'Apples · hall', preserved:'Salt fish and smoked meat · storehouse', leather:'Leather · storehouse', hay:'Hay · pasture' };
+  peas:'Peas · hall', apples:'Apples · hall', preserved:'Preserved food · storehouse', leather:'Leather · storehouse', hay:'Hay · pasture' };
 const clockPeriods = { day: 'Day pace', night: 'Night pace' };
 let dial = null;
 let state, latest, frozen=false, selected='agnes', tab='life', route='village', rosterSignature='', directorySignature='';

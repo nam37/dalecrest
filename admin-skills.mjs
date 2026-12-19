@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { skillDefinitions } from './engine/skill-catalog.mjs';
-import { progress, skillsOn } from './engine/skills.mjs';
-import { check, pastimes, places, poses, validId, validateCatalog, validateDefinition } from './admin-skill-rules.mjs';
+import { progress, skillsOn, unlockLabels } from './engine/skills.mjs';
+import { benefitsFor, check, pastimes, places, poses, validId, validateCatalog, validateDefinition } from './admin-skill-rules.mjs';
+import { checkFarmSkills } from './engine/agriculture.mjs';
 import { trialTree } from './admin-skill-trials.mjs';
 
 export const skillCommands = ['skills-config', 'skills-save', 'skills-discard', 'skills-test', 'skills-publish'];
@@ -54,12 +55,12 @@ async function config(db, state) {
       if (level === 'Mastered') stat.mastered++;
     }
   }
-  return { revision, enabled: Boolean(skillsOn(world)), definitions, drafts, history, stats, places: places(map), poses,
+  return { revision, enabled: Boolean(skillsOn(world)), definitions, drafts, history, stats, places: places(map), poses, benefits:benefitsFor(world),
     pastimes: pastimes.map(p => ({ ...p, reservedId: reserved.find(r => r.pastime === p.id)?.id })) };
 }
 
 function edited(state, definition) {
-  const spec = validateDefinition(definition, places(state.map));
+  const spec = validateDefinition(definition, places(state.map),state.world);
   const source = state.reserved.find(s => s.id === spec.id || s.pastime === spec.pastime);
   check(!source || (source.id === spec.id && source.pastime === spec.pastime),
     'A published skill ID stays with its practice activity, even after a restore.', 409);
@@ -99,7 +100,7 @@ function standing(actor, spec) {
   if (!spec) return 'Not available';
   const { earned, level } = progress(actor, spec);
   if (!earned.size) return 'No milestone';
-  return [level, ...spec.nodes.filter(n => earned.has(n.id)).map(n => n.activity?.label || n.name)].filter(Boolean).join(' · ');
+  return [level, ...spec.nodes.filter(n => earned.has(n.id)).map(n => unlockLabels(n).join(' + ') || n.name)].filter(Boolean).join(' · ');
 }
 
 function compare(state, next) {
@@ -119,9 +120,10 @@ function compare(state, next) {
       const a = actor.action;
       if (a?.kind === 'pastime' && a.pastime === old?.pastime && a.remaining > 0 && old?.practice &&
           !isDeepStrictEqual(old.practice, spec?.practice)) busy.push(actor.name);
-      if (a?.kind === 'skill' && a.skill === id && a.remaining > 0) {
-        const previous = old?.nodes.find(n => n.id === a.node)?.activity;
-        const current = spec?.nodes.find(n => n.id === a.node)?.activity;
+      if (['skill', 'skillWork'].includes(a?.kind) && a.skill === id && a.remaining > 0) {
+        const field = a.kind === 'skillWork' ? 'benefit' : 'activity';
+        const previous = old?.nodes.find(n => n.id === a.node)?.[field];
+        const current = spec?.nodes.find(n => n.id === a.node)?.[field];
         if (!current || !isDeepStrictEqual(previous, current) || !progress(actor, spec).earned.has(a.node)) busy.push(actor.name);
       }
     }
@@ -138,7 +140,7 @@ async function prepare(db, state, input) {
     check(row, 'That revision was not found.', 404);
     next = row.definitions;
     const sites = places(state.map);
-    for (const spec of next) validateDefinition(spec, sites);
+    for (const spec of next) validateDefinition(spec, sites,state.world);
     validateCatalog(next);
   } else {
     const draft = await draftFor(db, id, version);
@@ -146,23 +148,26 @@ async function prepare(db, state, input) {
     check(draft.base_revision === state.revision, 'The published trees changed. Review and save the draft again.', 409);
     next = edited(state, draft.definition);
   }
+  checkFarmSkills(state.world.agriculture,new Map(next.map(spec => [spec.id,spec])));
   const diff = compare(state, next);
   if (!diff.changes.length && id) diff.updated.push(next.find(s => s.id === id));
   // JSONB returns a stable key order. Include eligibility changes so a test
   // cannot silently approve newly affected residents between village ticks.
-  const fingerprint = createHash('sha256').update(JSON.stringify([state.revision, id, version, restore, next, diff.impact])).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify([state.revision, state.world.catalogRevision, id, version, restore, next, diff.impact])).digest('hex');
   return { next, ...diff, fingerprint };
 }
 
 async function testChange(db, state, planned, operator) {
   const { changes, impact, busy, updated, fingerprint } = planned;
-  const trials = updated.flatMap(spec => trialTree(state.map, spec));
+  const trials = updated.flatMap(spec => trialTree(state.map, spec, planned.next ?? state.definitions,state.world.customCommodities));
   const warnings = [];
   if (!skillsOn(state.world)) warnings.push('Happenings and Interests must be on for residents to use skills.');
   if (busy.length) warnings.push('Wait for these residents to finish before publishing: ' + busy.join(', ') + '.');
   if (changes.some(c => c.kind === 'removed')) warnings.push('Restoring hides removed trees. Residents retain their evidence.');
+  if (changes.some(c => [state.definitions, planned.next].some(list => list.find(s => s.id === c.id)?.nodes.some(n => n.benefit))))
+    warnings.push('Tests supply materials and any required tools and buildings. Publishing leaves existing stock, tools, motions and construction in place.');
   const passed = trials.every(row => row.passed);
-  if (!passed) warnings.push('A milestone or guest action could not be completed. Review the activity and its requirements.');
+  if (!passed) warnings.push('A milestone, guest action or shared benefit could not be completed. Review its requirements.');
   const result = { changes, impact, trials, warnings, residents: state.actors.length, minute: state.world.minute };
   if (!changes.length) return { ...result, token: null };
   const token = randomUUID();
@@ -176,7 +181,7 @@ async function publish(db, state, input, planned, operator) {
   const { next, busy, fingerprint } = planned;
   const reason = typeof input.reason === 'string' && input.reason.trim();
   check(reason && reason.length <= 300 && !/[\p{Cc}<>]/u.test(reason), 'Give a short publication reason (up to 300 characters).');
-  check(!busy.length, 'Wait until the affected performance has ended, then try again.', 409);
+  check(!busy.length, 'Wait until the affected activity has ended, then try again.', 409);
   const { rows: [test] } = await db.query(`SELECT token, fingerprint FROM dalecrest.skill_tests WHERE operator=$1
     AND tested_at > now() - interval '30 minutes' FOR UPDATE`, [operator]);
   check(test && test.token === input.token && test.fingerprint === fingerprint,

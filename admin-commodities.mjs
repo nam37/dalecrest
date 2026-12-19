@@ -19,7 +19,7 @@ export function commodityStatus(world) {
   const additions = customFoods(world);
   const stocks = [...Object.entries(commodities), ...additions.map(food => [food.id, food])].map(([id, item]) => {
     const amount = world.supplies?.[id] ?? null, capacity = world.capacity?.[id] ?? null;
-    const larders = larderItems.includes(id) ? cottages.reduce((total, cottage) => total
+    const larders = larderItems.includes(id) || item.agriculture ? cottages.reduce((total, cottage) => total
       + (id === 'bread' ? cottage.larder ?? 0 : batchTotal(cottageBatches(cottage, id))), 0) : null;
     return { id, name: item.name, unit: item.unit, storage: item.storage, amount, capacity,
       ...(larders != null && { larders }),
@@ -267,7 +267,7 @@ export function readSuppliesReport(db) {
         d.covered=least(b.minute+1-d.day*$1::int,$1::int), false)) ORDER BY item.ordinal) AS items
   FROM dates d CROSS JOIN bounds b JOIN items item ON item.introduced < (d.day+1)*$1::int
   LEFT JOIN totals t ON t.day=d.day AND t.id=item.id LEFT JOIN balances balance ON balance.day=d.day
-  GROUP BY d.day, d.covered, d.today ORDER BY d.day`, reportedSupplies, Object.keys(foodDrawJobs));
+  GROUP BY d.day, d.covered, d.today ORDER BY d.day`, reportedSupplies, [...Object.keys(foodDrawJobs), 'fetchCrop']);
 }
 
 export async function readCommodityActivity(db, input) {

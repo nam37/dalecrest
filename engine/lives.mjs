@@ -12,7 +12,8 @@ import { canContact } from './exchanges.mjs';
 import { vacantCottages, waitingLodgers } from './households.mjs';
 import { moveLodgersIn } from './housing.mjs';
 import { eatsFromLarder } from './storehouse.mjs';
-import { cottageBatches, larderFoods, produceFoods, takeFoodBatches, takeStock } from './fresh-food.mjs';
+import { cottageBatches, cottageFoods, produceFoods, takeFoodBatches, takeStock } from './fresh-food.mjs';
+import { customFood, customFoods } from './custom-commodities.mjs';
 import { CHILD_NEED, HUNGER, HUNGRY_AT_DAWN, mealRecord } from './nutrition.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
 
@@ -349,7 +350,7 @@ function dawnFamily(state, emit, rand, comeOfAge) {
     let missed = 0;
     for (const child of eating) {
       let food, amounts, shared = false;
-      const fresh = larderFoods.find(item => item !== 'preserved' && cottageBatches(cottage, item)?.length);
+      const fresh = cottageFoods(cottage).find(item => item !== 'preserved' && cottageBatches(cottage, item)?.length);
       if (fresh) {
         amounts = takeFoodBatches(cottageBatches(cottage, fresh), 1);
         food = fresh;
@@ -361,7 +362,8 @@ function dawnFamily(state, emit, rand, comeOfAge) {
         food = 'preserved';
       } else {
         food = ['cooked', ...Object.keys(produceFoods), 'bread', 'preserved'].find(item =>
-          world.supplies[item] >= 1 && (item !== 'bread' || cottage.ration >= 1));
+          world.supplies[item] >= 1 && (item !== 'bread' || cottage.ration >= 1))
+          ?? customFoods(world).find(crop => crop.agriculture && world.supplies[crop.id] >= 1)?.id;
         if (!food) {
           missed++;
           child.missedBreakfastAt = minute;
@@ -372,8 +374,9 @@ function dawnFamily(state, emit, rand, comeOfAge) {
         amounts = takeStock(world, food, 1);
       }
       const name = [child.name, child.surname].filter(Boolean).join(' ');
-      const meal = produceFoods[food] ?? (food === 'bread' ? 'bread' : food === 'cooked' ? 'pottage' : 'preserved food');
-      const record = mealRecord(home, food, Math.min(CHILD_NEED, HUNGER[food]), amounts, name);
+      const crop = customFood(world, food);
+      const meal = crop?.name.toLowerCase() ?? produceFoods[food] ?? (food === 'bread' ? 'bread' : food === 'cooked' ? 'pottage' : 'preserved food');
+      const record = mealRecord(home, food, Math.min(CHILD_NEED, HUNGER[food] ?? crop.hungerRelief), amounts, name);
       emit('meal', name + ' ate ' + meal + ' for breakfast ' + (shared ? 'at the hall.' : 'at home.'),
         child.id ? [child.id] : [], { meal: record, ...(shared && { commonUsed: { [food]: 1 } }) }, shared ? 'hall' : home);
     }

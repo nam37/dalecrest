@@ -10,9 +10,11 @@ import { readCommodityActivity } from './admin-commodities.mjs';
 import { readInteractions } from './admin-interactions.mjs';
 import { readWelfare } from './admin-welfare.mjs';
 import { runSkillCommand, skillSchema, skillCommands } from './admin-skills.mjs';
+import { agricultureCommands, agricultureSchema, runAgricultureCommand } from './admin-agriculture.mjs';
 
 export const catalogSchema = `
   ${skillSchema}
+  ${agricultureSchema}
   CREATE TABLE IF NOT EXISTS dalecrest.catalog_revisions (
     revision integer PRIMARY KEY, minute bigint NOT NULL, operator text NOT NULL, reason text NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT now(), before jsonb NOT NULL, restored integer
@@ -85,11 +87,16 @@ async function prepare(db, state, input) {
     const { rows: [entry] } = await db.query('SELECT before FROM dalecrest.catalog_revisions WHERE revision=$1', [input.restore]);
     if (!entry) throw new CatalogError(400, 'That earlier revision is unavailable.');
     restored = input.restore;
-    after = Object.fromEntries(Object.entries(current).map(([id, food]) => [id, { ...food, active: Boolean(entry.before[id]) }]));
+    after = Object.fromEntries(Object.entries(current).map(([id, food]) =>
+      [id, food.agriculture ? food : { ...food, active: Boolean(entry.before[id]) }]));
   }
   const changes = Object.values(after).filter(food => current[food.id]?.active !== food.active);
   if (!changes.length) throw new CatalogError(409, 'That set of active definitions is already in use.');
-  for (const food of changes) if (food.active) readySite(state, food);
+  for (const food of changes) {
+    if (food.active) readySite(state, food);
+    else if (state.world.skillDefinitions?.some(s => s.nodes.some(n => n.benefit?.inputs?.[food.id])))
+      throw new CatalogError(409, 'Update the skill recipe using ' + food.name + ' before retiring this food.');
+  }
   const hash = createHash('sha256').update(JSON.stringify([state.revision, restored, changes])).digest('hex');
   return { after, changes, restored, hash, revision: state.revision };
 }
@@ -109,6 +116,7 @@ async function dailyCosts(db, before) {
 }
 
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (agricultureCommands.includes(command)) return runAgricultureCommand(db, command, payload, operator);
   if (skillCommands.includes(command)) return runSkillCommand(db, command, payload, operator);
   if (command === 'welfare') return readWelfare(db);
   if (command === 'daily-costs') return dailyCosts(db, payload.before);
@@ -155,12 +163,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (Buffer.byteLength(text) > 68 * 1024) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare', ...skillCommands].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
-    if (command !== 'skills-save' && Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare', ...skillCommands, ...agricultureCommands].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (command !== 'skills-save' && !agricultureCommands.includes(command) && Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     await db.connect();
-    const write = command === 'publish' || (skillCommands.includes(command) && command !== 'skills-config');
+    const write = command === 'publish' || command === 'agriculture-publish' || command === 'agriculture-preview' ||
+      (skillCommands.includes(command) && command !== 'skills-config');
     await db.query(!write ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' :
-      command === 'skills-test' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN');
+      ['skills-test', 'agriculture-preview'].includes(command) ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN');
     const result = await runCatalogCommand(db, command, payload, operator);
     await db.query('COMMIT');
     console.log(JSON.stringify({ result }));

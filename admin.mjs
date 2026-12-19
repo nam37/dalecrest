@@ -20,6 +20,7 @@ const assets = new Map([
   ['/charts.js', ['charts.js', 'text/javascript']],
   ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
   ['/skills.js', ['skills.js', 'text/javascript']],
+  ['/agriculture.js', ['agriculture.js', 'text/javascript']],
   ['/skills.css', ['skills.css', 'text/css']],
   ['/interactions.js', ['interactions.js', 'text/javascript']],
   ['/welfare.js', ['welfare.js', 'text/javascript']],
@@ -66,7 +67,8 @@ export function hostClockCommands() {
 
 function hostCatalogCommand(command, payload, operator) {
   return new Promise((resolve, reject) => {
-    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout: 9000, maxBuffer: command.startsWith('skills-') ? 4 * 1024 * 1024 : 128 * 1024 }, (error, stdout) => {
+    const timeout = command === 'agriculture-preview' ? 30000 : 9000;
+    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout, maxBuffer: /^(skills|agriculture)-/.test(command) ? 4 * 1024 * 1024 : 128 * 1024 }, (error, stdout) => {
       if (error) return reject(new RequestError(503, 'The village could not be reached for this request.'));
       try {
         const result = JSON.parse(stdout);
@@ -251,6 +253,16 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         if (!catalog) throw new RequestError(503, 'Commodity activity is unavailable.');
         const day = url.searchParams.get('day');
         return json(res, 200, await catalog('activity', { item: url.searchParams.get('item'), day: /^\d+$/.test(day ?? '') ? Number(day) : null }));
+      }
+      const farmOp = req.method === 'GET' && path === '/api/agriculture' ? 'config' :
+        req.method === 'POST' && /^\/api\/agriculture\/(preview|publish)$/.exec(path)?.[1];
+      if (farmOp) {
+        if (viewer.role !== 'operator') throw new RequestError(403, 'Agriculture requires an operator account.');
+        if (!catalog) throw new RequestError(503, 'Agriculture is unavailable.');
+        const payload = farmOp === 'config' ? {} : await readJson(req, 64 * 1024);
+        const result = await catalog('agriculture-' + farmOp, payload, viewer.name);
+        if (farmOp === 'publish') { checked = 0; metricsAt = 0; }
+        return json(res, 200, result);
       }
       const skillOp = req.method === 'GET' && path === '/api/skills' ? 'config' :
         req.method === 'POST' && /^\/api\/skills\/(save|discard|test|publish)$/.exec(path)?.[1];

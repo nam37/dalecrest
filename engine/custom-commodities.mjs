@@ -21,6 +21,7 @@ export const catalogSources = map => map.places.filter(site => catalogSource(map
 
 export function catalogInSeason(food, minute) {
   const { month } = dateOf(minute), { firstMonth: first, lastMonth: last } = food;
+  if (food.agriculture) return food.harvestMonths.includes(month);
   return first <= last ? month >= first && month <= last : month >= first || month <= last;
 }
 
@@ -38,7 +39,7 @@ export function catalogRecipe(food, job) {
 
 export function catalogRecipes(world) {
   return customFoods(world).filter(food => food.active).flatMap(food => [
-    { id: harvest + '-' + food.id, site: food.site, ...catalogRecipe(food, harvest) },
+    ...(food.agriculture ? [] : [{ id: harvest + '-' + food.id, site: food.site, ...catalogRecipe(food, harvest) }]),
     ...(food.preserve ? [{ id: preserve + '-' + food.id, site: 'hall', ...catalogRecipe(food, preserve) }] : []),
   ]);
 }
@@ -47,10 +48,10 @@ export function catalogRecipes(world) {
 // optional preservation recipe. Finished food uses the normal Hall and Storehouse paths.
 export function offerCatalogWork(actor, { world, map }, offer, weary, daylight) {
   for (const food of customFoods(world)) {
-    if (!food.active || food.worker !== actor.id) continue;
+    if (!food.active || (food.agriculture ? !food.preserve || actor.child : food.worker !== actor.id)) continue;
     const { label: harvestLabel } = catalogRecipe(food, harvest);
     const { label: preserveLabel } = catalogRecipe(food, preserve);
-    if (daylight && catalogInSeason(food, world.minute) && catalogSource(map, food.site)
+    if (!food.agriculture && daylight && catalogInSeason(food, world.minute) && catalogSource(map, food.site)
         && world.minute >= (world.catalogHarvests?.[food.id] ?? -Infinity) + food.regrowDays * DAY) {
       // An earlier release can finish a saved delivery. Before pickup it treats a
       // gather at this non-wild site as an empty outing.

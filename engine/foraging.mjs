@@ -4,8 +4,10 @@ import { clearWalk, nearestOnRoads, place, route, touch, walkingSpeed } from './
 import { daylight as sunHours } from './seasons.mjs';
 import { addPlace } from './sites.mjs';
 import { riverEast } from './terrain.mjs';
-import { leatherJobs, provisionJobs, salmonCure } from './commodities.mjs';
+import { leatherJobs, provisionJobs, salmonCure, peddlerTrade } from './commodities.mjs';
 import { salmonSeason } from './salmon.mjs';
+import { shelfReservations } from './skills.mjs';
+import { catalogRecipe, catalogWork } from './custom-commodities.mjs';
 
 export const CAST_MINUTES = provisionJobs.fish.duration;
 export const BAIT_MINUTES = 12;
@@ -37,7 +39,9 @@ export function preparedBatchFits(actor, state, job, includeOtherCooks = true) {
   const target = Math.min(world.capacity.cooked, Math.max(portions + 1, portions * pots));
   const pending = includeOtherCooks ? actors.reduce((total, other) => {
     const action = other.action;
-    if (other === actor || action.kind !== 'work' || action.remaining <= 0 || action.carrying) return total;
+    if (other === actor || action.remaining <= 0 || action.carrying) return total;
+    if (action.kind === 'skillWork' && action.benefit?.output === 'cooked') return total + action.benefit.quantity * (action.batches ?? 1);
+    if (action.kind !== 'work') return total;
     return total + (forageJobs[action.job]?.makes?.cooked ?? 0);
   }, 0) : 0;
   return world.supplies.cooked + pending + portions <= target;
@@ -45,21 +49,38 @@ export function preparedBatchFits(actor, state, job, includeOtherCooks = true) {
 
 // Salt fish and smoked meat compete for the same shelf. A load on the
 // road holds its place until delivery, including across a save and reload.
-export function preservedRoom({ world, actors }, includeCooks = false) {
+export function preservedRoom({ world, actors }, includeCooks = false, owner, except) {
   let room = world.capacity.preserved - world.supplies.preserved;
-  for (const { action } of actors) {
+  const slots = shelfReservations(world, owner);
+  for (const actor of actors) {
+    if (actor === except) continue;
+    const { action } = actor;
+    if (!action) continue;
     if (action.carrying) room -= action.carrying.preserved ?? 0;
-    else if (includeCooks && action.kind === 'work' && action.remaining > 0) {
-      room -= action.largeCure ? salmonCure.makes.preserved : forageJobs[action.job]?.makes?.preserved ?? 0;
+    else if (includeCooks && action.kind === 'skillWork' && action.remaining > 0 && action.benefit?.output === 'preserved') {
+      const claimed = action.benefit.quantity * (action.batches ?? 1);
+      room -= claimed;
+      const key = action.skill + '/' + action.node;
+      if (slots?.has(key)) slots.set(key, Math.max(0, slots.get(key) - claimed));
+    } else if (includeCooks && action.kind === 'work' && action.remaining > 0) {
+      const item = (slots || owner) && action.catalogTask && catalogWork(world, action);
+      const job = action.largeCure ? salmonCure : item ? catalogRecipe(item, action.catalogTask) :
+        (slots || owner) && action.job === 'trade' ? peddlerTrade : forageJobs[action.job];
+      room -= job?.makes?.preserved ?? 0;
     }
   }
-  return room;
+  if (slots) for (const held of slots.values()) room -= held;
+  return Math.max(0, room);
 }
 
 function unclaimedIngredients(actor, { world, actors }) {
   const remaining = { ...world.supplies };
   for (const other of actors) {
-    if (other === actor || other.action.kind !== 'work' || other.action.remaining <= 0 || other.action.carrying) continue;
+    if (other === actor || other.action.remaining <= 0 || other.action.carrying) continue;
+    if (other.action.kind === 'skillWork' && other.action.benefit?.kind === 'recipe') {
+      for (const [item, count] of Object.entries(other.action.benefit.inputs)) remaining[item] -= count * (other.action.batches ?? 1);
+    }
+    if (other.action.kind !== 'work') continue;
     const job = other.action.job, food = processing[job];
     if (food) remaining[food.input] -= other.action.largeCure ? salmonCure.takes.fish : forageJobs[job].takes[food.input];
   }
@@ -271,7 +292,7 @@ export function advanceForageShift(actor) {
   action.label = 'Fishing from the bank';
 }
 
-export function outingResult(actor, { world, map }, sky) {
+export function outingResult(actor, { world, map, fishingFailureRate = 0 }, sky) {
   const job = actor.action.job;
   if (job !== 'hunt' && job !== 'fish') return;
   let resident = 0;
@@ -281,6 +302,12 @@ export function outingResult(actor, { world, map }, sky) {
     return roll < (sky.snow || sky.rain > 0.5 ? 0.32 : 0.53)
       ? { makes: leatherJobs.hunt.makes, result: 'brought game back from the coppice' }
       : { makes: {}, result: 'searched the coppice and returned empty-handed' };
+  }
+  // Offline stress runs can thin catches without changing the weather,
+  // resident choices, or the village RNG. The salmon draw belongs to the river.
+  if (fishingFailureRate > 0 && hash2(map.seed + 4081, dayOf(world.minute),
+      actor.action.salmonNet ? 0 : resident) < fishingFailureRate) {
+    return { makes: {}, result: actor.action.salmonNet ? 'lifted an empty salmon net' : 'returned without a catch' };
   }
   if (actor.action.salmonNet) {
     // The run belongs to the river, so swapping the fisher cannot reroll it.

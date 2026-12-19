@@ -127,6 +127,18 @@ test('catalog publication validates, audits, rejects stale previews and restores
     assert.equal(active.history[0].operator, 'test-operator');
     assert.equal(active.history[0].restored, 1);
     assert.equal((await pool.query('SELECT state FROM dalecrest.world WHERE id=1')).rows[0].state.supplies[food], 3);
+    const agriculture = (op, payload) => runCatalogCommand(pool, 'agriculture-' + op, payload, 'test-operator');
+    const panel = await agriculture('config');
+    const farm = { expected: panel.revision, catalogRevision: panel.catalogRevision, draft: {...panel.config,enabled:true} };
+    const test = await agriculture('preview',farm);
+    assert.equal((await agriculture('config')).revision,0);
+    assert.equal((await agriculture('publish',{...farm,hash:test.hash,reason:'Planting trial'})).revision,1);
+    const catalog = await runCatalogCommand(pool,'skills-config',{},'test-operator');
+    assert.ok(catalog.benefits.foods.some(item => item.id === 'custom-turnips'));
+    const undo = {expected:1,catalogRevision:3,restore:1};
+    const {hash} = await agriculture('preview',undo);
+    await agriculture('publish',{...undo,hash,reason:'End trial'});
+    assert.equal((await agriculture('config')).config.enabled,false);
   } finally {
     await pool?.end();
     await admin.query('DROP DATABASE IF EXISTS ' + name);

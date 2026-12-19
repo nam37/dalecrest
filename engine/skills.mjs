@@ -1,4 +1,5 @@
 import { skillDefinitions } from './skill-catalog.mjs';
+import { dateOf } from './calendar.mjs';
 
 const DAY = 1440;
 const validId = id => typeof id === 'string' && /^[a-z][a-zA-Z0-9_-]*$/.test(id) && !(id in Object.prototype);
@@ -64,6 +65,24 @@ export const catalogFor = world => indexesFor(world).catalog;
 export const pastimesFor = world => indexesFor(world).pastimes;
 export const skillsOn = world => world?.happenings && world.interests && world.skillsEnabled !== false;
 
+// A reserved portion already on the shelf (or claimed by a cook) counts
+// towards its own quota. Drawing it for a meal releases that slot again.
+export function shelfReservations(world, owner) {
+  if (!skillsOn(world) || !world.skillDefinitions) return;
+  let slots, month;
+  for (const tree of catalogFor(world).values()) for (const node of tree.nodes) {
+    const r = node.benefit?.reservation;
+    if (!r) continue;
+    const key = tree.id + '/' + node.id;
+    if (key !== owner && r.months.includes(month ??= dateOf(world.minute).month))
+      (slots ??= new Map()).set(key, r.portions);
+  }
+  if (slots) for (const batch of world.freshFood?.preserved ?? []) {
+    if (slots.has(batch.recipe)) slots.set(batch.recipe, Math.max(0, slots.get(batch.recipe) - batch.quantity));
+  }
+  return slots;
+}
+
 function evidence(actor, spec) {
   const saved = actor.skillProgress?.[spec.id];
   if (saved) return saved.counts;
@@ -117,6 +136,13 @@ export function nextSteps(spec, next) {
     missing.map(([key, n]) => amount(spec, key, n)).join(', ') + ' to go)');
 }
 
+export function unlockLabels(node) {
+  const b = node.benefit;
+  const labels = node.activity ? [node.activity.label] : [];
+  if (b) labels.push(({ tool: 'Make ', recipe: 'Prepare ', building: 'Propose ' })[b.kind] + b.name);
+  return labels;
+}
+
 export function skillProfile(actor, minute, world) {
   const result = [];
   for (const spec of catalogFor(world).values()) {
@@ -130,7 +156,7 @@ export function skillProfile(actor, minute, world) {
       .map(key => amount(spec, key, counts[key])).join(' · ');
     result.push({ name: spec.name, level, interest: days.size >= 2 ? 'Interested' : curious ? 'Curious' : null,
       evidence: evidence || 'No completed practice yet.',
-      unlocked: spec.nodes.filter(n => n.activity && earned.has(n.id)).map(n => n.activity.label),
+      unlocked: spec.nodes.filter(n => earned.has(n.id)).flatMap(unlockLabels),
       next: nextSteps(spec, next) });
   }
   return result;

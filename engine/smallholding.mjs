@@ -96,9 +96,12 @@ export function farmChoices(actor, { world, actors, map }, offer, weary, dayligh
   if (!daylight || !world.smallholding) return;
   const gardener = actors.find(person => person.id === 'agnes') ?? actors.find(person => person.trade === 'harvest') ?? actors[0];
   const shepherd = actors.find(person => person.id === 'oswin') ?? actors.find(person => person.trade === 'cut') ?? gardener;
-  if (actor !== gardener && actor !== shepherd) return;
+  const shared = world.agriculture?.enabled && world.agriculture.sharedGarden;
+  const gardens = actor === gardener || shared && actor.trade === 'harvest';
+  if (!gardens && actor !== shepherd) return;
   const date = dateOf(world.minute);
-  const choices = Object.entries(farmJobs).filter(([job, spec]) => (spec.site === 'pasture' ? actor === shepherd : actor === gardener)
+  const choices = Object.entries(farmJobs).filter(([job, spec]) => (spec.site === 'pasture' ? actor === shepherd : gardens)
+    && (!shared || !actors.some(other => other !== actor && other.action?.job === job && other.action.remaining > 0 && !other.action.carrying))
     && place(map, farmSites[spec.site].id) && ready(world, job, date));
   const first = choices.reduce((best, entry) => !best || entry[1].score > best[1].score ? entry : best, null);
   for (const [job, spec] of choices) {

@@ -38,6 +38,8 @@ function milestone(name, parent) {
 }
 const references = (node, id) => node.after?.includes(id) || Object.hasOwn(node.needs, id);
 const date = time => new Date(time).toLocaleString();
+const benefitKinds = { recipe: 'Recipe', tool: 'Tool', building: 'Building proposal' };
+const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const hostPoses = { angle: 'fish', whittle: 'carve', stitch: 'weave', pipe: 'music', sing: 'music',
   bowls: 'bowls', herbs: 'herbs', stars: 'stars', play: 'play', dice: 'play' };
 
@@ -104,6 +106,18 @@ export function skillsPanel(api, onExpired) {
   }
 
   function save(test) {
+    const invalidField = editor.querySelector('.sk-benefit input:invalid');
+    if (invalidField) return invalidField.reportValidity();
+    for (const node of skill.nodes) {
+      if (!node.benefit?.reservation) continue;
+      const problem = reservationProblem(node.benefit, reservationRoom(node.benefit));
+      if (problem) {
+        selectNode(node);
+        message.textContent = node.name + ' · ' + problem;
+        editor.querySelector('.sk-benefit input:invalid')?.reportValidity();
+        return;
+      }
+    }
     if (!skill.nodes.every(n => Object.keys(n.needs).length)) {
       const invalid = skill.nodes.find(n => !Object.keys(n.needs).length);
       message.textContent = 'Choose at least one requirement for “' + invalid.name + '”.';
@@ -143,9 +157,18 @@ export function skillsPanel(api, onExpired) {
       ...changes.map(c => el('p', '', c.name + ' · ' + c.kind)),
       ...warnings.map(w => el('p', 'sk-warn', w)),
       el('h3', '', trials.length ? passed + ' of ' + trials.length + ' milestone tests passed' : 'Catalog validated'),
-      note('This rehearsal uses simulated evidence and a willing guest. It leaves the village unchanged.'));
+      note('This rehearsal uses simulated evidence and supplies any guests or equipment needed. It leaves the village unchanged.'));
     for (const t of trials) review.append(el('p', '', (t.passed ? 'Passed' : 'Failed') + ' · ' + t.skill + ' / ' + t.milestone +
       ' · ' + t.steps + (t.steps === 1 ? ' step' : ' steps') + (t.actions.length ? ' · Rehearsed ' + t.actions.join(', ') : '')));
+    if (!restore && data.benefits) {
+      const live = data.definitions.find(s => s.id === skill.id);
+      const benefits = skill.nodes.filter(n => n.benefit);
+      const removed = live?.nodes.filter(n => n.benefit && !benefits.some(m => m.id === n.id)) ?? [];
+      if (benefits.length || removed.length) review.append(el('h3', '', 'Shared benefits'),
+        note('Earning a milestone unlocks work. Publishing creates no goods or buildings.'),
+        ...benefits.map(n => el('p', '', el('strong', '', n.name), ' · ' + describeBenefit(n.benefit))),
+        ...removed.map(n => el('p', 'sk-warn', 'Removed from ' + n.name + ' · ' + n.benefit.name)));
+    }
     review.append(el('h3', '', 'Resident changes (' + impact.length + ')'),
       ...impact.map(i => el('p', '', el('strong', '', i.name + ' · ' + i.skill), ' · ' + i.before + ' → ' + i.after)));
     if (!changes.length) review.append(note('No changes to publish.'));
@@ -262,7 +285,8 @@ export function skillsPanel(api, onExpired) {
     const live = data.definitions.find(s => s.id === skill.id);
     if (d && live) meta.append(fold('Published tree · ' + live.name, ...live.nodes.map(n =>
       el('p', '', [n.name, n.rank, ...Object.entries(n.needs).map(([key, count]) =>
-        count + ' ' + (live.nodes.find(m => m.id === key)?.activity?.label ?? key)), n.activity?.label].filter(Boolean).join(' · ')))));
+        count + ' ' + (live.nodes.find(m => m.id === key)?.activity?.label ?? key)), n.activity?.label,
+        n.benefit && describeBenefit(n.benefit, live)].filter(Boolean).join(' · ')))));
     graph = el('div', 'sk-graph');
     editor = el('section', 'card sk-editor');
     const tree = el('section', 'card sk-tree', el('h2', '', 'Milestones'),
@@ -297,6 +321,7 @@ export function skillsPanel(api, onExpired) {
       card.append(el('small', '', '#' + (index + 1) + (parents.length ? ' · After ' + parents.map(number).join(' + ') : ' · Start')),
         el('strong', '', node.name || 'Untitled'), el('span', '', needs.join(' + ') || 'Choose requirements'));
       if (node.rank || node.activity) card.append(el('small', '', [node.rank, node.activity?.label].filter(Boolean).join(' · ')));
+      if (node.benefit) card.append(el('small', '', benefitKinds[node.benefit.kind] + ' · ' + node.benefit.name));
       (levels[level] ??= el('div', 'sk-level')).append(card);
     }
     graph.replaceChildren(...levels);
@@ -413,8 +438,8 @@ export function skillsPanel(api, onExpired) {
     }
     editor.append(requirements);
     const locked = nodes.filter(n => Object.hasOwn(n.needs, node.id));
-    const template = choice('Unlock', node.activity?.audience ?? '', [
-      ['', 'Rank or milestone only'], ['friend', 'Invite a friend'], ['nearby', 'Gather a nearby audience'],
+    const template = choice('Social activity', node.activity?.audience ?? '', [
+      ['', 'No social activity'], ['friend', 'Invite a friend'], ['nearby', 'Gather a nearby audience'],
     ], audience => {
       if (!audience) delete node.activity;
       else {
@@ -434,6 +459,7 @@ export function skillsPanel(api, onExpired) {
     if (locked.length) editor.append(note('Remove the attendance requirement in ' + locked.map(n => n.name).join(', ') +
       ' before removing this activity.'));
     if (node.activity) editor.append(activityFields(node.activity));
+    if (data.benefits) editor.append(benefitFields(node));
 
     editor.append(check('Announce a practice achievement', Boolean(node.achievement), on => {
       if (on) node.achievement = { text: 'reached a milestone after {practice} sessions.', pride: node.name, hours: 10, notable: 3 };
@@ -450,6 +476,293 @@ export function skillsPanel(api, onExpired) {
       (children.length ? ' To remove this milestone, first unlink it from ' + children.map(n => n.name).join(', ') + '.' : '')));
   }
 
+  // Recipes can refer to this draft and to published benefits in other trees.
+  function benefitOptions(kind, current = skill) {
+    const options = new Map();
+    for (const tree of [current, ...data.definitions.filter(s => s.id !== current.id)]) {
+      tree.nodes.forEach((n, i) => {
+        if (n.benefit?.kind === kind) options.set(tree.id + '/' + n.id,
+          n.benefit.name + ' · ' + tree.name + ' #' + (i + 1));
+      });
+    }
+    return options;
+  }
+
+  function describeBenefit(b, tree = skill) {
+    const title = benefitKinds[b.kind] + ' · ' + b.name;
+    if (b.kind === 'building') return title + ' · Moot vote, then ' + b.wood + ' wood and ' + b.shifts + ' construction shifts';
+    const name = (items, id) => items.find(item => item.id === id)?.name ?? id;
+    const stock = b.kind === 'tool' ? data.benefits.materials : data.benefits.foods;
+    const costs = Object.entries(b.inputs).map(([id, amount]) => amount + ' × ' + name(stock, id));
+    if (b.tool) costs.push('1 use of ' + (benefitOptions('tool', tree).get(b.tool) ?? b.tool));
+    const building = b.building && (benefitOptions('building', tree).get(b.building) ?? b.building);
+    const site = building && !b.upgrade ? building : name(data.places, b.place) + (b.fair ? ' (fair weather only)' : '');
+    const result = b.kind === 'tool' ? '1 tool (' + b.uses + ' uses)' : b.quantity + ' × ' + name(data.benefits.outputs, b.output);
+    const parts = [title, b.minutes + ' min at ' + site, costs.join(' + ') + ' → ' + result];
+    if (b.upgrade) parts.push('Optional workshop at ' + building + ' in any weather, up to ' + b.upgrade.batches +
+      ' batches in ' + b.upgrade.minutes + ' min, full ingredients per batch' + (b.tool ? ', one tool use per batch' : ''));
+    const p = b.policy;
+    if (p) {
+      const triggers = [];
+      if (p.expiresHours != null) triggers.push('any ingredient spoils within ' + p.expiresHours + ' h');
+      if (p.lowWood != null) triggers.push('wood is at or below ' + p.lowWood);
+      if (p.surplus != null) triggers.push('each ingredient has at least ' + p.surplus + ' unclaimed before work' +
+        (p.months?.length ? ' (' + p.months.map(m => monthNames[m - 1]).join(', ') + ' only)' : ''));
+      parts.push('Leave at least ' + p.keep + ' of each ingredient unclaimed after work', 'Start only if ' + triggers.join(' or '));
+    }
+    if (b.reservation) parts.push(reservationSummary(b.reservation));
+    return parts.join(' · ');
+  }
+
+  function reservationSummary({ portions, months, hold }) {
+    return 'Reserve ' + portions + ' storehouse ' + (portions === 1 ? 'slot' : 'slots') +
+      ' for this recipe in ' + months.map(m => monthNames[m - 1]).join(', ') +
+      (hold ? ' · Hold up to ' + hold.portions + ' portions of ' + hold.crop +
+        ' at the hall for ' + hold.minutes + ' min after delivery' : '');
+  }
+
+  const storageCapacity = () => data.benefits.outputs.find(o => o.id === 'preserved').capacity;
+
+  function reservationRoom(b) {
+    const room = Array(monthNames.length).fill(storageCapacity());
+    for (const tree of [skill, ...data.definitions.filter(s => s.id !== skill.id)]) {
+      for (const { benefit } of tree.nodes) {
+        const r = benefit?.reservation;
+        if (!r || benefit === b) continue;
+        for (const month of r.months) room[month - 1] -= r.portions;
+      }
+    }
+    return room;
+  }
+
+  function reservationProblem(b, room) {
+    const { portions, months } = b.reservation;
+    if (!months.length) return 'Choose at least one month or turn off the reservation.';
+    if (!Number.isInteger(portions) || portions < Math.max(1, b.quantity))
+      return 'Reserve whole slots for at least one batch.';
+    const conflicts = months.filter(m => portions > room[m - 1]);
+    if (conflicts.length) return 'Too few slots available in ' +
+      conflicts.map(m => monthNames[m - 1] + ' (' + room[m - 1] + ' available)').join(', ') + '.';
+    return '';
+  }
+
+  function reservationFields(b, quantity) {
+    const r = b.reservation;
+    const box = group('Seasonal storage', check('Reserve storehouse space', Boolean(r), on => {
+      if (on) b.reservation = { portions: Math.max(1, b.quantity), months: [] };
+      else delete b.reservation;
+      updateEditor();
+    }), note('Other jobs leave room for this recipe. Its stored portions count towards the reservation. This never removes food, blocks storehouse withdrawals or adds capacity.'));
+    if (!r) return box;
+    const room = reservationRoom(b);
+    const capacity = storageCapacity();
+    const slots = numeric('Reserved slots', r, 'portions', 1, capacity);
+    const input = slots.querySelector('input');
+    const preview = note('');
+    preview.setAttribute('aria-live', 'polite');
+    const months = el('div', 'sk-months sk-reservation');
+    function refresh() {
+      input.min = Math.max(1, b.quantity);
+      input.max = Math.min(capacity, ...r.months.map(m => room[m - 1]));
+      const problem = reservationProblem(b, room);
+      months.querySelector('input').setCustomValidity(r.months.length ? '' : problem);
+      input.setCustomValidity(r.months.length ? problem : '');
+      preview.className = problem ? 'sk-warn' : 'sk-note';
+      preview.textContent = problem || reservationSummary(r);
+    }
+    monthNames.forEach((month, i) => {
+      const label = check(month, r.months.includes(i + 1), on => {
+        r.months = on ? [...r.months, i + 1].sort((a, b) => a - b) : r.months.filter(m => m !== i + 1);
+        edit();
+        refresh();
+      });
+      label.append(el('small', '', room[i] + ' available'));
+      months.append(label);
+    });
+    slots.oninput = quantity.oninput = refresh;
+    box.append(slots, group('Reservation months',
+      note('Reserve at least one batch. Each month shows how many of the ' + capacity + ' slots remain after other recipes in this draft and other published trees.'),
+      months), preview);
+    const crops = data.benefits.foods.filter(item => item.holdable && Object.hasOwn(b.inputs, item.id));
+    if (crops.length) {
+      box.append(check('Hold fresh crops at the hall', Boolean(r.hold), on => {
+        if (on) r.hold = { crop: crops[0].id, portions: b.inputs[crops[0].id], minutes: 120 };
+        else delete r.hold;
+        updateEditor();
+      }));
+      if (r.hold) {
+        const h = r.hold, crop = crops.find(item => item.id === h.crop);
+        const settings = fields(numeric('Fresh portions', h, 'portions', b.inputs[h.crop], crop.capacity),
+          numeric('Hold minutes', h, 'minutes', 1, 360));
+        settings.classList.add('sk-hold');
+        settings.oninput = refresh;
+        box.append(choice('Crop', h.crop, crops.map(item => [item.id, item.name]), id => {
+          h.crop = id;
+          h.portions = b.inputs[id];
+          updateEditor();
+        }), settings, note('During reservation months, delay routine larder trips for this crop. People can still eat it at the hall or take it home for a child short of breakfast. Each delivery has its own timer.'));
+      }
+    }
+    refresh();
+    return box;
+  }
+
+  function preservationFields(b) {
+    const p = b.policy;
+    const box = group('When to preserve', check('Smart preservation', Boolean(p), on => {
+      if (on) b.policy = { keep: 1, expiresHours: 12 };
+      else delete b.policy;
+      updateEditor();
+    }));
+    if (!p) {
+      box.append(note('Enable to reserve ingredients and choose when residents should make this recipe.'));
+      return box;
+    }
+    box.append(numeric('Keep per ingredient', p, 'keep', 0, 7),
+      note('Always leave this many units of each ingredient unclaimed after work. Choose at least one condition below. Any one can start a shift.'));
+    for (const [key, label, unit, min, max, initial] of [
+      ['expiresHours', 'Use food before it spoils', 'Hours left', 1, 72, 12],
+      ['lowWood', 'Save firewood', 'Wood at or below', 0, 32, 4],
+      ['surplus', 'Preserve surplus', 'Minimum per ingredient', 1, 22, 4],
+    ]) {
+      const active = Object.hasOwn(p, key);
+      const line = fields(check(label, active, on => {
+        if (on) p[key] = initial;
+        else {
+          delete p[key];
+          if (key === 'surplus') delete p.months;
+        }
+        updateEditor();
+      }));
+      if (active) line.append(numeric(unit, p, key, min, max));
+      box.append(line);
+    }
+    if (!['expiresHours', 'lowWood', 'surplus'].some(key => Object.hasOwn(p, key))) {
+      const warning = 'Choose a condition or turn off smart preservation.';
+      box.append(el('p', 'sk-warn', warning));
+      box.querySelector('.sk-fields input[type=checkbox]').setCustomValidity(warning);
+    }
+    if (Object.hasOwn(p, 'expiresHours')) box.append(note('One ingredient near expiry is enough, in any month.'));
+    if (Object.hasOwn(p, 'surplus')) box.append(group('Surplus months',
+      note('Count unclaimed units of each ingredient before work. Leave all months unchecked for year-round surplus. Other conditions apply all year.'),
+      el('div', 'sk-months', ...monthNames.map((month, i) => check(month, p.months?.includes(i + 1), on => {
+        const months = new Set(p.months);
+        if (on) months.add(i + 1);
+        else months.delete(i + 1);
+        if (months.size) p.months = [...months].sort((a, b) => a - b);
+        else delete p.months;
+        edit();
+      })))));
+    return box;
+  }
+
+  function benefitFields(node) {
+    const { materials, foods, outputs } = data.benefits;
+    const b = node.benefit;
+    const box = group('Shared benefit', choice('Benefit type', b?.kind ?? '', [['', 'None'], ...Object.entries(benefitKinds)], kind => {
+      const name = node.name;
+      if (!kind) delete node.benefit;
+      else if (kind === 'building') node.benefit = { kind, name, wood: 4, shifts: 6 };
+      else {
+        const stock = kind === 'tool' ? materials : foods;
+        node.benefit = { kind, name, place: data.places[0].id, minutes: 30, inputs: { [stock[0].id]: 1 },
+          ...(kind === 'tool' ? { uses: 5 } : { output: outputs[0].id, quantity: 1 }) };
+      }
+      updateEditor();
+    }));
+    box.className = 'sk-benefit';
+    if (!b) return box;
+    box.append(textField('Benefit name', b, 'name', 60));
+    if (b.kind === 'building') {
+      box.append(note('Residents can propose this project at the moot. A successful vote opens construction. Recipes can use the building only when work is complete.'),
+        fields(numeric('Wood', b, 'wood', 1, 12), numeric('Construction shifts', b, 'shifts', 2, 40)));
+      return box;
+    }
+    const options = items => items.map(item => [item.id, item.name]);
+    const recipe = b.kind === 'recipe';
+    function inputsChanged() {
+      if (b.reservation?.hold && !Object.hasOwn(b.inputs, b.reservation.hold.crop)) delete b.reservation.hold;
+      updateEditor();
+    }
+    const stock = recipe ? foods : materials;
+    const ids = Object.keys(b.inputs);
+    const available = item => !Object.hasOwn(b.inputs, item.id);
+    const limit = id => Math.min(8, stock.find(item => item.id === id).capacity);
+    const total = () => Object.values(b.inputs).reduce((sum, n) => sum + n, 0);
+    const site = choice('Work site', b.place, options(data.places), id => { b.place = id; edit(); });
+    site.querySelector('select').disabled = Boolean(b.building && !b.upgrade);
+    const minutes = numeric('Work minutes', b, 'minutes', 5, 120);
+    box.append(note('Earning this milestone gives no goods. Residents must spend the listed supplies and time to complete the work.'),
+      fields(site, minutes));
+    const costs = group(recipe ? 'Food per batch' : 'Materials per tool');
+    for (const id of ids) {
+      const item = choice(recipe ? 'Ingredient' : 'Material', id, options(stock.filter(s => s.id === id || available(s))), next => {
+        b.inputs = Object.fromEntries(ids.map(key => key === id
+          ? [next, Math.min(b.inputs[id] ?? 1, limit(next))] : [key, b.inputs[key]]));
+        inputsChanged();
+      });
+      const line = row(item, numeric('Amount', b.inputs, id, 1, limit(id)));
+      line.classList.add('sk-cost');
+      if (ids.length > 1) line.append(button('Remove input', () => { delete b.inputs[id]; inputsChanged(); }));
+      costs.append(line);
+    }
+    const next = stock.find(available);
+    if (next && ids.length < 3) costs.append(button('Add input', () => { b.inputs[next.id] = 1; updateEditor(); }));
+    box.append(costs);
+    if (!recipe) {
+      box.append(numeric('Uses per tool', b, 'uses', 1, 50));
+      return box;
+    }
+    const maxYield = () => Math.min(total(), outputs.find(o => o.id === b.output).capacity);
+    const quantity = numeric('Yield per batch', b, 'quantity', 1, maxYield());
+    const refreshLimit = () => {
+      quantity.querySelector('input').max = maxYield();
+      const hold = b.reservation?.hold;
+      if (hold) box.querySelector('.sk-hold input').min = b.inputs[hold.crop];
+    };
+    costs.oninput = refreshLimit;
+    box.append(fields(choice('Output', b.output, options(outputs), id => {
+      b.output = id;
+      if (id !== 'preserved') delete b.reservation;
+      updateEditor();
+    }), quantity),
+      note('Yield cannot exceed the input count or storage capacity.'));
+    for (const kind of ['tool', 'building']) {
+      const choices = benefitOptions(kind);
+      if (b[kind] && !choices.has(b[kind])) {
+        choices.set(b[kind], 'Missing · ' + b[kind]);
+        box.append(el('p', 'sk-warn', 'Choose a different ' + kind + ' or clear the missing requirement.'));
+      }
+      box.append(choice(kind === 'building' && b.upgrade ? 'Optional building' : 'Required ' + kind, b[kind] ?? '', [['', 'None'], ...choices], key => {
+        if (key) b[kind] = key;
+        else {
+          delete b[kind];
+          if (kind === 'building') delete b.upgrade;
+        }
+        updateEditor();
+      }));
+    }
+    if (b.building) box.append(check('Use building as an optional workshop', Boolean(b.upgrade), on => {
+      if (on) b.upgrade = { minutes: Math.max(5, Math.ceil(b.minutes / 2)), batches: 2 };
+      else delete b.upgrade;
+      updateEditor();
+    }));
+    if (b.upgrade) {
+      const duration = numeric('Workshop minutes', b.upgrade, 'minutes', 5, b.minutes);
+      minutes.oninput = () => { duration.querySelector('input').max = b.minutes; };
+      box.append(fields(duration, numeric('Maximum batches per shift', b.upgrade, 'batches', 1, 4)),
+        note('A usable workshop runs in any weather. Each batch costs the listed ingredients and one use of any required tool. Without the workshop, residents make one batch at the ordinary site.'));
+    } else box.append(note('Each batch spends one use of the selected tool. A required building replaces the work site and must be finished first.'));
+    if (!b.building || b.upgrade) box.append(check('Fair weather only at the work site', Boolean(b.fair), on => {
+      if (on) b.fair = true;
+      else delete b.fair;
+      edit();
+    }));
+    box.append(preservationFields(b));
+    if (b.output === 'preserved') box.append(reservationFields(b, quantity));
+    return box;
+  }
+
   function activityFields(a) {
     const pick = (label, key, options) => choice(label, a[key], options, value => { a[key] = value; edit(); });
     a.evidence ??= ['demonstration', 'demonstrations'];
@@ -464,5 +777,12 @@ export function skillsPanel(api, onExpired) {
       fields(textField('Credit (singular)', a.evidence, 0), textField('Credit (plural)', a.evidence, 1)));
   }
 
-  return { clear, open: () => { if (!data) return load(); } };
+  return {
+    clear,
+    open: () => { if (!data) return load(); },
+    foodsChanged() {
+      if (dirty || busy) message.textContent = 'The food catalog changed. Save your work and reload to see the latest recipe ingredients.';
+      else clear();
+    },
+  };
 }

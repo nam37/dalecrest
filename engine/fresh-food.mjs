@@ -1,6 +1,6 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
 import { commodities, wildFoodCommodities } from './commodities.mjs';
-import { customFood } from './custom-commodities.mjs';
+import { customFood, CUSTOM_PREFIX } from './custom-commodities.mjs';
 
 export { FRESH_LIFE } from './commodities.mjs';
 const produce = ['peas', 'apples', ...Object.keys(wildFoodCommodities).filter(id => commodities[id].hungerRelief != null)];
@@ -10,6 +10,12 @@ export const hallFoodNames = { ...Object.fromEntries(['cooked', 'fish', 'peas', 
 const LIFE = Object.fromEntries(['fish', 'game', 'meat', 'mutton', ...produce].map(id => [id, commodities[id].freshMinutes]));
 const TRACKED = [...Object.keys(LIFE), 'cooked', 'preserved'];
 export const larderFoods = [...Object.keys(produceFoods), 'preserved'];
+// Include crops already brought home, even after a change to the collection policy.
+export function cottageFoods(cottage) {
+  if (!cottage?.produce) return larderFoods;
+  const extra = Object.keys(cottage.produce).filter(item => item.startsWith(CUSTOM_PREFIX));
+  return extra.length ? [...larderFoods, ...extra] : larderFoods;
+}
 const UNKNOWN = { unknown: 1 };
 
 export const batchTotal = batches => (batches || []).reduce((total, batch) => total + batch.quantity, 0);
@@ -21,11 +27,12 @@ export function cottageBatches(cottage, item, create = false) {
 }
 
 export function larderFoodStock(cottage) {
-  return Object.fromEntries(larderFoods.map(item => [item, batchTotal(cottageBatches(cottage, item))])
+  return Object.fromEntries(cottageFoods(cottage).map(item => [item, batchTotal(cottageBatches(cottage, item))])
     .filter(([, total]) => total > 0));
 }
 
 export function larderFoodWords(item, count) {
+  if (item.startsWith(CUSTOM_PREFIX)) item = item.slice(CUSTOM_PREFIX.length).replaceAll('-', ' ');
   if (item === 'apples') return count + (count === 1 ? ' apple' : ' apples');
   const measure = Object.hasOwn(forageNames, item) ? 'handful' : 'portion';
   return count + ' ' + measure + (count === 1 ? '' : 's') + ' of ' + (item === 'preserved' ? 'preserved food' : item);
@@ -48,13 +55,13 @@ function sameMix(a, b) {
   return Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([source, share]) => b[source] === share);
 }
 
-export function putFoodBatch(batches, quantity, origins, expires) {
+export function putFoodBatch(batches, quantity, origins, expires, recipe) {
   if (!quantity) return;
   const last = batches.at(-1);
-  if (last && last.expires === expires && sameMix(last.origins, origins)) {
+  if (last && last.recipe === recipe && last.expires === expires && sameMix(last.origins, origins)) {
     last.quantity += quantity;
   } else {
-    batches.push({ quantity, ...(expires != null && { expires }), ...(origins && { origins }) });
+    batches.push({ quantity, ...(expires != null && { expires }), ...(origins && { origins }), ...(recipe && { recipe }) });
   }
 }
 
@@ -78,10 +85,10 @@ export function takeFoodBatches(batches, quantity, destination, extraLife = 0) {
   return amounts;
 }
 
-export function addStock(world, item, quantity, origins) {
+export function addStock(world, item, quantity, origins, recipe) {
   world.supplies[item] += quantity;
   const batches = world.freshFood?.[item];
-  if (batches) putFoodBatch(batches, quantity, origins, expiry(world, item));
+  if (batches) putFoodBatch(batches, quantity, origins, expiry(world, item), recipe);
 }
 
 export function takeStock(world, item, quantity, destination, extraLife = 0) {

@@ -9,6 +9,28 @@ import { residentActivity, residentPose, toolFor } from './public/resident-pose.
 const november = day => (92 + day - 1) * 1440 + 720;
 const netId = 'work:fish:fishing-bank:net';
 
+test('offline fishing loss can only remove catches, keeps the net shared and leaves hunting alone', () => {
+  const state = createVillage(), { world, actors: [a, b] } = state;
+  const stressed = { ...state, fishingFailureRate: 0.5 };
+  const results = new Set();
+  for (let day = 0; day < 365; day++) {
+    world.minute = november(day);
+    a.action = { job: 'hunt' };
+    assert.deepEqual(outingResult(a, stressed, {}), outingResult(a, state, {}));
+    for (const salmonNet of [false, true]) {
+      a.action = b.action = { job: 'fish', salmonNet };
+      const normal = outingResult(a, state, {}).makes.fish ?? 0;
+      const catchNow = actor => outingResult(actor, stressed, {}).makes.fish ?? 0;
+      const actual = catchNow(a);
+      assert.ok(actual === 0 || actual === normal);
+      assert.equal(actual, catchNow(a));
+      if (salmonNet) assert.equal(actual, catchNow(b));
+      if (normal) results.add(salmonNet + '/' + Boolean(actual));
+    }
+  }
+  assert.equal(results.size, 4);
+});
+
 test('the shared net opens after Martinmas through Christmas, with snow and shelf limits', () => {
   const state = createVillage(), { world, actors: [actor] } = state;
   function offered(day, snow = 0, light = true) {

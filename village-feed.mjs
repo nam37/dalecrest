@@ -24,8 +24,8 @@ export function publicResident(actor, world) {
     const interests = pastimeProfile(actor.interestHistory, world.minute);
     if (interests.length) shown.interests = interests;
   }
-  if (shown.action?.leadNote) {
-    const { leadNote, ...action } = shown.action;
+  if (shown.action?.leadNote || shown.action?.benefit) {
+    const { leadNote, benefit, ...action } = shown.action;
     shown.action = action;
   }
   if (Array.isArray(actor.memories)) shown.memories = actor.memories.slice(-SHOWN_MEMORIES);

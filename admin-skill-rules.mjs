@@ -1,12 +1,27 @@
 // Only data supported by a known simulation mechanic may enter the world.
 import { compileSkills } from './engine/skills.mjs';
 import { PASTIMES } from './engine/pastimes.mjs';
+import { commodities } from './engine/commodities.mjs';
+import { produceFoods } from './engine/fresh-food.mjs';
 
+const stock = ids => ids.map(id => ({ id, name: commodities[id].name, capacity: commodities[id].capacity }));
+export const benefits = {
+  materials: stock(['wood', 'willow', 'leather', 'cloth']),
+  foods: stock(['peas', 'apples', 'fish', 'meat', 'mutton', 'bilberries', 'hazelnuts'])
+    .map(food => ({ ...food, holdable: Object.hasOwn(produceFoods, food.id) })),
+  outputs: stock(['preserved', 'cooked']),
+};
+
+export function benefitsFor(world) {
+  const additions = Object.values(world?.customCommodities ?? {}).filter(f => f.active)
+    .map(({id,name,capacity}) => ({id,name,capacity,holdable:false}));
+  return { ...benefits, foods:[...benefits.foods,...additions] };
+}
 export const poses = ['music', 'dance', 'listen', 'watch', 'speak', 'carve', 'play', 'bowls', 'fish', 'weave', 'herbs', 'stars'];
 export const pastimes = Object.entries(PASTIMES).map(([id, p]) => ({
   id, name: p.label, finished: ['whittle', 'stitch'].includes(id),
 }));
-export const places = map => map.places.filter(p => p.stage === 2 && ['green', 'well', 'field', 'wood', 'fishing', 'garden', 'orchard', 'pasture'].includes(p.kind))
+export const places = map => map.places.filter(p => p.stage === 2 && ['green', 'well', 'field', 'wood', 'fishing', 'garden', 'orchard', 'pasture', 'hall'].includes(p.kind))
   .map(({ id, name }) => ({ id, name }));
 
 export function check(ok, message, status = 400) {
@@ -25,6 +40,88 @@ function text(value, label, max = 100) {
     label + ' needs plain text of 1–' + max + ' characters.');
 }
 const between = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+const validMonths = months => Array.isArray(months) && between(months.length, 1, 12) &&
+  new Set(months).size === months.length && months.every(month => between(month, 1, 12));
+
+function recipeOptions(b, label, foods) {
+  if ('reservation' in b) {
+    fields(b.reservation, ['portions', 'months', 'hold'], 'shelf reservation');
+    const { portions, months } = b.reservation;
+    check(b.output === 'preserved', label + ' can reserve shelves only for preserved food.');
+    check(between(portions, b.quantity, commodities.preserved.capacity),
+      label + ' must reserve at least one batch and at most ' + commodities.preserved.capacity + ' portions.');
+    check(validMonths(months), label + ' needs distinct reservation months from 1 to 12.');
+    if ('hold' in b.reservation) {
+      const hold = b.reservation.hold;
+      fields(hold, ['crop', 'portions', 'minutes'], 'fresh crop hold');
+      check(typeof hold.crop === 'string' && Object.hasOwn(b.inputs, hold.crop) &&
+        Object.hasOwn(produceFoods, hold.crop), label + ' needs a fresh crop from the recipe for a hold.');
+      check(between(hold.portions, b.inputs[hold.crop], commodities[hold.crop].capacity) &&
+        between(hold.minutes, 1, 360), label + ' needs at least one batch of the crop within storage limits and a hold of 1–360 minutes.');
+    }
+  }
+  if ('fair' in b) check(typeof b.fair === 'boolean', label + ' needs a true or false fair-weather setting.');
+  if ('upgrade' in b) {
+    fields(b.upgrade, ['minutes', 'batches'], 'workshop upgrade');
+    check(b.building && between(b.upgrade.minutes, 5, b.minutes) && between(b.upgrade.batches, 1, 4),
+      label + ' needs a workshop, 5–' + b.minutes + ' minutes and 1–4 batches for its upgrade.');
+  }
+  if (!('policy' in b)) return;
+  const p = b.policy;
+  fields(p, ['keep', 'expiresHours', 'lowWood', 'surplus', 'months'], 'recipe policy');
+  check(between(p.keep, 0, 7), label + ' must keep 0–7 portions of each ingredient.');
+  check('expiresHours' in p || 'lowWood' in p || 'surplus' in p, label + ' needs at least one recipe trigger.');
+  if ('expiresHours' in p) {
+    check(between(p.expiresHours, 1, 72), label + ' needs an expiry window of 1–72 hours.');
+    check('lowWood' in p || 'surplus' in p || p.expiresHours * 60 > b.minutes,
+      label + ' needs time to finish before ingredients expire.');
+  }
+  if ('lowWood' in p) check(between(p.lowWood, 0, 32), label + ' needs a wood threshold of 0–32.');
+  if ('surplus' in p) check(between(p.surplus, 1, 22), label + ' needs a surplus threshold of 1–22.');
+  if ('months' in p) {
+    check(p.surplus && validMonths(p.months),
+      label + ' needs a surplus trigger and distinct months from 1 to 12.');
+  }
+  for (const [id, n] of Object.entries(b.inputs)) {
+    const item = foods.find(food => food.id === id);
+    check(n + p.keep <= item.capacity && (p.surplus ?? 0) <= item.capacity,
+      label + ' needs a reserve and surplus that fit storage for ' + item.name + '.');
+  }
+}
+
+function benefit(b, sites, label, world) {
+  check(object(b) && ['building', 'recipe', 'tool'].includes(b.kind), label + ' needs a supported benefit.');
+  text(b.name, 'Benefit name', 60);
+  if (b.kind === 'building') {
+    fields(b, ['kind', 'name', 'wood', 'shifts'], 'building proposal');
+    check(between(b.wood, 1, 12) && between(b.shifts, 2, 40), label + ' needs 1–12 wood and 2–40 shifts.');
+    return;
+  }
+  const tool = b.kind === 'tool';
+  fields(b, ['kind', 'name', 'place', 'minutes', 'inputs', ...(tool ? ['uses'] :
+    ['output', 'quantity', 'tool', 'building', 'fair', 'upgrade', 'policy', 'reservation'])], b.kind);
+  check(sites.some(s => s.id === b.place) && between(b.minutes, 5, 120), label + ' needs a work site and 5–120 minutes.');
+  const allowed = tool ? benefits.materials : benefitsFor(world).foods;
+  fields(b.inputs, allowed.map(c => c.id), 'inputs');
+  check(between(Object.keys(b.inputs).length, 1, 3), label + ' needs 1–3 different inputs.');
+  let total = 0;
+  for (const [id, quantity] of Object.entries(b.inputs)) {
+    const item = allowed.find(c => c.id === id);
+    const max = Math.min(8, item.capacity);
+    check(between(quantity, 1, max), label + ' needs 1–' + max + ' units of ' + item.name + '.');
+    total += quantity;
+  }
+  if (tool) return check(between(b.uses, 1, 50), label + ' needs 1–50 uses.');
+  const output = benefits.outputs.find(c => c.id === b.output);
+  check(output && between(b.quantity, 1, Math.min(total, output.capacity)),
+    label + ' needs a supported food yield within input and storage limits.');
+  recipeOptions(b, label, allowed);
+  for (const kind of ['tool', 'building']) {
+    if (b[kind] === undefined) continue;
+    const parts = typeof b[kind] === 'string' ? b[kind].split('/') : [];
+    check(parts.length === 2 && parts.every(validId), label + ' needs a valid ' + kind + ' reference.');
+  }
+}
 
 function activity(a, sites, label) {
   fields(a, ['audience', 'place', 'reach', 'warmth', 'label', 'doing', 'join', 'pose', 'guestPose', 'hours',
@@ -47,7 +144,7 @@ function activity(a, sites, label) {
   }
 }
 
-export function validateDefinition(spec, sites) {
+export function validateDefinition(spec, sites, world) {
   fields(spec, ['id', 'name', 'pastime', 'practice', 'legacyCounter', 'nodes'], 'skill');
   check(validId(spec.id), 'Use a skill ID beginning with a lowercase letter, up to 40 characters.');
   text(spec.name, 'Skill name', 60);
@@ -67,7 +164,7 @@ export function validateDefinition(spec, sites) {
   const ranks = ['Hobbyist', 'Skilled', 'Mastered'];
   let rank = -1;
   for (const n of spec.nodes) {
-    fields(n, ['id', 'name', 'rank', 'after', 'needs', 'activity', 'achievement'], 'milestone');
+    fields(n, ['id', 'name', 'rank', 'after', 'needs', 'activity', 'achievement', 'benefit'], 'milestone');
     text(n.name, 'Milestone name', 60);
     check(validId(n.id) && !seen.has(n.id) && !['practice', 'finished'].includes(n.id), 'Use unique milestone IDs. Practice and finished are reserved.');
     if (n.after !== undefined) check(Array.isArray(n.after) && n.after.every(id => seen.has(id)) && new Set(n.after).size === n.after.length,
@@ -83,6 +180,7 @@ export function validateDefinition(spec, sites) {
       check(i >= 0 && i >= rank, 'Put ranks in ascending order from Hobbyist to Skilled to Mastered.');
       rank = i;
     }
+    if (n.benefit !== undefined) benefit(n.benefit, sites, n.name, world);
     if (n.activity != null) {
       activity(n.activity, sites, n.name);
       activities.add(n.id);
@@ -107,4 +205,19 @@ export function validateCatalog(definitions) {
   check(new Set(definitions.map(d => d.name.trim().toLowerCase())).size === definitions.length, 'Each skill needs a distinct name.');
   try { compileSkills(definitions); }
   catch (error) { check(false, error.message); }
+  // Recipes may depend on another maker's tree. Check the entire proposed
+  // revision, including unchanged recipes that an edit might strand.
+  const kinds = new Map(definitions.flatMap(s => s.nodes.map(n => [s.id + '/' + n.id, n.benefit?.kind])));
+  const reserved = Array(13).fill(0);
+  for (const spec of definitions) for (const { benefit: b } of spec.nodes) {
+    if (b?.kind !== 'recipe') continue;
+    for (const month of b.reservation?.months ?? []) {
+      reserved[month] += b.reservation.portions;
+      check(reserved[month] <= commodities.preserved.capacity,
+        'Shelf reservations for month ' + month + ' exceed ' + commodities.preserved.capacity + ' portions.');
+    }
+    for (const kind of ['tool', 'building']) {
+      if (b[kind] !== undefined) check(kinds.get(b[kind]) === kind, b.name + ' requires a published ' + kind + ' or one in this tree.');
+    }
+  }
 }

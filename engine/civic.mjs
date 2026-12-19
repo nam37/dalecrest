@@ -9,12 +9,15 @@ import { breadJobs } from './commodities.mjs';
 import { signRoll } from './schooldays.mjs';
 import { witnessProposal } from './civic-news.mjs';
 import { weatherAt } from './seasons.mjs';
+import { dateOf } from './calendar.mjs';
+import { approvals, farmOutlook, roomForField } from './farm-outlook.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
 import { daysWaiting, moveLodgersIn, needsSpare, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { ALEHOUSE_MOTION, enactAlehouseTrial, viableAlehouseMotion } from './alehouse.mjs';
 
 // Shifts of labour and bundles of wood each kind of work needs.
 export const WORKS = {
+  workshop: { crew: 3 }, // The motion records the name and bill the village votes on.
   cottage: { need: 22, wood: 10, crew: 3, a: 'a cottage', the: 'the cottage' },
   field: { need: 16, wood: 0, crew: 4, a: 'a new field', the: 'the new field' },
   granary: { need: 30, wood: 12, crew: 4, a: 'a granary', the: 'the granary' },
@@ -93,8 +96,11 @@ export function concerns(actor, state) {
   }
   const farms = actor.trade === 'harvest' || actor.trade === 'mill';
   // Farmers ask for land before the village outgrows it; everyone asks once the stores run short.
-  if (world.strain.grain >= 2) add('field', (farms ? 68 : 40) + world.strain.grain * 4, 'that the strips cannot feed ' + pop + ' mouths');
-  else if (fieldsFeed(map) < pop + 1) add('field', farms ? 60 : 28, 'that the strips are stretched to feed ' + pop + ' and could not feed one more');
+  if (!world.agriculture?.enabled || roomForField(state)) {
+    if (world.strain.grain >= 2) add('field', (farms ? 68 : 40) + world.strain.grain * 4, 'that the strips cannot feed ' + pop + ' mouths');
+    else if (fieldsFeed(map) < pop + 1) add('field', farms ? 60 : 28, 'that the strips are stretched to feed ' + pop + ' and could not feed one more');
+    else if (world.agriculture?.enabled && farms && world.fieldEstimate?.canPropose) add('field', 60, world.fieldEstimate.summary);
+  }
   // Whatever is in store when the fields stop growing has to last until the next harvest.
   if (storeDays(world, pop) < 150 && world.supplies.grain >= world.capacity.grain * 0.5) {
     add('granary', farms ? 62 : 30, 'that the barn and granaries cannot see ' + pop + ' people through a winter');
@@ -122,7 +128,7 @@ function siteScore(kind, state, owner, random) {
     const mill = place(map, 'mill');
     return lot => -0.6 * dist(spot(lot), G) - 0.35 * dist(spot(lot), mill.at) + random() * 2;
   }
-  if (kind === 'alehouse') return lot => -dist(spot(lot), G) + (lot.way === 'road' ? 5 : 0) + random() * 2;
+  if (kind === 'alehouse' || kind === 'workshop') return lot => -dist(spot(lot), G) + (lot.way === 'road' ? 5 : 0) + random() * 2;
   // A further well or oven goes where homes are worst served by the ones that exist.
   const same = map.places.filter(p => p.kind === kind);
   let worst = null, far = -1;
@@ -140,6 +146,11 @@ function begin(state, proposal, random, emit) {
   const owner = namedCottage(proposal) ? ownerOf(proposal, state) : null;
   if (kind === 'cottage' && !cottageNeeded(proposal, state)) return null;
   let site, props = { stage: 0, founded: world.minute };
+  if (kind === 'workshop') {
+    const { skillBuilding, name } = proposal.workshop;
+    if (map.places.some(p => p.skillBuilding === skillBuilding)) return null;
+    Object.assign(props, { skillBuilding, name });
+  }
   if (kind === 'field') {
     site = fieldSite(map, random);
     if (!site) return null;
@@ -166,13 +177,19 @@ function begin(state, proposal, random, emit) {
     if (kind === 'well') site = { x: site.x, y: site.y, at: site.at };
   }
   const made = addPlace(map, kind, site, props);
-  const project = { key: proposal.key, kind, id: made.id, need: WORKS[kind].need, wood: WORKS[kind].wood, done: 0, used: 0, since: world.minute, backers: proposal.supporters.slice() };
+  const { need, wood } = proposal.workshop || proposal.clearing || WORKS[kind];
+  const project = { key: proposal.key, kind, id: made.id, need, wood, done: 0, used: 0, since: world.minute, backers: proposal.supporters.slice() };
   if (owner) project.for = owner.id;
+  if (kind === 'field' && (proposal.clearing || world.agriculture?.enabled)) {
+    if (proposal.clearing) project.crew = proposal.clearing.crew;
+    world.fieldApprovals = { year: dateOf(world.minute).year, count: approvals(world) + 1 };
+  }
   world.projects.push(project);
   return project;
 }
 
 function describe(project, state) {
+  if (project.kind === 'workshop') return place(state.map, project.id).name;
   if (project.key === SPARE_COTTAGE) return 'a spare cottage for the next household';
   if (isFamilyCottage(project.key)) return 'a cottage for an arriving family';
   const owner = project.for && state.actors.find(a => a.id === project.for);
@@ -182,6 +199,7 @@ function describe(project, state) {
 const ownerWords = (owner, world) => lodgingFamilyOf(world, owner.id) ? 'the ' + owner.name.split(' ').at(-1) + ' family' : owner.name;
 
 export function agendaTitle(proposal, state) {
+  if (proposal.kind === 'workshop') return proposal.workshop?.name ?? describe(proposal, state);
   if (proposal.kind === ALEHOUSE_MOTION) {
     const venue = place(state.map, proposal.site);
     return 'three weekly hosted evenings at ' + (venue?.name || 'the alehouse');
@@ -203,6 +221,7 @@ function eligible(p, state) {
   const { world, actors } = state;
   if (p.supporters.length < backersNeeded(p, actors) || world.cooldown[p.key] > world.minute) return false;
   if (p.kind === 'cottage' && !cottageNeeded(p, state)) return false;
+  if (p.kind === 'field' && world.agriculture?.enabled && !roomForField(state)) return false;
   if (p.kind === ALEHOUSE_MOTION) return viableAlehouseMotion(p, state);
   if (Object.hasOwn(BYLAWS, p.kind)) return !world.bylaws?.[p.kind] && p.key === p.kind;
   return Object.hasOwn(WORKS, p.kind) && world.projects.length < slots(actors);
@@ -287,6 +306,7 @@ function settleItem(p, state, moot, emit, random) {
     world.bylaws[p.kind] = { adultBread: BYLAWS[p.kind].adultBread, enactedAt: world.minute, mootId: moot.id };
     item.status = 'enacted';
   } else if (world.projects.length >= slots(state.actors)) item.reason = 'all building crews committed';
+  else if (p.kind === 'field' && world.agriculture?.enabled && !roomForField(state)) item.reason = 'the field limit was reached';
   else {
     const backers = votes.filter(b => b.choice === 'support').map(b => b.actorId);
     const project = begin(state, { ...p, supporters: backers }, random, emit);
@@ -420,20 +440,30 @@ export function canAttendMoot(actor, { world: { moot, minute }, map }) {
   return Boolean(path && walkingSegment(actor, path.pts, walkingMinutes).passed === path.pts.length);
 }
 
+const shiftWork = actor => actor.trade === 'mend' ? 1.5 : 1;
+function timberDue(p, actor) {
+  if (p.kind !== 'workshop' && p.kind !== 'field') return p.used < p.wood ? 1 : 0;
+  // A short job can consume several bundles in a shift. Use cumulative
+  // progress so a faster builder and a reloaded save pay the same total.
+  const after = Math.min(p.need, p.done + shiftWork(actor));
+  return Math.max(0, Math.ceil(after * p.wood / p.need) - p.used);
+}
+
 // The agreed work this resident would most readily put a shift into.
 export function buildChoice(actor, state) {
   const { world, actors, map } = state;
   let best = null;
   for (const p of world.projects) {
-    if (p.used < p.wood && world.supplies.wood < 1) continue;
+    if (world.supplies.wood < timberDue(p, actor)) continue;
     // A site only has room for so many hands at once.
-    if (actors.filter(a => a !== actor && a.action.job === 'build' && a.action.target === p.id).length >= WORKS[p.kind].crew) continue;
+    if (actors.filter(a => a !== actor && a.action.job === 'build' && a.action.target === p.id).length >= (p.crew ?? WORKS[p.kind].crew)) continue;
     const score = 36 + (actor.trade === 'mend' ? 16 : 0) + (p.for === actor.id ? 24 : 0) + (p.backers.includes(actor.id) ? 9 : 0)
       + Math.min(10, (world.minute - p.since) / 300);
     if (!best || score > best.score) best = { project: p, score };
   }
   if (!best) return null;
-  const p = best.project, site = place(map, p.id), the = p.for === actor.id ? 'my own cottage' : WORKS[p.kind].the;
+  const p = best.project, site = place(map, p.id);
+  const the = p.for === actor.id ? 'my own cottage' : p.kind === 'workshop' ? site.name : WORKS[p.kind].the;
   best.label = p.kind === 'field' ? 'Clearing ground for ' + site.name : site.stage === 0 ? 'Setting the footings of ' + the : 'Raising ' + the;
   best.reason = 'The moot agreed to ' + (p.kind === 'field' ? 'clear' : 'build') + ' ' + describe(p, state) + ', and '
     + Math.floor(p.done) + ' of ' + p.need + ' shifts are done.';
@@ -488,12 +518,13 @@ export function labour(actor, state, emit) {
   const { world, map } = state;
   const project = world.projects.find(p => p.id === actor.action.target);
   if (!project) return;
-  if (project.used < project.wood) {
-    if (world.supplies.wood < 1) return;
-    world.supplies.wood--;
-    project.used++;
+  const due = timberDue(project, actor);
+  if (due) {
+    if (!(world.supplies.wood >= due)) return;
+    world.supplies.wood -= due;
+    project.used += due;
   }
-  project.done += actor.trade === 'mend' ? 1.5 : 1;
+  project.done += shiftWork(actor);
   if (project.kind === 'cottage') (project.builders ??= {})[actor.id] = actor.arrived ?? 0;
   const site = place(map, project.id);
   const stage = project.done >= project.need ? 2 : project.done >= project.need * 0.35 ? 1 : 0;
@@ -511,6 +542,12 @@ export function dawn(state) {
   const { world, actors, map } = state, pop = actors.length;
   ripen(world, placesOf(map, 'field'), world.minute, world.barleyStrip?.site, map.seed, weatherAt(world.minute, map.seed));
   keepStores(world);
+  if (world.agriculture?.enabled) {
+    const plan = world.agriculture.planning;
+    const { canPropose, summary } = plan.months.includes(dateOf(world.minute).month) && roomForField(state)
+      ? farmOutlook(state) : { canPropose: false };
+    world.fieldEstimate = { day: dateOf(world.minute).villageDay, plan: JSON.stringify(plan), canPropose, summary };
+  }
   const strain = (key, short) => { world.strain[key] = short ? Math.min(6, world.strain[key] + 1) : Math.max(0, world.strain[key] - 0.5); };
   strain('grain', foodDays(world, mouths(state)) < 2);
   strain('bread', world.supplies.bread < pop * 0.5 && world.supplies.flour >= 2 * breadJobs.bake.takes.flour);

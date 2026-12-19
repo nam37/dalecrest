@@ -27,6 +27,22 @@
 .sk-row { flex-wrap: wrap; }
 .sk-row > label, .sk-row > p { flex: 1 1 11rem; }
 .sk-row > label:has(input[type=number]) { flex: 0 0 5rem; }
+.sk-cost { align-items: end; }
+.sk-cost > label:first-child { flex-basis: 8rem; }
+.sk-months { display: grid; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); gap: .7rem; }
+.sk-reservation { grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr)); gap: .4rem; }
+.sk-reservation .sk-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .15rem .45rem;
+  padding: .45rem;
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  cursor: pointer;
+}
+.sk-reservation .sk-check:has(:checked) { border-color: var(--green); background: #edf5ec; }
+.sk-reservation small { grid-column: 1 / -1; color: var(--muted); font-weight: 400; }
+#skills-view .sk-benefit input:invalid { border-color: #b77522; background: #fff6df; }
 #skills-content > .sk-row { align-items: end; }
 .sk-meta { gap: .35rem; }
 .sk-layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: .9rem; align-items: start; }

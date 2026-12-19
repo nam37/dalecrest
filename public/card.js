@@ -205,6 +205,7 @@ const buildingUses = {
   storehouse: 'Residents draw bread and other finished goods here for their households.',
   barn: 'The village keeps barley here. An arriving family can lodge here while it waits for a cottage.',
   granary: 'Adds space to the village’s common barley reserve.',
+  workshop: 'A shared workplace for village crafts.',
   well: 'Water drawn here replenishes the common reserve.',
   orchard: 'Apple trees and, once a stand is built, a pair of straw hives.',
   pasture: 'The shepherd checks the flock and shears the grown sheep in dry weather.',
@@ -279,6 +280,7 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
   if (site.stage < 2) {
     const progress = works ? `${Math.min(works.need, Math.floor(works.done))} of ${works.need} shifts finished` : 'Under construction';
     card.append(el('p', 'map-card-part', progress));
+    if (works?.kind === 'workshop') card.append(el('p', 'map-card-part', works.used + ' of ' + works.wood + ' bundles of wood used'));
     return card;
   }
   if (room) roomDetails(card, room);
@@ -349,6 +351,15 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
     return stats;
   }
   if (rows.length) card.append(statsList(rows));
+  if (site.kind === 'hall') {
+    const tools = Object.values(world.skillTools ?? {});
+    if (tools.length) {
+      const shared = el('details', 'map-card-part craft-stores');
+      shared.append(el('summary', '', 'Shared tools and makers'), statsList(tools.map(tool =>
+        [tool.name, tool.makerName + ' · ' + (tool.uses ? tool.uses + (tool.uses === 1 ? ' use left' : ' uses left') : 'Worn out')])));
+      card.append(shared);
+    }
+  }
   if (site.kind === 'hall' && craftStock(world).length) {
     const materials = el('details', 'map-card-part craft-stores');
     materials.append(el('summary', '', 'Craft supplies and makers'), statsList(craftStock(world)));

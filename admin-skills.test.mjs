@@ -83,6 +83,141 @@ test('the operator schema rejects cycles, unsupported mechanics, impossible acti
   assert.throws(() => validateCatalog([carving, { ...carving, id: 'other' }]), /practice activity/);
 });
 
+const workshop = structuredClone(carving);
+workshop.nodes[0].benefit = { kind: 'tool', name: 'Drying rack', place: 'green', inputs: { wood: 1, willow: 1 }, uses: 4, minutes: 30 };
+workshop.nodes[1].benefit = { kind: 'building', name: 'Drying shed', wood: 5, shifts: 4 };
+workshop.nodes[2].benefit = { kind: 'recipe', name: 'Dried peas', place: 'hall', inputs: { peas: 2 }, minutes: 40,
+  quantity: 2, output: 'preserved', tool: 'whittle/first', building: 'whittle/spoon' };
+const seasonal = structuredClone(workshop);
+test('catalog foods are validated and rehearsed in the publishing village only', () => {
+  const state = createVillage(26111), tree = structuredClone(workshop);
+  const id = 'custom-turnips';
+  state.world.customCommodities = { [id]:{id,name:'Turnips',active:true,capacity:32,freshMinutes:60*1440} };
+  Object.assign(tree.nodes[2].benefit,{inputs:{[id]:2}, policy:{keep:1,surplus:6}});
+  assert.throws(() => validateDefinition(tree,places(state.map)),{status:400});
+  validateDefinition(tree,places(state.map),state.world);
+  assert.ok(trialTree(state.map,tree,[tree],state.world.customCommodities).every(t => t.passed));
+  state.world.customCommodities[id].active = false;
+  assert.throws(() => validateDefinition(tree,places(state.map),state.world),{status:400});
+});
+Object.assign(seasonal.nodes[2].benefit, {
+  fair: true, upgrade: { minutes: 20, batches: 4 },
+  policy: { keep: 2, expiresHours: 6, lowWood: 0, surplus: 12, months: [9, 10] },
+});
+
+test('policy trials prepare eligible food and check ordinary and upgraded shifts within supply limits', () => {
+  const state = createVillage(26111);
+  const before = JSON.stringify(state);
+  for (const policy of [seasonal.nodes[2].benefit.policy, { keep: 0, expiresHours: 1 },
+    { keep: 7, lowWood: 0 }, { keep: 2, surplus: 12, months: [1] }]) {
+    const tree = structuredClone(seasonal);
+    Object.assign(tree.nodes[2].benefit, { policy, inputs: { peas: 2, fish: 3 } });
+    validateDefinition(tree, places(state.map));
+    validateCatalog([tree]);
+    assert.ok(trialTree(state.map, tree).every(t => t.passed), JSON.stringify(policy));
+  }
+  assert.equal(JSON.stringify(state), before);
+});
+
+test('shelf reservations require preserved food, a whole batch and distinct calendar months', () => {
+  const sites = [{ id: 'green' }, { id: 'hall' }];
+  const valid = { portions: 2, months: [8, 9, 10] };
+  for (const [index, patch] of [
+    [0, { reservation: valid }], [1, { reservation: valid }], [2, { output: 'cooked', reservation: valid }],
+    ...[null, {}, { crop: 'fish', minutes: 120, portions: 2 }, { crop: 'apples', minutes: 120, portions: 2 },
+      ...[[0, 4], [361, 4], [60, 1], [60, 17], [60, 2.5]].map(([minutes, portions]) => ({ crop: 'peas', minutes, portions })),
+    ].map(hold => [2, { reservation: { ...valid, hold } }]),
+    ...[null, {}, { ...valid, extra: true },
+      ...[undefined, 0, 1, 2.5, '2', 21].map(portions => ({ ...valid, portions })),
+      ...[undefined, [], [0], [13], [1, 1], ['1'], [1.5], 1].map(months => ({ ...valid, months })),
+    ].map(reservation => [2, { reservation }]),
+  ]) {
+    const tree = structuredClone(workshop);
+    Object.assign(tree.nodes[index].benefit, patch);
+    assert.throws(() => validateDefinition(tree, sites), { status: 400 }, JSON.stringify(patch));
+  }
+});
+
+test('monthly reservations across trees limit upgraded batches and leave their own recipe room', () => {
+  const { map } = createVillage(26111);
+  const tree = structuredClone(seasonal), recipe = tree.nodes[2].benefit;
+  delete recipe.tool;
+  recipe.policy = { keep: 0, surplus: 12, months: [9] };
+  recipe.reservation = { portions: 2, months: [8, 9, 10], hold: { crop: 'peas', portions: 4, minutes: 240 } };
+  const other = { id: 'stitch', name: 'Drying fruit', pastime: 'stitch', nodes: [
+    { id: 'fruit', name: 'Fruit', needs: { practice: 1 }, benefit: {
+      kind: 'recipe', name: 'Dried apples', place: 'hall', inputs: { apples: 1 }, minutes: 20,
+      quantity: 1, output: 'preserved', reservation: { portions: 18, months: [9, 12] },
+    } },
+  ] };
+  const definitions = [tree, other];
+  for (const spec of definitions) validateDefinition(spec, places(map));
+  validateCatalog(definitions);
+  const passes = () => trialTree(map, tree, definitions).every(t => t.passed);
+  assert.ok(passes());
+  const shelves = other.nodes[0].benefit.reservation;
+  shelves.portions = 20;
+  assert.throws(() => validateCatalog(definitions), /month 9/);
+  recipe.reservation.months = [10];
+  validateCatalog(definitions);
+  assert.equal(passes(), false);
+  recipe.policy.months.push(10);
+  assert.ok(passes());
+  recipe.policy = { keep: 0, surplus: 12, months: [9], lowWood: 0 };
+  assert.ok(passes(), 'low wood can trigger preservation outside the surplus season');
+});
+
+test('recipe policies and workshop upgrades reject unsupported, malformed or impossible settings', () => {
+  const sites = [{ id: 'green' }, { id: 'hall' }];
+  for (const patch of [
+    ...[null, {}, { keep: 1 }, { lowWood: 0 }, { keep: -1, lowWood: 0 }, { keep: 8, lowWood: 0 },
+      { keep: 1, lowWood: 33 }, { keep: 1, lowWood: false }, { keep: 0, expiresHours: 0 },
+      { keep: 1, expiresHours: 73 }, { keep: 0, surplus: 0 }, { keep: 0, surplus: 17 },
+      { keep: 0, lowWood: 2, months: [8] }, { keep: 0, lowWood: 0, extra: true },
+      ...[[], [0], [13], [1, 1], ['1'], 1].map(months => ({ keep: 0, surplus: 1, months })),
+    ].map(policy => ({ policy })),
+    { policy: { keep: 7, lowWood: 1 }, inputs: { peas: 1, fish: 6 } },
+    { policy: { keep: 0, expiresHours: 1 }, minutes: 60 },
+    { fair: 1 }, { building: undefined }, { upgrade: null }, { upgrade: { minutes: 5 } },
+    ...[[4, 1], [41, 1], [10, 0], [10, 5], [10, 1.5]].map(([minutes, batches]) => ({ upgrade: { minutes, batches } })),
+  ]) {
+    const tree = structuredClone(seasonal);
+    Object.assign(tree.nodes[2].benefit, patch);
+    assert.throws(() => validateDefinition(tree, sites), { status: 400 }, JSON.stringify(patch));
+  }
+});
+
+test('rehearsing a tool, motion and recipe checks real actions without changing village stores or sites', () => {
+  const state = createVillage(26111);
+  const before = JSON.stringify(state);
+  validateDefinition(workshop, places(state.map));
+  validateCatalog([workshop]);
+  const results = trialTree(state.map, workshop);
+  assert.ok(results.every(t => t.passed));
+  assert.deepEqual(results.slice(0, 3).flatMap(t => t.actions), ['Make Drying rack', 'Propose Drying shed', 'Prepare Dried peas']);
+  assert.equal(JSON.stringify(state), before);
+});
+
+test('benefit rules reject free goods, impossible costs and broken dependencies across trees', () => {
+  for (const [index, patch] of [
+    [0, { uses: 0 }], [0, { inputs: { willow: 3 } }], [0, { inputs: {} }], [0, { inputs: { peas: 2 } }],
+    [0, { place: 'nowhere' }], [0, { name: '<script>' }], [0, { command: 'run' }], [1, { shifts: 1 }],
+    [1, { wood: 0 }], [2, { inputs: { preserved: 1 } }], [2, { inputs: { fish: -1 } }], [2, { minutes: 0 }],
+    [2, { quantity: 3 }], [2, { output: 'bread' }], [2, { tool: 'whittle/spoon' }], [2, { building: 'missing/place' }],
+  ]) {
+    const tree = structuredClone(workshop);
+    Object.assign(tree.nodes[index].benefit, patch);
+    assert.throws(() => {
+      validateDefinition(tree, [{ id: 'green' }, { id: 'hall' }]);
+      validateCatalog([tree]);
+    }, { status: 400 });
+  }
+  const maker = { ...workshop, nodes: workshop.nodes.slice(0, 2) };
+  const cook = { id: 'cook', name: 'Cook', pastime: 'stitch', nodes: [{ ...workshop.nodes[2], after: [] }] };
+  validateCatalog([maker, cook]);
+  assert.throws(() => validateCatalog([carving, cook]), /requires a published tool/);
+});
+
 const adminUrl = process.env.DALECREST_TEST_ADMIN_URL;
 test('PostgreSQL skill drafts, tests, activation, stale versions and whole-tree recovery', { skip: !adminUrl }, async () => {
   const url = new URL(adminUrl), admin = new pg.Client({ connectionString: url.href });
@@ -116,6 +251,7 @@ test('PostgreSQL skill drafts, tests, activation, stale versions and whole-tree 
     const start = await db.snapshot();
     const initial = await get();
     assert.equal(initial.enabled, true);
+    assert.equal(initial.benefits.materials.find(m => m.id === 'willow').capacity, 2);
     assert.deepEqual(initial.definitions, skillDefinitions);
     const rehearsal = await run('test', { expected: 0, id: 'pipe', version: 0 });
     assert.ok(rehearsal.trials.length === 3 && rehearsal.trials.every(t => t.passed));
@@ -172,14 +308,28 @@ test('PostgreSQL skill drafts, tests, activation, stale versions and whole-tree 
     await db.initialize();
     assert.deepEqual((await get()).definitions, result.definitions);
     await assert.rejects(run('publish', publish), { status: 409 });
-    const revision = await run('save', { expected: 1, version: 0, definition: { ...carving, name: 'Wood carving' } });
+    const revision = await run('save', { expected: 1, version: 0, definition: { ...seasonal, name: 'Wood carving' } });
     const revised = { expected: 1, version: revision.drafts[0].version, id: carving.id };
     const test = await run('test', revised);
+    assert.ok(test.trials.every(t => t.passed));
+    assert.ok(test.impact.some(row => row.after.includes('Drying rack')));
     const active = await run('publish', { ...revised, reason: 'Rename', token: test.token });
     assert.equal(active.definitions[1].name, 'Wood carving');
+    const live = await db.snapshot({ withMap: true });
+    assert.deepEqual(live.world.skillDefinitions[1].nodes, seasonal.nodes);
+    assert.equal(live.world.skillTools, undefined);
+    assert.deepEqual(live.world.supplies, start.world.supplies);
+    assert.ok(publicVillage(live).actors.find(p => p.id === saved.id).skills.some(s => s.unlocked.includes('Make Drying rack')));
     const restore = { expected: 2, restore: 0 };
     const rollback = await run('test', restore);
     assert.equal(rollback.changes[0].kind, 'removed');
+    const busy = await readResident(pool, saved.id);
+    const original = busy.action;
+    busy.action = { kind: 'skillWork', skill: 'whittle', node: 'first', phase: 'working', remaining: 3 };
+    await writeResident(pool, busy);
+    await assert.rejects(run('publish', { ...restore, token: rollback.token, reason: 'While busy' }), { status: 409 });
+    busy.action = original;
+    await writeResident(pool, busy);
     const restored = await run('publish', { ...restore, token: rollback.token, reason: 'Back to the piper' });
     assert.equal(restored.revision, 3);
     assert.deepEqual(restored.definitions, initial.definitions);

@@ -1,5 +1,6 @@
 import { clearCharts, renderCharts } from './charts.js';
 import { commodityTools } from './commodity-tools.js';
+import { agriculturePanel } from './agriculture.js';
 import { interactionPanel } from './interactions.js';
 import { welfarePanel } from './welfare.js';
 import { skillsPanel } from './skills.js';
@@ -27,7 +28,13 @@ let current = null, user = null, restoring, active = null, sending = false, refr
 let historySignature = '';
 let chartsChecked = 0, chartsLoading = false;
 let latestSuppliesReport = null;
-const commodityPanel = commodityTools(api, () => { chartsChecked = 0; void refresh(); });
+function foodCatalogChanged() {
+  skills.foodsChanged();
+  chartsChecked = 0;
+  void refresh();
+}
+const commodityPanel = commodityTools(api, foodCatalogChanged);
+const agriculture = agriculturePanel(api, () => { commodityPanel.catalogChanged(); foodCatalogChanged(); });
 const interactions = interactionPanel(api);
 const welfare = welfarePanel(api, () => auth(null));
 const skills = skillsPanel(api, () => auth(null));
@@ -121,6 +128,7 @@ function auth(viewer) {
     skills.clear();
   }
   if (changed || !viewer) commodityPanel.auth(viewer);
+  if (changed || !viewer) agriculture.auth(viewer);
   user = viewer;
   show('sign-in', !user);
   show('dashboard', Boolean(user));

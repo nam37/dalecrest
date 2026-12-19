@@ -35,7 +35,7 @@ import { beforeFeast, craftBatch, craftItem, deliverCraft, isCraftOrder, lightHa
 import { closeCommodityBalance, openCommodityBalance } from './engine/commodity-balances.mjs';
 import { catalogObstacle, catalogRecipe, catalogWork, customFood, customFoods, finishCatalogWork,
   offerCatalogWork } from './engine/custom-commodities.mjs';
-import { breadDraw, breakfastLoaves, burnHearths, foodDraw, foodDrawJobs, spareFood } from './engine/households.mjs';
+import { breadDraw, breakfastLoaves, burnHearths, drawnItem, foodDraw, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
 import { dawnVisitors, tickVisitors } from './engine/visitors.mjs';
@@ -46,6 +46,7 @@ import { familiar, fade, warm } from './engine/bonds.mjs';
 import { addStock, cottageBatches, foodMix, nextFreshExpiry, produceFoods, spoilCottageProduce, spoilFreshFood, takeFoodBatches, takeStock } from './engine/fresh-food.mjs';
 import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute, mealRecord, relieveHunger } from './engine/nutrition.mjs';
 import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from './engine/smallholding.mjs';
+import { cropReserve, dawnPlots, finishPlot, offerPlots, plotObstacle } from './engine/agriculture.mjs';
 import { PET_COMPANY, dawnPets, normalizePets, petAtHome } from './engine/pets.mjs';
 import { beginHostedEvening, hostedEveningFor, tickAlehouse } from './engine/alehouse.mjs';
 import { cobblerJob, observeWornShoes, shoeJob, shoePickupJob, shoeRepairWait, syncCobblerBench, walkingFatigue } from './engine/footwear.mjs';
@@ -56,6 +57,8 @@ import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
 import { finishPerformance, performMinute, skillChoices } from './engine/skill-actions.mjs';
+import { finishSkillWork, skillWorkChoices } from './engine/skill-work.mjs';
+import { shelfReservations } from './engine/skills.mjs';
 import { recordChoice } from './engine/interests.mjs';
 import { startWellbeing, sustain, noteExperiences, localPreference } from './engine/wellbeing.mjs';
 import { aftermath, nightfall } from './engine/storylines.mjs';
@@ -358,6 +361,7 @@ function choose(actor, state, menu, diagnostics) {
       const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') ||
         (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target,
         extra.job === cobblerJob || Object.hasOwn(craftJobs, extra.job) ? extra.commitmentId : extra.commodity,
+        extra.farm && [extra.catalogTask, extra.farm.key, 'r' + extra.farm.revision].join(':'),
         extra.salmonNet && 'net', extra.largeCure && 'four'].filter(Boolean).join(':');
       menu.set(id, { kind, label, target, remaining: duration, ...extra });
       return;
@@ -391,12 +395,16 @@ function choose(actor, state, menu, diagnostics) {
   if (!ill) {
     const offerWork = (job, target, score, reason, extra = {}) => {
       const spec = shiftSpec(actor, world, { job, ...extra });
+      if (extra.catalogTask === 'preserveCatalogFood' && world.supplies[extra.commodity] - cropReserve(world,extra.commodity) < 2) return;
       if (menu ? stockObstacle(perceived, spec, true) : stockObstacle(world, spec)) return;
+      if ((job === 'trade' || extra.catalogTask) && spec.makes.preserved && shelfReservations(world) &&
+          spec.makes.preserved > preservedRoom(state, true)) return;
       const { label = spec.label, duration = spec.duration, ...details } = extra;
       offer('work', label, target, duration, score, reason, { job, ...(spec.indoors && { indoors: true }), ...details });
     };
     ownWorkChoices(actor, state, offerWork, weary);
     offerCatalogWork(actor, state, offerWork, weary, nextOutdoorStart(world.minute) === world.minute);
+    if (world.agriculture) offerPlots(actor, state, offerWork, weary, nextOutdoorStart(world.minute) === world.minute);
   }
   if (!menu) {
     const proposals = new Map();
@@ -488,7 +496,7 @@ function choose(actor, state, menu, diagnostics) {
         'A cooked portion is ready at the hall.', { meal: 'cooked', indoors: true, ...(preparedMealNearby && { preparedMealNearby }) });
     }
     if (world.supplies.preserved > 0) offer('food', 'Eating preserved food at the hall', 'hall', 20, hunger * 1.35 - 21,
-      'Salt fish and smoked meat from the storehouse are served at the hall.', { meal: 'preserved', indoors: true });
+      'The hall serves preserved food from the storehouse.', { meal: 'preserved', indoors: true });
     for (const [food, portion] of Object.entries(produceFoods)) {
       const lightMeal = hunger <= HUNGER[food] + 12;
       if (spareFood(cottage, food, world.minute) >= 1) offer('food', 'Eating ' + portion + ' at home', actor.home, 12,
@@ -502,10 +510,14 @@ function choose(actor, state, menu, diagnostics) {
       }
     }
     for (const food of customFoods(world)) {
-      if (world.supplies[food.id] < 1) continue;
-      const useSoon = nextFreshExpiry(world, food.id) - world.minute <= 2 * 1440;
       const lightMeal = hunger <= food.hungerRelief + 12;
       const name = food.name.toLowerCase();
+      if (cottage?.produce?.[food.id] && spareFood(cottage, food.id, world.minute) >= 1) {
+        offer('food', 'Eating ' + name + ' at home', actor.home, 12, hunger * 1.35 - (lightMeal ? 8 : 17),
+          'There is a portion of ' + name + ' in the larder at home.', { meal: food.id, mealAtHome: true, indoors: true });
+      }
+      if (world.supplies[food.id] <= cropReserve(world,food.id,hunger)) continue;
+      const useSoon = nextFreshExpiry(world, food.id) - world.minute <= 2 * 1440;
       offer('food', 'Eating ' + name + (useSoon ? ' before it spoils' : ''), 'hall', 14,
         hunger * 1.35 - 18 + (lightMeal ? 9 : 0) + (useSoon ? 12 : 0),
         'There is a portion of ' + name + ' at the hall' + (useSoon ? ' that will spoil soon.' : '.'),
@@ -578,6 +590,7 @@ function choose(actor, state, menu, diagnostics) {
     happenings.matterChoices(actor, state, add);
     pastimes = pastimeChoices(actor, state, add);
     skillChoices(actor, state, add);
+    skillWorkChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
     // Merely considering the festival must not change the village's random stream.
     if (world.festival) festivalChoices(actor, state, (id, action, score, reason) => {
@@ -748,6 +761,7 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
 const tracksShift = action => action.kind === 'work' && (action.job === 'bake' || action.job === 'cut' || Object.hasOwn(villageJobs, action.job));
 
 function shiftSpec(actor, world, action) {
+  if (action.farm) return action.farm.spec;
   if (action.job === 'cureFish' && action.largeCure) return { ...jobs.cureFish, ...salmonCure };
   const item = catalogWork(world, action);
   return item ? catalogRecipe(item, action.catalogTask) : action.job === bedJob ? repairBedSpec(actor) : jobs[action.job];
@@ -758,6 +772,7 @@ function recordWork(actor, minute, emit, text, status, stockDelta, { reason, del
   const completedCommodityWork = status === 'completed' && Object.hasOwn(commodityJobs, action.job);
   const outcome = tracksShift(action) || action.commitmentId || completedCommodityWork || delivery ? {
     job: action.catalogTask ?? action.job, site: action.workedAt ?? action.target, workerId: actor.id, helperIds: action.helpers || [],
+    ...(action.farm && {plot:action.farm.key, commodity:action.commodity, farmMinutes:action.farm.spec.duration}),
     status, stockDelta, ...(action.salmonNet && { salmonNet: true }), ...(reason && { reason }),
     ...(Object.hasOwn(craftJobs, action.job) && { craft: action.parcel || action.job }),
     ...(action.feastBake && { craft: 'honeyBread', feast: action.feastBake.feast }),
@@ -842,7 +857,7 @@ function finishShift(actor, state, emit, sky) {
   if (!spec) return endShiftEarly(actor, state, emit, 'blocked', 'the work was no longer available');
   // A bread draw takes what is due to the household, settled now.
   if (key === 'fetchBread') spec = { ...spec, takes: breadDraw(actor, world) };
-  const drawnFood = foodDrawJobs[key];
+  const drawnFood = drawnItem(actor.action);
   if (drawnFood) spec = { ...spec, takes: { [drawnFood]: foodDraw(actor, world, drawnFood) } };
   // On heating days a second batch can use the hall fire while it is hot.
   // Settle this at the hearth, so two cooks cannot claim the same embers.
@@ -857,15 +872,16 @@ function finishShift(actor, state, emit, sky) {
   if (juniperSeasoning.jobs.includes(key) && world.supplies.juniper >= juniperSeasoning.quantity) {
     spec = { ...spec, takes: { ...spec.takes, juniper: juniperSeasoning.quantity }, result: spec.result + ' and seasoned it with juniper' };
   }
-  const changes = key === wildForageJob && !item ? finishWildForage(actor, state, emit)
+  const changes = key === wildForageJob && !item && !actor.action.farm ? finishWildForage(actor, state, emit)
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
   if (!feastBake) job = fillShift(key, job, state);
-  const localObstacle = item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
+  const localObstacle = actor.action.farm ? plotObstacle(actor,state) : item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
   if (!localObstacle && Object.hasOwn(craftJobs, key)) job = { ...job, makes: craftBatch(world, key) };
-  const obstacle = job.blocked || localObstacle || stockObstacle(world, job) ||
-    (job.makes.preserved && job.makes.preserved > preservedRoom(state) && 'incoming deliveries had claimed the last shelf space');
+  const heldCrop = item && job.takes?.[item.id] > world.supplies[item.id] - cropReserve(world,item.id);
+  const obstacle = job.blocked || localObstacle || (heldCrop && 'the remaining crop was reserved for meals') || stockObstacle(world, job) ||
+    (job.makes.preserved && job.makes.preserved > preservedRoom(state) && 'there was too little unreserved shelf space');
   if (obstacle) {
     if (key === 'hunt' || key === 'fish') finishForageShift(actor, world, job.result);
     endShiftEarly(actor, state, emit, 'blocked', obstacle);
@@ -903,6 +919,7 @@ function finishShift(actor, state, emit, sky) {
   if (actor.action.salmonNet) recordSalmon(world, actor, stockDelta.fish);
   if (key === 'fetchBread') actor.action.drawn = job.takes.bread;
   if (item) finishCatalogWork(world, actor.action.catalogTask, item);
+  if (actor.action.farm) finishPlot(state,actor.action);
   actor.lastJob = minute;
   if (actor.lastWorkDay !== Math.floor(minute / 1440)) { actor.daysWorked++; actor.lastWorkDay = Math.floor(minute / 1440); }
   let result = key === 'keep' ? keepShelves(actor, world, state.actors)
@@ -1135,6 +1152,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     wear(state, emit);
     dawnVisitors(state, emit, () => random(world), sky);
     dawnSmallholding(state, emit);
+    if (world.farmPlots) dawnPlots(world, emit);
     dawnPets(state, emit);
     feedOxen(world);
     const burned = fuelHearths(state);
@@ -1174,7 +1192,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   if (Object.keys(spoiled).length) emit('village', 'Some fresh supplies spoiled in the hall’s stores.', [], { spoiled }, 'hall');
   if (Object.keys(larderSpoiled).length) {
     const wild = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) => Object.hasOwn(wildFoodCommodities, id)));
-    const garden = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) => Object.hasOwn(remainingCommonCommodities, id)));
+    const garden = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) =>
+      Object.hasOwn(remainingCommonCommodities, id) || customFood(world, id)?.agriculture));
     if (Object.keys(wild).length) emit('village', 'Some wild food spoiled in household larders.', [], { larderSpoiled: wild });
     if (Object.keys(garden).length) emit('village', 'Some garden produce spoiled in household larders.', [], { larderSpoiled: garden });
   }
@@ -1285,8 +1304,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
       if (draft) songDrafts?.push(draft);
     } else if (action.kind === 'festival') {
       finishFestival(actor, state, emit);
-    } else if (action.kind === 'matter' || action.kind === 'pastime' || action.kind === 'skill') {
-      const finish = action.kind === 'matter' ? happenings.finishMatter : action.kind === 'skill' ? finishPerformance : finishPastime;
+    } else if (['matter', 'pastime', 'skill', 'skillWork'].includes(action.kind)) {
+      const finish = { matter: happenings.finishMatter, pastime: finishPastime, skill: finishPerformance, skillWork: finishSkillWork }[action.kind];
       const traceId = action.decisionTraceId;
       finish(actor, state, traceId == null ? emit : (type, text, ids, outcome, site) =>
         emit(type, text, ids, { ...outcome, actionTraceId: traceId }, site));
@@ -1336,16 +1355,16 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
         if (spareFood(larder, item, minute) < 1) continue;
         amounts = takeFoodBatches(cottageBatches(larder, item), 1);
       } else {
-        if (!(world.supplies[item] >= 1)) continue;
+        if (!(world.supplies[item] > cropReserve(world,item,actor.needs.hunger))) continue;
         amounts = takeStock(world, item, 1);
       }
       const added = customFood(world, item);
       const relief = relieveHunger(actor, HUNGER[item] ?? added?.hungerRelief);
-      const meal = added ? 'ate a portion of ' + added.name.toLowerCase() + ' at the hall'
+      const meal = added ? 'ate a portion of ' + added.name.toLowerCase() + (atHome ? ' from the larder at home' : ' at the hall')
         : produceFoods[item] ? 'ate ' + produceFoods[item] + (atHome ? ' from the larder at home' : ' at the hall')
         : atHome ? 'ate ' + (item === 'bread' ? 'bread' : 'preserved food') + ' from the larder at home'
         : item === 'bread' ? 'took a loaf from the ' + (action.target === 'oven' ? 'common oven' : 'bakehouse')
-          : 'ate ' + (item === 'cooked' ? 'a cooked meal' : 'a preserved portion of fish or meat') + ' at the hall';
+          : 'ate ' + (item === 'cooked' ? 'a cooked meal' : 'a preserved portion') + ' at the hall';
       const outcome = mealRecord(actor.home, item, relief, amounts);
       if (Object.hasOwn(wildFoodCommodities, item)) outcome.wildStorage = atHome ? 'larder' : 'hall';
       const commonUsed = !atHome && (Object.hasOwn(remainingCommonCommodities, item) || added) ? { [item]: outcome.portions } : null;

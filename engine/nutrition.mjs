@@ -1,9 +1,9 @@
-import { batchTotal, cottageBatches, larderFoods, produceFoods } from './fresh-food.mjs';
+import { batchTotal, cottageBatches, cottageFoods, produceFoods } from './fresh-food.mjs';
 import { forageJobs } from './foraging.mjs';
 import { eatingChildren } from './storehouse.mjs';
 import { LOAVES } from './stores.mjs';
 import { commodities } from './commodities.mjs';
-import { customFoods } from './custom-commodities.mjs';
+import { customFood, customFoods } from './custom-commodities.mjs';
 
 export const HUNGER = Object.fromEntries(['bread', 'cooked', 'preserved', ...Object.keys(produceFoods)]
   .map(id => [id, commodities[id].hungerRelief]));
@@ -46,7 +46,9 @@ export function foodReserve({ world, actors }, cold, extraAdults = 0) {
   for (const cottage of Object.values(world.cottages || {})) {
     children += eatingChildren(cottage, minute);
     larders += (cottage.larder || 0) * HUNGER.bread;
-    for (const item of larderFoods) larders += batchTotal(cottageBatches(cottage, item)) * HUNGER[item];
+    for (const item of cottageFoods(cottage)) {
+      larders += batchTotal(cottageBatches(cottage, item)) * (HUNGER[item] ?? customFood(world, item)?.hungerRelief ?? 0);
+    }
   }
   const hall = supplies.cooked * HUNGER.cooked + produceRelief(supplies) + customRelief(world);
   const storehouse = supplies.bread * HUNGER.bread + supplies.preserved * HUNGER.preserved;

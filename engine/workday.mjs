@@ -74,9 +74,9 @@ export const waitedTooLong = (actor, minute) => actor.action.queued && minute - 
 
 // ------------------------------------------------------------------- the buildings
 
-const KEPT = ['hall', 'mill', 'oven', 'well', 'granary', 'alehouse', 'storehouse'];
+const KEPT = ['hall', 'mill', 'oven', 'well', 'granary', 'alehouse', 'storehouse', 'workshop'];
 const NAMES = { hall: 'the village hall', mill: 'the watermill', oven: 'the common oven', well: 'the well', granary: 'the granary', alehouse: 'the alehouse', storehouse: 'the storehouse' };
-export const buildingName = p => p.kind === 'oven' && p.id !== 'oven' ? 'the bakehouse' : p.kind === 'well' && p.id !== 'well' ? p.name.toLowerCase().replace(/^/, 'the ') : p.kind === 'alehouse' ? p.name : NAMES[p.kind];
+export const buildingName = p => p.kind === 'oven' && p.id !== 'oven' ? 'the bakehouse' : p.kind === 'well' && p.id !== 'well' ? p.name.toLowerCase().replace(/^/, 'the ') : p.kind === 'alehouse' || p.kind === 'workshop' ? p.name : NAMES[p.kind];
 
 export function normalizeBuildings({ world, map }) {
   world.condition ??= {};

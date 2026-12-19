@@ -4,6 +4,9 @@ import { placeAt } from './roads.mjs';
 import { isFamilyCottage } from './families.mjs';
 import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { tooIll } from './lives.mjs';
+import { dateOf } from './calendar.mjs';
+import { farmOutlook, roomForField } from './farm-outlook.mjs';
+import { catalogFor, progress, skillsOn } from './skills.mjs';
 import { ALEHOUSE_EVENINGS, ALEHOUSE_MOTION, MIN_ALEHOUSE_FOOD_DAYS, alehouseJobs, alehouseProposal } from './alehouse.mjs';
 
 // An issue can return to the moot. A witness to last year's motion knows nothing of this one yet.
@@ -21,7 +24,7 @@ function motionsFor(actor, world) {
 }
 
 function terms(p) {
-  const work = WORKS[p.kind];
+  const work = p.workshop || p.clearing || WORKS[p.kind];
   if (p.kind === ALEHOUSE_MOTION) return { evenings: ALEHOUSE_EVENINGS, weeklyOn: 'Saturday', suppliesPerEvening: alehouseJobs.brewAle.takes,
     keeper: p.keeperName || p.by, minFoodDays: MIN_ALEHOUSE_FOOD_DAYS };
   return work ? { shifts: work.need, wood: work.wood } : { adultBread: BYLAWS[p.kind].adultBread };
@@ -144,6 +147,12 @@ function possibleMotions(actor, state) {
   const knownWorld = { ...world, supplies: { ...world.supplies, grain: recentGrain?.grain ?? 0 },
     capacity: { ...world.capacity, grain: recentGrain?.capacity ?? world.capacity.grain },
     strain: { ...world.strain, grain: lowGrain ? 2 : 0 } };
+  if (world.agriculture?.enabled && farmer(actor)) {
+    const plan = world.agriculture.planning, date = dateOf(world.minute);
+    if (world.fieldEstimate?.day !== date.villageDay || world.fieldEstimate.plan !== JSON.stringify(plan)) {
+      knownWorld.fieldEstimate = plan.months.includes(date.month) && roomForField(state) ? farmOutlook(state) : null;
+    }
+  }
   let waiting;
   for (const c of concerns(actor, { ...state, world: knownWorld })) {
     // Public buildings and the number of neighbours can ground a case. A case about a reserve
@@ -155,6 +164,12 @@ function possibleMotions(actor, state) {
       continue;
     }
     if (c.kind === 'field' && !farmer(actor)) continue;
+    if (c.kind === 'field' && world.agriculture?.enabled) {
+      const { shifts, wood, crew } = world.agriculture.planning;
+      add(c.kind, c.weight, c.key, { clearing: { need: shifts, wood, crew },
+        estimate: c.claim.startsWith('that ') ? 'I worry ' + c.claim + '.' : c.claim });
+      continue;
+    }
     if (c.kind === 'granary' && (!farmer(actor) || !recentGrain)) continue;
     if (c.kind === 'well' && (actor.trade !== 'draw' || (world.capacity.water >= actors.length * 2 && !shortage('water')))) continue;
     if (c.kind === 'oven' && (actor.trade !== 'bake' || (world.capacity.bread >= actors.length * 2 && !shortage('bread')))) continue;
@@ -164,6 +179,20 @@ function possibleMotions(actor, state) {
   if (world.bylaws?.allowance == null) add('allowance', actor.trade === 'keep' ? 50 : 20);
   const site = !tooIll(actor) && alehouseProposal(actor, state);
   if (site) add(ALEHOUSE_MOTION, 64, ALEHOUSE_MOTION, { site });
+  if (skillsOn(world) && !tooIll(actor)) {
+    for (const spec of catalogFor(world).values()) {
+      let earned;
+      for (const node of spec.nodes) {
+        if (node.benefit?.kind !== 'building') continue;
+        earned ??= progress(actor, spec).earned;
+        if (!earned.has(node.id)) continue;
+        const skillBuilding = spec.id + '/' + node.id;
+        if (state.map.places.some(p => p.skillBuilding === skillBuilding)) continue;
+        const { name, wood, shifts } = node.benefit;
+        add('workshop', 60, 'workshop:' + skillBuilding, { workshop: { skillBuilding, name, wood, need: shifts } });
+      }
+    }
+  }
   return motions.sort((a, b) => b.localScore - a.localScore);
 }
 
@@ -180,10 +209,16 @@ export function civicChoices(actor, state, menu) {
   const target = siteOf(actor, state.map);
   for (const p of possibleMotions(actor, state)) {
     const title = agendaTitle(p, state);
-    menu.set('civic:raise:' + p.key, { kind: 'civic', verb: 'raise', proposalKey: p.key, proposalKind: p.kind,
+    const revision = p.workshop && state.world.skillRevision;
+    menu.set('civic:raise:' + p.key + (revision ? ':r' + revision : ''), {
+      kind: 'civic', verb: 'raise', proposalKey: p.key, proposalKind: p.kind,
+      ...(p.workshop && { skillRevision: revision ?? 0 }),
+      ...(p.clearing && { clearing: p.clearing }),
       label: 'Proposing ' + title + ' to the moot', onSpot: true, target, remaining: 1,
       localScore: p.localScore, reason: p.kind === ALEHOUSE_MOTION
         ? 'I have spent time at the alehouse and can volunteer to host. ' + termsText(terms({ ...p, by: actor.id })) + '.'
+        : p.clearing ? p.estimate + ' Clearing would take ' + termsText(terms(p)) + '.'
+        : p.workshop ? 'I can ask the village for ' + termsText(terms(p)) + ' to build it.'
         : p.key === SPARE_COTTAGE ? 'The last cottage is taken. We could build one before the next arrival.'
         : p.waitingDays != null ? 'There is no cottage free. The household has waited ' + p.waitingDays + (p.waitingDays === 1 ? ' day.' : ' days.')
         : 'I can bring this matter before the village.' });
@@ -211,7 +246,13 @@ export function enactCivicChoice(actor, state, emit) {
   if (action.verb === 'raise') {
     const motion = possibleMotions(actor, state).find(m => m.key === action.proposalKey && m.kind === action.proposalKind);
     if (!motion) return;
+    // Reject an outdated invitation. Once raised, the motion keeps its
+    // original terms through the vote and any subsequent construction.
+    if (motion.workshop && action.skillRevision !== (world.skillRevision ?? 0)) return;
+    if (motion.kind === 'field' && JSON.stringify(motion.clearing) !== JSON.stringify(action.clearing)) return;
     p = { key: motion.key, kind: motion.kind, by: actor.id, since: world.minute, supporters: [], heard: [], positions: {},
+      ...(motion.workshop && { workshop: motion.workshop }),
+      ...(motion.clearing && { clearing: motion.clearing, estimate: motion.estimate }),
       ...(motion.site && { site: motion.site, keeperName: actor.name }) };
     if (['granary', 'field'].includes(p.kind) && actor.observations?.grain) p.grainCount = { ...actor.observations.grain };
     world.proposals.push(p);

@@ -811,11 +811,17 @@ Done when the record can explain who chose to prepare or attend, how they felt a
 
 ##### 7E.1. Skill management
 
-**Implemented locally · 18 December 2026.** Operators can create a custom practice or connect a tree to an existing pastime. The [Skills editor](skills.md) supports branching prerequisites, demonstrations, saved drafts, controlled rehearsals, eligibility previews, publication and whole-catalog restoration. Each village loads its own published revision. The piper remains the default.
+**Live · 18 December 2026.** Operators can create a custom practice or connect a tree to an existing pastime. The [Skills editor](skills.md) supports branching prerequisites, demonstrations, saved drafts, controlled rehearsals, eligibility previews, publication and whole-catalog restoration. Each village loads its own published revision. The piper remains the default.
 
 ##### 7E.2. Shared benefits from skills
 
-**Proposal.** Start with a willow drying rack, dried peas and a moot decision about a covered drying shed. [The proposed experiment](skill-benefits.md) follows a skill from the maker to another household’s winter meal and measures the costs to other village work.
+**In local testing · 18 December 2026.** The [editor](skills.md#when-to-preserve-food) supports recipes, shared tools, workshop proposals, ingredient reserves and conditions for spoilage, firewood, surplus and weather. A [controlled trial](skill-benefits.md) takes peas from a drying shed to another villager’s meal. [Thirty winter simulations](skill-winter.md) found voluntary sharing and no survival difference. The [harvest follow-up](skill-harvest.md) compares seasonal drying and optional workshops with unrestricted drying and the current village.
+
+The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage larders. Operators can now [reserve storehouse space and briefly hold fresh crops at the hall](skills.md#seasonal-storage). All three villages using both settings dried peas voluntarily.
+
+##### 7E.3. Voluntary agriculture
+
+**In local testing · 18 December 2026.** The [Agriculture editor](agriculture.md) adds seasonal field forecasts, multiple growing beds, optional skill and tool requirements, crop rotation and winter reserves. The moot decides on land and residents choose the work. [Matched winter runs](agriculture-trials.csv) compare the earlier rules, field planning alone and the full set of opportunities.
 
 ### Stage 8. The world comes to Dalecrest (A–C)
 

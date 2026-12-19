@@ -16,6 +16,11 @@ function button(label, run) {
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const numeric = ['capacity', 'firstMonth', 'lastMonth', 'harvest', 'regrowDays', 'duration', 'shelfDays', 'hungerRelief'];
 
+function cropSummary(food) {
+  return food.name + ' · Managed in Agriculture · ' + (food.active ? 'Open to planting' : 'Closed to new plantings')
+    + ' · Hall capacity ' + food.capacity + ' · Keeps ' + food.shelfDays + ' days';
+}
+
 export function commodityTools(api, onPublish) {
   let viewer, config, pending, activityRequest = 0, draftRequest = 0;
   const editor = $('catalog-editor'), form = $('catalog-form'), publish = $('catalog-publish');
@@ -88,7 +93,7 @@ export function commodityTools(api, onPublish) {
       }
       $('catalog-revision').textContent = 'Active revision ' + config.revision;
       $('catalog-active').replaceChildren(...config.foods.map(food =>
-        text('li', food.name + ' · ' + (food.active ? 'Active' : 'Retired from harvesting'))));
+        text('li', food.agriculture ? cropSummary(food) : food.name + ' · ' + (food.active ? 'Active' : 'Retired from harvesting'))));
       $('catalog-history-list').replaceChildren(...config.history.map(row => {
         const item = text('li', 'Revision ' + row.revision + ' · ' + row.at + ' · ' + row.operator + ' · ' + row.reason + ' ');
         item.append(button('Preview restore', () => preview({ expected: config.revision, restore: row.revision })));
@@ -111,6 +116,7 @@ export function commodityTools(api, onPublish) {
       if (request !== draftRequest) return;
       pending = { ...selection, hash: result.hash };
       $('catalog-preview-list').replaceChildren(...result.changes.map(food => {
+        if (food.agriculture) return text('li', cropSummary(food));
         if (!food.active) return text('li', food.name + ' will stop being offered for gathering and preserving. Stock and work already on the way stay in the village.');
         const site = config.sites.find(row => row.id === food.site)?.name ?? food.site;
         const worker = config.residents.find(row => row.id === food.worker)?.name ?? food.worker;
@@ -170,5 +176,11 @@ export function commodityTools(api, onPublish) {
     $('catalog-history').hidden = true;
   }
 
-  return { auth, recordButton, shortages };
+  function catalogChanged() {
+    clearPreview();
+    config = null;
+    if (editor.open && viewer?.role === 'operator') void loadCatalog();
+  }
+
+  return { auth, recordButton, shortages, catalogChanged };
 }
