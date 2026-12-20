@@ -42,6 +42,7 @@ test('an empty hall remembers only the latest real company and keeps the childre
   world.minute += 1440;
   rememberHall(world, hall, [adults[1]]);
   const saved = JSON.parse(JSON.stringify(world));
+  assert.equal(roomAt(hall, saved, []).label, 'Village hall');
   const quiet = roomAt(hall, saved, [adults[1]]);
   assert.equal(quiet.last.text, 'Jo Reed — Practising letters');
   assert.equal(saved.lastAtHall.minute, 841);

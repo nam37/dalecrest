@@ -32,7 +32,6 @@ export function roomAt(site, world = {}, people = []) {
   else if (!hall && world.alehouseTrial?.site === site.id && world.alehouseTrial.current) activity = 'Hosted evening';
   else if (candle) activity = eating && eating === n ? meal + ' by candlelight' : 'Candlelight';
   else if (eating && eating === n) activity = meal;
-  else if (hall && !n && !coming.length && world.minute - world.school?.lastPractice?.minute < 7 * 1440) activity = 'Letters on the board';
   const detail = n ? n + (inside.length === n ? ' inside' : ' here') : coming.length ? coming.length + ' coming' : '';
   const label = [site.name, activity, (studying ? '' : detail)].filter(Boolean).join(' · ');
   const last = hall && !n ? world.lastAtHall ?? null : null;
