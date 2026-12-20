@@ -39,6 +39,7 @@ async function directory(db, mootId = '', residentId = '') {
         'festival', CASE WHEN w.state->>'happenings'='true' THEN a.state->'festival' END,
         'happenings', w.state->'happenings', 'interests', w.state->'interests', 'skillsEnabled', w.state->'skillsEnabled',
         'skillDefinitions', w.state->'skillDefinitions', 'skillProgress', a.state->'skillProgress', 'pastimes', a.state->'pastimes',
+        'fairCrafts', a.state->'fairCrafts',
         'neighbour', coalesce(a.state#>>'{action,peerId}', a.state#>>'{action,friendId}'),
         'writing', a.state->'writing', 'schoolmates', a.state->'schoolmates',
         'lastLessonAt', a.state->'lastLessonAt', 'signedRoll', a.state->'signedRoll',

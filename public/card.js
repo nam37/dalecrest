@@ -277,6 +277,11 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
   head.append(title);
   card.append(head);
   const works = world.projects?.find(project => project.id === site.id);
+  if (works?.upgrade) {
+    const progress = Math.min(works.need, Math.floor(works.done)) + ' of ' + works.need + ' shifts';
+    card.append(el('p','map-card-part',works.upgrade.level.name+' · '+progress+' · '+works.used+' of '+works.wood+' timber'));
+    if (site.stage < 2) return card;
+  }
   if (site.stage < 2) {
     const progress = works ? `${Math.min(works.need, Math.floor(works.done))} of ${works.need} shifts finished` : 'Under construction';
     card.append(el('p', 'map-card-part', progress));
@@ -298,6 +303,16 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
   }
   const stocks = houseStats(site, world);
   const rows = site.kind === 'hall' ? [] : stocks;
+  const installed = world.improvements?.[site.id];
+  if (installed) {
+    const l = installed.level;
+    const proposer = actors?.find(a=>a.id===installed.by);
+    rows.push(['Improvement',l.name],['Completed',when(installed.minute,world.minute)]);
+    if (proposer) rows.push(['Proposed by',proposer.name]);
+    rows.push(['Full shift',l.minutes+' min · '+(l.kind==='workshop' ? l.output+' repair units'
+      : l.kind==='oven' ? l.batches*5+' loaves for '+l.fuel+' wood' : l.batches*3+' flour')]);
+    if (l.kind==='workshop') rows.push(['Daily repair limit',l.limit+' units · '+l.points+' points each']);
+  }
   const { hives, shearing, jug, candle, bake } = world.crafts ?? {};
   if (site.kind === 'orchard') {
     rows.push(['Apple trees', world.smallholding?.orchard?.trees ?? 0]);

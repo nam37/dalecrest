@@ -63,7 +63,7 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
   const note = action.leadNote ? 'Field note “' + action.leadNote + '” ' : '';
-  if (action.verb === 'raise' && (action.clearing || [ALEHOUSE_MOTION, 'cottage', 'workshop'].includes(action.proposalKind))) return action.label + '. ' + action.reason;
+  if (action.verb === 'raise' && (action.clearing || [ALEHOUSE_MOTION, 'cottage', 'workshop', 'upgrade', 'fair', 'salt'].includes(action.proposalKind))) return action.label + '. ' + action.reason;
   if (action.farm) {
     const { spec, crop, quantity } = action.farm;
     const cost = Object.entries(spec.takes).map(([item,n]) => n + ' ' + item);

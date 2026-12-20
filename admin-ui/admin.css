@@ -107,8 +107,67 @@ tbody tr:last-child td { border-bottom: 0; }
 #farm-status.failed { background: #fff2e8; }
 #farm-preview h3 { margin-top: 0; }
 #agriculture button { max-width: 100%; }
+#buildings-view { overflow-wrap: anywhere; }
+#building-editor, #building-review, .building-settings, .building-list { display: grid; gap: .9rem; min-width: 0; }
+#building-editor, #building-review, #building-status { margin-top: 1rem; }
+#building-editor form { margin: 0; }
+#buildings-view summary { color: var(--green); font-weight: 650; cursor: pointer; }
+#buildings-view details[open] summary { margin-bottom: .75rem; }
+#buildings-view button { max-width: 100%; }
+#buildings-view .building-line, #buildings-view .building-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+#buildings-view .building-toggle input { width: 1.1rem; height: 1.1rem; order: -1; margin: 0; accent-color: var(--green); }
+#building-status.failed { color: #833321; }
+.building-layout { display: grid; gap: 1.5rem; grid-template-columns: minmax(13rem, 1fr) minmax(0, 3fr); align-items: start; }
+.building-settings fieldset { min-width: 0; padding: 1rem; margin: 0; border: 1px solid var(--border); border-radius: .4rem; }
+.building-settings legend { color: var(--green); font-weight: 650; padding-inline: .35rem; }
+.building-settings .catalog-fields { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; }
+.building-settings :is(select,label,input) { min-width: 0; }
+.building-yield { background: #eef4ee; color: #21493f; padding: .7rem; border-left: .22rem solid var(--green); }
+.building-list { gap: .4rem; align-content: start; }
+.building-list h3 { margin-top: .7rem; }
+.building-list button { text-align: left; width: 100%; }
+.building-list button[aria-pressed=true] { color: white; background: var(--green); border-color: var(--green); }
+.building-list small { display: block; margin-top: .2rem; }
+#building-review { grid-template-columns: minmax(0, 1fr); }
+#building-review ul { max-height: 18rem; overflow: auto; margin: 0; }
+#building-editor details .building-line { padding: .6rem 0; border-top: 1px solid var(--border); }
+@media(max-width: 48rem) {
+  .building-layout { grid-template-columns: minmax(0,1fr); }
+  .building-list { display: flex; flex-wrap: wrap; }
+  .building-list :is(h3,p) { width: 100%; }
+  .building-list button { width: auto; flex: 1 1 8rem; }
+}
 
 .interactions { min-width: 0; }
+#fair-view { overflow-wrap: anywhere; min-width: 0; }
+#fair-editor, #fair-review, #fair-status { margin-top: 1rem; }
+#fair-editor, #fair-review { display:grid; grid-template-columns: minmax(0,1fr); gap: .9rem; }
+#fair-view form { margin: 0; min-width: 0; }
+#fair-view summary { color: var(--green); font-weight: 650; cursor: pointer; }
+#fair-view details[open] summary { margin-bottom: .75rem; }
+#fair-view .fair-line, #fair-view .fair-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+#fair-view .fair-toggle input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--green); }
+#fair-view .fair-divider { border-top: 1px solid var(--border); padding-top: .75rem; }
+#fair-view button { max-width:100%; }
+#fair-view .fair-record { padding-block: .45rem; border-bottom: 1px solid var(--border); }
+#fair-view .fair-log { max-height: 21rem; overflow: auto; }
+#fair-status.failed { color: #833321; }
+#fair-view .building-list button { overflow-wrap: anywhere; }
+#salt-view { min-width: 0; overflow-wrap: anywhere; }
+#salt-view form { min-width: 0; margin: 0; }
+#salt-editor, #salt-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+#salt-editor, #salt-review, #salt-status { margin-top: 1rem; }
+#salt-status.failed { color: #833321; }
+#salt-view summary { color: var(--green); font-weight: 650; cursor: pointer; }
+#salt-view details[open] summary { margin-bottom: .75rem; }
+#salt-view .salt-line, #salt-view .salt-toggle { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+#salt-view .salt-toggle input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--green); }
+#salt-view .salt-line:not(:empty) { margin-block: .7rem; }
+#salt-view .catalog-fields { margin-top: .8rem; }
+#salt-view .table-scroll { max-width: 100%; overflow-x: auto; }
+#salt-view ul { max-height: 18rem; overflow: auto; padding-left: 1.2rem; }
+#salt-view li { padding-block: .4rem; }
+#salt-view button { max-width: 100%; }
 .interaction-views, .interaction-filters, .interaction-paging { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .interaction-views { border-bottom: 1px solid var(--border); padding-bottom: .65rem; }
 .interaction-views button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: white; }

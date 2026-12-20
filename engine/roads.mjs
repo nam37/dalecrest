@@ -103,6 +103,11 @@ function adjacency(map) {
       c.adj[a].push([b, cost]);
       c.adj[b].push([a, cost]);
     }
+    for(const {from,to,path} of map.fellWalks??[])if(!path){
+      const cost=dist(map.nodes[from],map.nodes[to])*1.3;
+      c.adj[from].push([to,cost]);
+      c.adj[to].push([from,cost]);
+    }
   }
   return c.adj;
 }
@@ -164,7 +169,7 @@ export function route(map, from, targetId) {
     joinAt = [r2(hit.x), r2(hit.y)];
   }
   const byRoad = lead + walks.cost[entry];
-  const woodlandSite = site => site?.kind === 'wildPatch' || site?.kind === 'willowStand';
+  const woodlandSite = site => site?.kind === 'wildPatch' || site?.kind === 'willowStand' || site?.kind === 'saltSite';
   const woodlandApproach = woodlandSite(target) || woodlandSite(origin);
   const shortcut = !woodlandApproach && (direct <= 6 || (byRoad > direct * 1.45 && direct <= 36));
   if ((shortcut || !Number.isFinite(byRoad)) && clearWalk(map, from, end, [targetId, origin?.id])) {

@@ -21,6 +21,9 @@ const assets = new Map([
   ['/commodity-tools.js', ['commodity-tools.js', 'text/javascript']],
   ['/skills.js', ['skills.js', 'text/javascript']],
   ['/agriculture.js', ['agriculture.js', 'text/javascript']],
+  ['/buildings.js', ['buildings.js', 'text/javascript']],
+  ['/fair.js', ['fair.js', 'text/javascript']],
+  ['/salt.js', ['salt.js', 'text/javascript']],
   ['/skills.css', ['skills.css', 'text/css']],
   ['/interactions.js', ['interactions.js', 'text/javascript']],
   ['/welfare.js', ['welfare.js', 'text/javascript']],
@@ -67,8 +70,8 @@ export function hostClockCommands() {
 
 function hostCatalogCommand(command, payload, operator) {
   return new Promise((resolve, reject) => {
-    const timeout = command === 'agriculture-preview' ? 30000 : 9000;
-    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout, maxBuffer: /^(skills|agriculture)-/.test(command) ? 4 * 1024 * 1024 : 128 * 1024 }, (error, stdout) => {
+    const timeout = command === 'salt-preview' ? 180000 : command === 'fair-preview' ? 120000 : command === 'buildings-preview' ? 60000 : command === 'agriculture-preview' ? 30000 : 9000;
+    const child = execFile('/usr/bin/sudo', ['-n', '--', catalogHelper], { timeout, maxBuffer: /^(skills|agriculture|buildings|fair|salt)-/.test(command) ? 4 * 1024 * 1024 : 128 * 1024 }, (error, stdout) => {
       if (error) return reject(new RequestError(503, 'The village could not be reached for this request.'));
       try {
         const result = JSON.parse(stdout);
@@ -253,6 +256,14 @@ export async function createAdminServer({ publicOrigin, basePath = '', preview =
         if (!catalog) throw new RequestError(503, 'Commodity activity is unavailable.');
         const day = url.searchParams.get('day');
         return json(res, 200, await catalog('activity', { item: url.searchParams.get('item'), day: /^\d+$/.test(day ?? '') ? Number(day) : null }));
+      }
+      const plan = req.method === 'GET' ? /^\/api\/(buildings|fair|salt)$/.exec(path) :
+        req.method === 'POST' && /^\/api\/(buildings|fair|salt)\/(save|preview|publish)$/.exec(path);
+      if (plan) {
+        if (viewer.role !== 'operator') throw new RequestError(403, 'Plan changes require an operator account.');
+        if (!catalog) throw new RequestError(503, 'Plan management is unavailable.');
+        const payload = plan[2] ? await readJson(req, 64 * 1024) : {};
+        return json(res, 200, await catalog(plan[1]+'-'+(plan[2]??'config'), payload, viewer.name));
       }
       const farmOp = req.method === 'GET' && path === '/api/agriculture' ? 'config' :
         req.method === 'POST' && /^\/api\/agriculture\/(preview|publish)$/.exec(path)?.[1];

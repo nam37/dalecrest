@@ -1,5 +1,8 @@
 import { agendaTitle, BYLAWS, concerns, isLodger, WORKS } from './civic.mjs';
 import { remember } from './memory.mjs';
+import { offerUpgrades, upgradeBenefit } from './building-upgrades.mjs';
+import { fairMotion } from './salmon-fair.mjs';
+import { saltMotions } from './salt.mjs';
 import { placeAt } from './roads.mjs';
 import { isFamilyCottage } from './families.mjs';
 import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
@@ -24,16 +27,19 @@ function motionsFor(actor, world) {
 }
 
 function terms(p) {
-  const work = p.workshop || p.clearing || WORKS[p.kind];
+  if (p.kind==='fair') return {market:p.year};
+  const work = p.saltWork || p.upgrade || p.workshop || p.clearing || WORKS[p.kind];
   if (p.kind === ALEHOUSE_MOTION) return { evenings: ALEHOUSE_EVENINGS, weeklyOn: 'Saturday', suppliesPerEvening: alehouseJobs.brewAle.takes,
     keeper: p.keeperName || p.by, minFoodDays: MIN_ALEHOUSE_FOOD_DAYS };
-  return work ? { shifts: work.need, wood: work.wood } : { adultBread: BYLAWS[p.kind].adultBread };
+  return work ? { shifts: work.need, wood: work.wood, ...(p.upgrade && { benefit:upgradeBenefit(p.upgrade.level) }) }
+    : { adultBread: BYLAWS[p.kind].adultBread };
 }
 
 function termsText(claim) {
+  if (claim.market) return 'a communal stall for crafted goods only at the '+claim.market+' Salmon Festival, with proceeds going to village stores';
   if (claim.evenings) return 'one small batch each Saturday for three weeks, using a measure of barley, a bucket of water and a bundle of wood per batch while keeping two days of food in reserve';
   return claim.adultBread != null ? claim.adultBread + ' loaves a day per adult'
-    : claim.shifts + ' shifts of work and ' + claim.wood + ' bundles of wood';
+    : claim.shifts + ' shifts of work and ' + claim.wood + ' bundles of wood' + (claim.benefit ? ' for '+claim.benefit : '');
 }
 
 function rememberNews(actor, p, state, news, text, speaker) {
@@ -176,6 +182,10 @@ function possibleMotions(actor, state) {
     if (c.kind === 'alehouse' && !actor.traits.includes('gregarious')) continue;
     add(c.kind, c.weight, c.key);
   }
+  if (!tooIll(actor)) offerUpgrades(actor,state,add);
+  if (world.saltPlan?.enabled && !tooIll(actor)) saltMotions(actor,state,add);
+  const fair=world.festival?.fair && !tooIll(actor) && fairMotion(world);
+  if (fair) add('fair',fair.score,fair.key,{year:fair.year});
   if (world.bylaws?.allowance == null) add('allowance', actor.trade === 'keep' ? 50 : 20);
   const site = !tooIll(actor) && alehouseProposal(actor, state);
   if (site) add(ALEHOUSE_MOTION, 64, ALEHOUSE_MOTION, { site });
@@ -209,15 +219,19 @@ export function civicChoices(actor, state, menu) {
   const target = siteOf(actor, state.map);
   for (const p of possibleMotions(actor, state)) {
     const title = agendaTitle(p, state);
-    const revision = p.workshop && state.world.skillRevision;
+    const revision = p.saltWork ? state.world.saltRevision : p.upgrade ? state.world.buildingRevision : p.workshop && state.world.skillRevision;
     menu.set('civic:raise:' + p.key + (revision ? ':r' + revision : ''), {
       kind: 'civic', verb: 'raise', proposalKey: p.key, proposalKind: p.kind,
       ...(p.workshop && { skillRevision: revision ?? 0 }),
+      ...(p.upgrade && { buildingRevision: revision ?? 0 }),
+      ...(p.saltWork && { saltRevision: revision ?? 0 }),
       ...(p.clearing && { clearing: p.clearing }),
       label: 'Proposing ' + title + ' to the moot', onSpot: true, target, remaining: 1,
       localScore: p.localScore, reason: p.kind === ALEHOUSE_MOTION
         ? 'I have spent time at the alehouse and can volunteer to host. ' + termsText(terms({ ...p, by: actor.id })) + '.'
+        : p.kind==='fair' ? 'We could agree to '+termsText(terms(p))+'.'
         : p.clearing ? p.estimate + ' Clearing would take ' + termsText(terms(p)) + '.'
+        : p.upgrade || p.saltWork ? 'The proposal calls for ' + termsText(terms(p)) + '.'
         : p.workshop ? 'I can ask the village for ' + termsText(terms(p)) + ' to build it.'
         : p.key === SPARE_COTTAGE ? 'The last cottage is taken. We could build one before the next arrival.'
         : p.waitingDays != null ? 'There is no cottage free. The household has waited ' + p.waitingDays + (p.waitingDays === 1 ? ' day.' : ' days.')
@@ -249,9 +263,14 @@ export function enactCivicChoice(actor, state, emit) {
     // Reject an outdated invitation. Once raised, the motion keeps its
     // original terms through the vote and any subsequent construction.
     if (motion.workshop && action.skillRevision !== (world.skillRevision ?? 0)) return;
+    if (motion.upgrade && action.buildingRevision !== (world.buildingRevision ?? 0)) return;
+    if (motion.saltWork && action.saltRevision !== (world.saltRevision ?? 0)) return;
     if (motion.kind === 'field' && JSON.stringify(motion.clearing) !== JSON.stringify(action.clearing)) return;
     p = { key: motion.key, kind: motion.kind, by: actor.id, since: world.minute, supporters: [], heard: [], positions: {},
       ...(motion.workshop && { workshop: motion.workshop }),
+      ...(motion.kind==='fair' && {year:motion.year}),
+      ...(motion.saltWork && {saltWork:motion.saltWork}),
+      ...(motion.upgrade && { upgrade: structuredClone(motion.upgrade) }),
       ...(motion.clearing && { clearing: motion.clearing, estimate: motion.estimate }),
       ...(motion.site && { site: motion.site, keeperName: actor.name }) };
     if (['granary', 'field'].includes(p.kind) && actor.observations?.grain) p.grainCount = { ...actor.observations.grain };

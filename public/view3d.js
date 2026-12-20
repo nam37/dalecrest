@@ -55,6 +55,79 @@ function box(w, h, d, color, x = 0, y = 0, z = 0, surface) {
   return m;
 }
 
+// Keep the working edge just behind the arrival point so a miner remains visible.
+function saltSite(p,ground) {
+  const g=new THREE.Group();
+  const {x,y}=p;
+  g.position.set(x,ground(x,y),y);
+  // Put the entrance downhill and run the beams along the contour.
+  g.rotation.y=Math.atan2(ground(x-1,y)-ground(x+1,y),ground(x,y-1)-ground(x,y+1));
+  const timber='#774724';
+  function disc(r,h,color,x,y,z){
+    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.96,h,14),mat(color));
+    mesh.position.set(x,y,z);
+    mesh.castShadow=mesh.receiveShadow=true;
+    g.add(mesh);
+    return mesh;
+  }
+  if(p.id==='salt-spring'){
+    disc(0.74,0.28,'#dacfb6',0,-0.06,0);
+    disc(0.6,0.05,'#669894',0,0.08,0);
+    if(p.saltWorks){
+      g.add(box(2.35,1.56,1.26,'#e0c294',-0.38,0.39,-0.87));
+      const cover=roof(2.6,1.55,0.56,'#957047',1.17);
+      cover.position.set(-0.38,cover.position.y,-0.87);
+      g.add(cover,box(0.3,1.65,0.32,'#84553e',-1.1,1.21,-0.84));
+      for(const x of [-1.42,-0.48,0.68])g.add(box(0.09,1.32,0.1,timber,x,0.55,-0.2));
+      g.add(box(0.55,0.89,0.05,'#503923',-0.92,0.56,-0.22),box(0.45,0.38,0.05,'#584733',0.1,0.74,-0.22));
+      disc(0.46,0.47,'#71452b',0.95,0.1,0);
+      disc(0.49,0.14,'#393636',0.95,0.39,0);
+      disc(0.42,0.03,'#e6e1c8',0.95,0.46,0);
+    }
+    return g;
+  }
+  for(const [x,y,z,r] of [[0,0.27,-1.12,1.18],[-0.9,0.18,-0.74,0.74],[0.88,0.16,-0.8,0.84],[0.26,0.94,-1.05,0.72]]){
+    const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(r),mat(x<0?'#a89880':'#b9aa94'));
+    rock.position.set(x,y,z);rock.castShadow=true;
+    g.add(rock);
+  }
+  if(!p.saltWorks)return g;
+  g.add(box(1.2,1.27,0.12,'#291f19',0,0.54,0.13),box(1.66,0.2,0.29,'#936131',0,1.2,0.2));
+  for(const x of [-0.62,0.62]){
+    g.add(box(0.18,1.67,0.23,timber,x,0.34,0.21));
+    const brace=box(0.1,0.51,0.13,'#af7244',x*0.66,0.96,0.24);
+    brace.rotation.z=Math.sign(x)*0.78;g.add(brace);
+  }
+  if(p.saltWorks==='tools'){
+    const cover=roof(1.35,1.1,0.34,'#936131',0.87);
+    cover.position.set(-1.35,cover.position.y,0.4);
+    g.add(cover);
+    for(let i=0;i<7;i++)g.add(box(3.7,0.12,0.17,i%2?'#95643c':'#a77345',-0.19,-0.04,0.18*i));
+    for(const x of [-1.92,-0.8])for(const z of [0,0.83])g.add(box(0.09,2.1,0.09,timber,x,-0.18,z));
+    for(const x of [-1.74,-1.48,-1.22])g.add(box(0.19,0.33,0.46,'#e7dac4',x,0.23,0.37));
+    g.add(box(3.62,0.16,0.12,timber,-0.19,-0.15,0.93));
+    const depth=2.15;
+    const drop=g.position.y-ground(x+depth*Math.sin(g.rotation.y),y+depth*Math.cos(g.rotation.y));
+    for(const x of [-0.34,0.34]){
+      const beam=box(0.1,0.16,Math.hypot(1.08,drop)+0.24,timber,x,-drop/2-0.15,1.62);
+      beam.rotation.x=Math.atan2(drop,1.08);
+      g.add(beam);
+    }
+    for(let i=1;i<=6;i++)g.add(box(0.85,0.13,0.19,i%2?'#95643c':'#a77345',0,-drop*i/6-0.04,1.08+i*0.18));
+    for(const x of [0.64,1.54])g.add(box(0.12,1.4,0.14,timber,x,-0.73,1));
+    const cart=new THREE.Group();
+    cart.position.set(1.03,0,0.56);
+    cart.add(box(0.84,0.36,0.63,'#986032',0,0.39),box(0.72,0.08,0.52,'#f3ecd1',0,0.58));
+    for(const x of [-0.27,0.27])for(const z of [-0.34,0.34]){
+      const wheel=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,0.07,10),mat('#433424'));
+      wheel.rotation.x=Math.PI/2;wheel.position.set(x,0.18,z);cart.add(wheel);
+      cart.add(box(0.08,0.08,0.12,'#b8814c',x,0.18,z));
+    }
+    g.add(cart);
+  }
+  return g;
+}
+
 function buildHives(stand, map) {
   const g = new THREE.Group();
   g.position.set(stand.x, heightAt(map, stand.x, stand.y), stand.y);
@@ -296,7 +369,8 @@ function buildPlace(p, map, glow) {
   }
   beam(bw + 0.05, 0.07, d + 0.05, timber, bx, lift + tall - 0.03, 0);
   if (p.kind !== 'granary') beam(bw + 0.04, 0.05, d + 0.04, timber, bx, lift + tall * 0.5, 0);
-  const covering = roof(bw, d, rise, top, lift + tall, h);
+  const finish = { timber:'#99704c', slate:'#62727a', tile:'#b35e40' }[p.improvement?.appearance];
+  const covering = roof(bw, d, rise, finish ?? top, lift + tall, h);
   covering.position.x = bx;
   g.add(covering);
   // A barn has great doors, tall and wide enough for a laden cart.
@@ -474,7 +548,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     gatherings.update(map, world, actors);
     landmarks.update(map, gatherings.sites);
     festival.update(map, world, actors);
-    dressGreen(festival.decoration);
+    dressGreen(festival.decoration,festival.stall);
   }
   // Children at play run about the green.
   const play = createPlay();
@@ -976,6 +1050,8 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
         return cluster;
       });
       Object.assign(entry, { object: group, wildFruit: fruit });
+    } else if (p.kind==='saltSite') {
+      entry.object=saltSite(p,ground);
     } else if (p.kind !== 'wood' && p.kind !== 'fishing' && !isFarmSite(p.kind)) {
       entry.object = buildPlace(p, map, glow);
       entry.wheel = entry.object.userData.wheel;
@@ -1198,7 +1274,7 @@ export function createWalk(container, onSelect, onNote, onLandmark, onRoom) {
     const damp = wx.lying > 0.3 || wx.temp < 0 ? 0 : wetness(clock, map.seed);
     const wetBand = Math.round(damp * 3);
     const key = Math.floor(clock / 1440) + ':' + Math.round(wx.lying * 4) + ':' + wetBand
-      + ':' + gatherings.sites.some(f => f.key === 'bench');
+      + ':' + gatherings.sites.some(f => f.key === 'bench') + ':' + JSON.stringify([world?.salt?.wear,world?.salt?.walkRules]);
     if (key !== seasonKey) { seasonKey = key; dress(wetBand / 3); }
     const L = light(clock), lit = hearths(map, actors, cold);
     // Cloud greys the sky and the light. Rain and snow close the distance in.

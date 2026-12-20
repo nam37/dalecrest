@@ -100,6 +100,14 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/commodities/catalog', { cookie: monitor })).status, 403);
     assert.equal((await request('/api/skills', { cookie: monitor })).status, 403);
     assert.equal((await request('/api/agriculture', { cookie: monitor })).status, 403);
+    assert.equal((await request('/api/buildings', { cookie: monitor })).status, 403);
+    assert.equal((await request('/api/fair', { cookie: monitor })).status, 403);
+    assert.equal((await request('/api/salt', { cookie: monitor })).status, 403);
+    for (const op of ['save', 'preview', 'publish']) {
+      assert.equal((await request('/api/buildings/' + op, { cookie: monitor, body: {} })).status, 403);
+      assert.equal((await request('/api/fair/' + op, { cookie: monitor, body: {} })).status, 403);
+      assert.equal((await request('/api/salt/' + op, { cookie: monitor, body: {} })).status, 403);
+    }
     for (const op of ['preview', 'publish']) {
       assert.equal((await request('/api/agriculture/' + op, { cookie: monitor, body: {} })).status, 403);
     }
@@ -111,6 +119,21 @@ test('operators can verify and restore the live pace and read-only credentials c
     assert.equal((await request('/api/clock', { cookie: monitor, body: proposed })).status, 403);
     assert.equal((await request('/api/clock', { headers: agent, body: proposed })).status, 401);
     let operator = await login('operator');
+    assert.equal((await request('/api/buildings', { cookie: operator })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), { command:'buildings-config',payload:{},operator:'operator' });
+    assert.equal((await request('/api/fair', { cookie: operator })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), {command:'fair-config',payload:{},operator:'operator'});
+    assert.equal((await request('/api/salt', { cookie: operator })).status, 200);
+    assert.deepEqual(catalogCalls.pop(), {command:'salt-config',payload:{},operator:'operator'});
+    for (const op of ['save', 'preview', 'publish']) {
+      const body = { expected: 0, operator:'imposter', draft:{name:'x'.repeat(8500)} };
+      assert.equal((await request('/api/buildings/' + op, { cookie: operator, body })).status, 200);
+      assert.deepEqual(catalogCalls.pop(), { command:'buildings-'+op,payload:body,operator:'operator' });
+      assert.equal((await request('/api/fair/' + op, { cookie: operator, body })).status, 200);
+      assert.deepEqual(catalogCalls.pop(), {command:'fair-'+op,payload:body,operator:'operator'});
+      assert.equal((await request('/api/salt/' + op, { cookie: operator, body })).status, 200);
+      assert.deepEqual(catalogCalls.pop(), {command:'salt-'+op,payload:body,operator:'operator'});
+    }
     assert.equal((await request('/api/agriculture', { cookie: operator })).status, 200);
     assert.deepEqual(catalogCalls.pop(), { command: 'agriculture-config', payload: {}, operator: 'operator' });
     for (const op of ['preview', 'publish']) {
@@ -243,6 +266,12 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.equal((await request('/admin/commodity-tools.js')).status, 200);
     assert.equal((await request('/admin/skills.js')).status, 200);
     assert.equal((await request('/admin/agriculture.js')).status, 200);
+    assert.match(markup, /href="#buildings" hidden>Buildings/);
+    assert.equal((await request('/admin/buildings.js')).status, 200);
+    assert.match(markup, /href="#fair" hidden>Salmon Fair/);
+    assert.equal((await request('/admin/fair.js')).status, 200);
+    assert.match(markup, /href="#salt" hidden>Saltworks/);
+    assert.equal((await request('/admin/salt.js')).status, 200);
     assert.equal((await request('/admin/skills.css')).status, 200);
     assert.equal((await request('/admin/charts.js')).status, 200);
     const chartLibrary = await request('/admin/echarts.js');

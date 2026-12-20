@@ -10,7 +10,7 @@ export const SHOWN_MEMORIES = 4;
 export const SHOWN_GOALS = 2;
 const SETTLED = new Set(['met', 'missed', 'overtaken']);
 const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories', 'shoeWorn', 'songLeads', 'interestHistory'];
-const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodHistory', 'haps', 'nextHappeningId', 'gatherings', 'skillDefinitions'];
+const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodHistory', 'haps', 'nextHappeningId', 'gatherings', 'skillDefinitions', 'buildingPlan', 'fairPlan', 'fairSeasonPlan'];
 
 export function publicResident(actor, world) {
   const shown = { ...actor };
@@ -35,6 +35,13 @@ export function publicResident(actor, world) {
 
 export function publicVillage(state) {
   const world = { ...state.world };
+  if (!world.saltPlan?.enabled && world.salt?.walkRules) {
+    world.salt = { ...world.salt, walkRules: { crossings: world.salt.walkRules.crossings } };
+  }
+  delete world.saltPlan;
+  if (world.festival?.fair && (!world.fairPlan?.enabled || world.festivalEnabled===false)) {
+    world.festival={...world.festival,fair:{...world.festival.fair,paused:true}};
+  }
   if (world.gatherings) world.customs = customsOf(world, state.actors);
   for (const key of WORLD_PRIVATE) delete world[key];
   return { ...state, world, actors: state.actors.map(actor => publicResident(actor, state.world)) };

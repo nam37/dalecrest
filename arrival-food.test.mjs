@@ -216,6 +216,22 @@ test('regular food deliveries can support an ordinary arrival without waiving th
   }
 });
 
+test('an isolated simulation can exclude both travellers and keepers without changing future steps', () => {
+  const state = village({ wood: 10, fish: 8, casts: 5, game: 1 });
+  addStock(state.world, 'cooked', 15, { fish: 15 });
+  state.world.minute--;
+  state.world.arrivalFoodHistory.minute--;
+  const normal = structuredClone(state);
+  const tick = (s, options) => stepVillage(s, { minutes: 1, externalActions: true, ...options });
+  assert.ok(tick(normal).some(e => e.type === 'arrival' && normal.actors.at(-1).trade !== 'keep'));
+  const ids = state.actors.map(a => a.id);
+  const events = stepVillage(state, { minutes: 60, externalActions: true, allowImmigration: false });
+  assert.ok(!events.some(e => e.type === 'arrival'));
+  assert.deepEqual(state.actors.map(a => a.id), ids);
+  assert.ok(tick(state).some(e => e.type === 'arrival'));
+  assert.equal(state.actors.at(-1).trade, 'keep');
+});
+
 test('a well-fed village can welcome a traveller with no bread and give them exactly two private meals', () => {
   const state = village({ wood: 10, fish: 8, casts: 5, game: 1 }), { world } = state;
   world.supplies.bread = 0;

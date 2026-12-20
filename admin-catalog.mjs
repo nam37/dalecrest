@@ -11,10 +11,17 @@ import { readInteractions } from './admin-interactions.mjs';
 import { readWelfare } from './admin-welfare.mjs';
 import { runSkillCommand, skillSchema, skillCommands } from './admin-skills.mjs';
 import { agricultureCommands, agricultureSchema, runAgricultureCommand } from './admin-agriculture.mjs';
+import { buildingCommands, buildingSchema, runBuildingCommand } from './admin-buildings.mjs';
+import { fairCommands, fairSchema, runFairCommand } from './admin-fair.mjs';
+import { saltCommands, saltSchema, runSaltCommand } from './admin-salt.mjs';
+const planCommands=[...buildingCommands,...fairCommands,...saltCommands];
 
 export const catalogSchema = `
   ${skillSchema}
   ${agricultureSchema}
+  ${buildingSchema}
+  ${fairSchema}
+  ${saltSchema}
   CREATE TABLE IF NOT EXISTS dalecrest.catalog_revisions (
     revision integer PRIMARY KEY, minute bigint NOT NULL, operator text NOT NULL, reason text NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT now(), before jsonb NOT NULL, restored integer
@@ -116,6 +123,9 @@ async function dailyCosts(db, before) {
 }
 
 export async function runCatalogCommand(db, command, payload, operator) {
+  if (fairCommands.includes(command)) return runFairCommand(db, command, payload, operator);
+  if (saltCommands.includes(command)) return runSaltCommand(db, command, payload, operator);
+  if (buildingCommands.includes(command)) return runBuildingCommand(db, command, payload, operator);
   if (agricultureCommands.includes(command)) return runAgricultureCommand(db, command, payload, operator);
   if (skillCommands.includes(command)) return runSkillCommand(db, command, payload, operator);
   if (command === 'welfare') return readWelfare(db);
@@ -163,13 +173,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (Buffer.byteLength(text) > 68 * 1024) throw new CatalogError(413, 'The catalog request was too large.');
     }
     const { command, payload, operator } = JSON.parse(text);
-    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare', ...skillCommands, ...agricultureCommands].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
-    if (command !== 'skills-save' && !agricultureCommands.includes(command) && Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
+    if (!['activity', 'config', 'preview', 'publish', 'interactions', 'daily-costs', 'welfare', ...skillCommands, ...agricultureCommands, ...planCommands].includes(command)) throw new CatalogError(400, 'Unknown panel operation.');
+    if (command !== 'skills-save' && !planCommands.includes(command) && !agricultureCommands.includes(command) && Buffer.byteLength(text) > 8192) throw new CatalogError(413, 'The catalog request was too large.');
     await db.connect();
     const write = command === 'publish' || command === 'agriculture-publish' || command === 'agriculture-preview' ||
+      (planCommands.includes(command) && !command.endsWith('-config')) ||
       (skillCommands.includes(command) && command !== 'skills-config');
     await db.query(!write ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' :
-      ['skills-test', 'agriculture-preview'].includes(command) ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN');
+      ['skills-test', 'agriculture-preview', 'buildings-preview','fair-preview','salt-preview'].includes(command) ? 'BEGIN ISOLATION LEVEL REPEATABLE READ' : 'BEGIN');
     const result = await runCatalogCommand(db, command, payload, operator);
     await db.query('COMMIT');
     console.log(JSON.stringify({ result }));

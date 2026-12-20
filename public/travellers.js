@@ -6,6 +6,7 @@
 import { route } from '../engine/roads.mjs';
 import { createAppearance } from '../engine/appearance.mjs';
 import { animalPose, pitchOf } from './parish.js';
+import { stallAt } from './festival-green.js';
 
 export { pitchOf };
 
@@ -96,6 +97,24 @@ export function visitorsOf(map, world, minute, time = 0) {
     out.animals.push({ id, ...pose, moving: Math.abs(pose.stride) > 0.02, gone: time / 400, ...extra });
   };
 
+  const festival=world.happenings && world.festival;
+  if (festival?.fair?.arrived && !festival.fair.paused && minute>=festival.starts) {
+    const green=map.places.find(p=>p.id==='green');
+    if (green) {
+      const stall=stallAt(green),visitors=festival.fair.visitors;
+      const cols=Math.min(4,visitors.length);
+      visitors.forEach((v,i)=>{
+        const x=stall.x+(i%cols-(cols-1)/2)*.65, y=stall.y-.54-Math.floor(i/cols)*.58;
+        const id='fair:'+v.name;
+        if (minute<festival.ends) person(id,v.name,'merchant',{x,y,heading:Math.PI/2,moving:false,gone:0});
+        else if (minute<festival.ends+GOING_WITHIN) {
+          const exit=reversed(pathTo(map,gates[tag(id)%gates.length],'green',[x,y]));
+          const distance=(minute-festival.ends)*PACE.peddler;
+          if(exit&&distance<exit.length)person(id,v.name,'merchant',walking(exit,distance,[]).lead);
+        }
+      });
+    }
+  }
   // The peddler and the pony with the pack.
   const p = world.peddler, pitch = pitchOf(map);
   if (p && pitch) {

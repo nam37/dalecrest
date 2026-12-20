@@ -51,6 +51,16 @@ test('the reserved name waits through a man’s arrival and is used once by a wo
   assert.equal(resumed.world.nextFemaleArrivalName, undefined);
 });
 
+test('closing immigration leaves a queued family for the next open day', () => {
+  const village = stockedVillage();
+  village.world.familyArrivals = [];
+  village.world.minute = 539;
+  const events = stepVillage(village, { minutes: 1, externalActions: true, allowImmigration: false });
+  assert.equal(familyEvents(events).length, 0);
+  assert.deepEqual(village.world.familyArrivals, []);
+  assert.equal(familyEvents(at(village, 1, 540)).length, 1);
+});
+
 test('the reservation survives a delayed family arrival and appears in the household records', () => {
   const village = stockedVillage(), { world } = village;
   world.familyArrivals = [];

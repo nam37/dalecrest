@@ -37,10 +37,10 @@
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
 | 6b. Village welfare | Read-only panel in preview | 5 | 0 | 1 |
 | 7. A living village culture (A–E) | Customs, learning and the piper pilot under way | 8 | 6 | 9 |
-| 8. The world comes to Dalecrest (A–C) | First visitors and barter built | 0 | 2 | 8 |
+| 8. The world comes to Dalecrest (A–C) | First visitors and barter built, Salmon Fair and Saltworks configurable in administration | 1 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 105 | 21 | 34 |
+| All stages | | 106 | 21 | 34 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -823,9 +823,13 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 
 **In local testing · 18 December 2026.** The [Agriculture editor](agriculture.md) adds seasonal field forecasts, multiple growing beds, optional skill and tool requirements, crop rotation and winter reserves. The moot decides on land and residents choose the work. [Matched winter runs](agriculture-trials.csv) compare the earlier rules, field planning alone and the full set of opportunities.
 
+##### 7E.4. Building progression
+
+**Available in administration.** The [Buildings editor](building-upgrades.md) lets operators create and test branches for mills, ovens and the carpenter’s workshop. Residents raise proposals, vote and supply the labour and timber. The [study of 30 villages](building-study.md) covers adoption and survival.
+
 ### Stage 8. The world comes to Dalecrest (A–C)
 
-**Status · 12 December 2026.** The first visits and exchanges are in place. Couriers, letters, a trading post and river gold remain proposals.
+**Status.** The peddler and reeve visit the village. Operators can configure the Salmon Fair and Saltworks independently. Stages 8B.3–8B.6 propose a spring fishery, winter reserves and regional trade. Couriers and letters remain proposals.
 
 #### 8A. Travelers, couriers and letters
 
@@ -833,20 +837,42 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 - [ ] **Proposed.** An opt-in visitor can send a bounded letter through a courier to a named resident or the moot; delivery is an event, and the recipient may read, ignore, discuss or reply. Treat submitted text as untrusted claims, never engine instructions.
 - [ ] **Proposed.** Record delivery, source, recipient, consent/moderation limits and subsequent choices so an observer can trace outside influence without inventing causality.
 
-#### 8B. Barter and river gold
+#### 8B. Salt, seasonal fishing and regional trade
 
-- [ ] **Proposed, 27 November 2026. A very rare find while fishing.** The first and smallest step toward river gold, before any panning. Now and then a resident fishing from the bank finds a few flakes of gold in the shallows: roughly one outing in several hundred, and never more than once a season. Draw the find from the map's seed, the day and the resident on its own salt, so it is reproducible and leaves the catch and the rest of a replay as they were. The flakes go to the storehouse by weight, the finder remembers it, and the chronicle records it once. Gold buys nothing until merchants come. It is something to talk about, and a reason a resident might later choose to pan.
-- [ ] **Barter.** Under way. The peddler exchanges linen for actual preserved food on the green. A permanent trading post and broader merchant trade remain open.
-- [ ] **Proposed.** Pilot small-scale gold panning in the existing river, not a new mine. Model recoverable placer deposits as finite, seed-dependent and rare, with time spent panning competing against food and winter preparation; some river reaches may yield nothing.
-- [ ] **Proposed.** Track recovered gold by physical weight in the communal store and as carried merchant inventory, not abstract currency or minted coins. Allow direct barter first, with gold as an optional high-value external trade good.
-- [ ] **Proposed.** Merchants bring finite goods and needs; negotiate offers and validate available stock, agreed quantities and actual transfers. A moot can contest trading away essential reserves.
+Operators can configure each proposed stage through `/admin`. Residents choose whether to explore, learn a trade, work or barter. The moot decides on shared projects and reserves.
+
+- [ ] **Barter.** Under way. The peddler exchanges linen for preserved food on the green. The Salmon Fair adds seasonal exchanges with visiting merchants.
+
+##### 8B.1. The Dalecrest Salmon Fair
+
+**Available in administration.** Residents can propose a communal stall, develop woodworking, basketry and cooperage, keep equipment for village use and barter their work with festival visitors. [Fair settings and rehearsal](salmon-fair.md) · [Adoption study](fair-study.md)
+
+##### 8B.2. Salt discovery, extraction and production
+
+- [x] **Available in administration.** Residents can discover brine on the lower fell, prospect uphill and propose a boiling house, timber-supported mine and better tools and carts. Completed walks wear footpaths into the grass. Salt reaches the storehouse by hand and can improve fish curing. [Settings and trials](saltworks.md) · [Adoption study](salt-study.md)
+
+##### 8B.3. Spring shad migration and seasonal preservation
+
+- [ ] **Proposed.** Give twaite shad their own spring run, with April to June as the starting window. Residents can catch fish, eat them fresh or choose among barrel salting, smoking and sousing. Configure the run, catch limits, recipes, salt use, curing times, losses and shelf life. Keep existing fish curing available while villages develop a salt supply.
+
+##### 8B.4. Communal winter reserves and barrel storage
+
+- [ ] **Proposed.** The moot can reserve salt for curing and set aside sealed barrels of shad for late winter. Residents can expand storage through cooperage and a barrel cellar. Configure capacity, reserve targets, opening dates and emergency release thresholds. Track each batch through curing, storage, spoilage and release. Exclude sealed food from ordinary meals and trade until it opens.
+
+##### 8B.5. Regional trade and neighbouring village economies
+
+- [ ] **Proposed.** Give each neighbour its own products, stocks, needs and lean years. Residents can offer surplus salt, preserved fish and crafts for grain, iron, livestock or tools. Configure village specialities, demand, exchange rates and shortages. Either side can decline a bargain. Check available stock, protected reserves and storage space before transferring goods.
+
+##### 8B.6. Merchant caravans and permanent trading posts
+
+- [ ] **Proposed.** Merchants can return along established routes when demand warrants the journey. Residents can propose a permanent trading post to the moot. Configure routes, travel times, visit frequency, cargo limits and the cost of building and maintaining the post. Track goods from departure to delivery, including unsold cargo on the return journey.
 
 #### 8C. Outside news and cultural effects
 
 - [ ] **Proposed.** Travelers may bring goods, stories and unfamiliar practices; residents learn them through witnessed encounters or reported accounts, not instant omniscience.
 - [ ] **Proposed.** Track whether external events change beliefs, customs or policy over time. Robin may report verified village encounters but should not convert a visitor's unsupported claims into facts.
 
-**Done when:** A courier delivers a visitor letter without granting it authority over the simulation; a merchant arrives, negotiates and completes or declines a validated physical exchange; a river-panning trial produces bounded, reproducible yields including empty attempts; communal reserves remain consistent across restarts; and residents can accept, dispute or ignore outside accounts without automatic cultural change.
+**Done when:** A visitor’s letter reaches a resident without directing their actions. Salt trials reproduce finite yields and empty attempts. Residents can preserve a spring catch and release it in winter or during a shortage. A caravan can complete or decline a trade at a village post. Salt, barrels, reserves and cargo balance across restarts. Residents can accept, dispute or ignore outside accounts.
 
 ### Stage 9. Taking part (L)
 

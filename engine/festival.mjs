@@ -7,6 +7,7 @@ import { remember } from './memory.mjs';
 import { warm } from './bonds.mjs';
 import { route, walkingSpeed } from './roads.mjs';
 import { introduce } from './interests.mjs';
+import { fairActionOpen, finishFair } from './salmon-fair.mjs';
 
 const DAY = 1440;
 const FIRST_YEAR = 1295;
@@ -183,6 +184,7 @@ export function festivalContext(actor, world, menu) {
 }
 
 export function festivalActionOpen(action, world) {
+  if (action.fair) return fairActionOpen(action, world);
   const f = world.festival;
   if (!world.happenings || !f || f.year !== action.season) return false;
   const task = action.festivalTask;
@@ -219,6 +221,7 @@ function admire(visitor, { actors, world }, emit) {
 
 export function finishFestival(actor, state, emit) {
   const { world } = state, { action } = actor;
+  if (action.fair) return finishFair(actor,state,emit);
   if (!festivalActionOpen(action, world) || action.phase !== 'working') return;
   const { minute, festival: f } = world, task = action.festivalTask;
   const own = present(actor, f) ?? { year: f.year };

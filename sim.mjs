@@ -5,12 +5,16 @@ import { r2 } from './engine/geom.mjs';
 import { place, placesOf, route, walkingSegment } from './engine/roads.mjs';
 import * as civic from './engine/civic.mjs';
 import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civic-news.mjs';
+import { improvedJob } from './engine/building-upgrades.mjs';
 import { grownChild, newcomer, newcomerPlan } from './engine/people.mjs';
 import { recordArrivalFood } from './engine/arrival-food.mjs';
 import { addBarn, arrivingFamily, feedOxen, recordFamilyBreakfasts, settleLodgingFamilies } from './engine/families.mjs';
 import { childResidents, lessonOffer, prepareChildren, teachMinute, tickChildren } from './engine/children.mjs';
 import { tickSalmon, recordSalmon } from './engine/salmon.mjs';
 import { festivalActionOpen, festivalChoices, finishFestival, recallFestival, tickFestival } from './engine/festival.mjs';
+import { fairChoices, tickFair } from './engine/salmon-fair.mjs';
+import { prepareSalt, saltChoices, saltActionOpen, finishSalt, noticeBrine, checkSaltLoads } from './engine/salt.mjs';
+import { crossFell } from './engine/fell-paths.mjs';
 import { recogniseSchoolmates } from './engine/schooldays.mjs';
 import { familiarSeat, recordCompany, shareCustom, tendCustoms } from './engine/customs.mjs';
 import { rememberHall } from './engine/hall.mjs';
@@ -180,6 +184,7 @@ function normalize({ world, actors, map }) {
   raiseFell(map);
   normalizeSmallholding({ world, map });
   addWildPatches(map, actors);
+  prepareSalt(world,map);
   addWillowStand(map);
   addEastFishingBank(map);
   normalizeAllowance({ world, actors });
@@ -232,6 +237,8 @@ export function adoptVillage({ world, actors }, seed = DEFAULT_SEED) {
 }
 
 function workSite(actor, key, { world, map }) {
+  if (key === 'mend' && world.carpentrySite && repairLoss(world, world.carpentrySite) !== Infinity)
+    return world.carpentrySite;
   const { at: kind, makes } = jobs[key];
   if (kind === 'home') return actor.home;
   const strip = world.barleyStrip;
@@ -240,6 +247,11 @@ function workSite(actor, key, { world, map }) {
   for (const p of map.places) {
     if (p.kind !== kind || p.stage !== 2) continue;
     let score = -Math.hypot(p.at[0] - actor.position.x, p.at[1] - actor.position.y);
+    if (world.improvements && (key === 'mill' || key === 'bake')) {
+      if (repairLoss(world,p.id) === Infinity) continue;
+      const level = world.improvements[p.id]?.level;
+      if (level) score += Math.max(0, level.batches - BATCHES_PER_SHIFT);
+    }
     if (kind === 'field') {
       if ((world.fields[p.id] || 0) < makes.grain) continue;
       score += world.fields[p.id] * 6;
@@ -263,7 +275,8 @@ function stockObstacle(world, job, allowUnknown = false) {
 const workBuildings = { mill: 'mill', bake: 'oven', draw: 'well' };
 
 function batchAt(key, job, world, site) {
-  const building = workBuildings[key];
+  job = improvedJob(world,site,key,job);
+  const building = key === 'mend' && site === world.carpentrySite ? 'workshop' : workBuildings[key];
   const wear = building ? repairLoss(world, site) : 0;
   if (!wear) return job;
   if (wear === Infinity) return { ...job, blocked: 'the ' + building + ' was out of use for want of repair' };
@@ -279,7 +292,7 @@ function fillShift(key, job, { world, actors }) {
   const input = key === 'mill' ? 'grain' : 'flour', output = key === 'mill' ? 'flour' : 'bread';
   const coming = actors.reduce((sum, other) => sum + (other.action.carrying?.[output] || 0), 0);
   const room = world.capacity[output] - world.supplies[output] - coming;
-  const loads = Math.min(BATCHES_PER_SHIFT, Math.floor(world.supplies[input] / job.takes[input]),
+  const loads = Math.min(job.batches ?? BATCHES_PER_SHIFT, Math.floor(world.supplies[input] / job.takes[input]),
     Math.floor(room / job.makes[output]));
   if (room < job.makes[output] && coming) return { ...job, blocked: 'the incoming bread had claimed the last shelf space' };
   if (loads <= 1) return job;
@@ -386,7 +399,7 @@ function choose(actor, state, menu, diagnostics) {
   const lesson = lessonOffer(actor, state);
   if (lesson) offer('teach', 'Teaching letters and reading', 'hall', lesson.duration, 80 - weary, lesson.reason, { indoors: true });
   for (const job of (ill ? [] : menu ? jobsHere : jobsHere.slice(0, 1))) {
-    const spec = jobs[job.key];
+    const spec = improvedJob(world,job.site,job.key,jobs[job.key]);
     const material = Object.keys(spec.makes)[0];
     const reason = perceived.supplies[material] == null ? 'I can put in a shift at the ' + spec.at + '.'
       : 'The last known reserve of ' + material + ' was ' + perceived.supplies[material] + ' units.';
@@ -434,12 +447,14 @@ function choose(actor, state, menu, diagnostics) {
     }
   }
   const build = !ill && tradeOpen('build', world.minute) && civic.buildChoice(actor, { ...state, world: perceived });
-  if (build) offer('work', build.label, build.project.id, 70, build.score + duty - weary, build.reason, { job: 'build' });
+  if (build) offer('work', build.label, build.project.id, build.project.saltWork?.minutes??70, build.score + duty - weary,
+    build.reason, { job: 'build', ...(build.project.saltWork&&{saltProject:build.project.key}) });
   if (civic.canAttendMoot(actor, state)) {
     const backs = world.proposals.some(p => p.supporters.includes(actor.id));
     offer('meeting', 'Attending the moot', 'hall', 75, 82 + (backs ? 10 : 0), 'The moot meets at the hall this evening to settle what the village should build.');
   }
-  const oven = nearest(actor, map, 'oven');
+  const oven = world.improvements && actor.trade === 'bake'
+    ? place(map,workSite(actor,'bake',state)) : nearest(actor, map, 'oven');
   // Every count asks for a fresh choice. Once a recount within the hour has found the same stores, a
   // third tells nothing new: a baker with nothing to bake once counted again and again and spent her
   // hour's tokens. A single recount, such as a requester checking on promised work, is still offered.
@@ -580,6 +595,10 @@ function choose(actor, state, menu, diagnostics) {
   if (menu || venue === 'green') offer('leisure', 'Walking on the green', 'green', 44, leisureScore, 'A walk on the green will ease my fatigue.');
   if (menu) offer('leisure', 'Spending time on the green', 'green', 44, 0, '', { company: true });
   if (!ill) offerSongwriting(actor, state, offer, weary);
+  if(!ill&&world.saltPlan?.enabled)saltChoices(actor,state,(id,action,score,reason)=>{
+    if(menu)menu.set(id,action);
+    else choices.push({...action,score:score-weary,reason});
+  });
   // Whatever has come up that this resident could act on. See engine/happenings.mjs.
   let pastimes;
   if (!ill && happenings.on(world)) {
@@ -593,10 +612,14 @@ function choose(actor, state, menu, diagnostics) {
     skillWorkChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
     // Merely considering the festival must not change the village's random stream.
-    if (world.festival) festivalChoices(actor, state, (id, action, score, reason) => {
+    const seasonal = (id, action, score, reason) => {
       if (menu) menu.set(id, action);
       else choices.push({ ...action, score: score - weary, reason });
-    });
+    };
+    if (world.festival) {
+      festivalChoices(actor,state,seasonal);
+      if (world.festival.fair) fairChoices(actor,state,seasonal);
+    }
   }
   if (menu) return;
   choices.sort((a, b) => b.score - a.score);
@@ -622,6 +645,10 @@ function travel(actor, state, emit) {
       return false;
     }
     action.path = found.pts;
+    if(state.world.saltPlan?.enabled&&map.fellWalks?.some(leg=>leg.site===action.target||
+      (actor.position.x===map.nodes[leg.to][0]&&actor.position.y===map.nodes[leg.to][1]))){
+      action.fellFrom=[actor.position.x,actor.position.y];
+    }
     if (found.direct && found.from && found.length >= 5 && found.byRoad > found.length * 1.25) action.across = found.from;
   }
   const { points, passed, walked } = walkingSegment(actor, action.path);
@@ -632,8 +659,14 @@ function travel(actor, state, emit) {
     noticeWoodLanePatch(actor, state, emit);
   }
   noticeEastFishingBank(actor, state, emit);
+  if(action.fellFrom&&passed){
+    const climb=crossFell(state,[action.fellFrom,...action.path.slice(0,passed)],emit);
+    if(climb)actor.needs.fatigue=clamp(actor.needs.fatigue+climb);
+    action.fellFrom=action.path[passed-1];
+  }
   action.path.splice(0, passed);
   if (action.path.length) return false;
+  delete action.fellFrom;
   delete action.path;
   if (action.across) {
     const from = action.across;
@@ -875,6 +908,7 @@ function finishShift(actor, state, emit, sky) {
   const changes = key === wildForageJob && !item && !actor.action.farm ? finishWildForage(actor, state, emit)
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
+  if(key===wildForageJob&&world.saltPlan?.enabled)noticeBrine(actor,state,emit);
   if (!feastBake) job = fillShift(key, job, state);
   const localObstacle = actor.action.farm ? plotObstacle(actor,state) : item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
@@ -892,6 +926,13 @@ function finishShift(actor, state, emit, sky) {
     world.fields[target] -= job.makes.grain;
   }
   const stockDelta = {}, ingredients = {};
+  const salt=world.saltPlan;
+  if(key==='cureFish'&&salt?.enabled&&salt.cureBonus&&world.supplies.salt>=salt.reserve+salt.cureCost&&
+    preservedRoom(state,true,undefined,actor)>=job.makes.preserved+salt.cureBonus){
+    job={...job,takes:{...job.takes,salt:salt.cureCost},makes:{...job.makes,preserved:job.makes.preserved+salt.cureBonus},
+      result:'cured '+(job.makes.preserved+salt.cureBonus)+' portions of fish with local salt'};
+    world.salt.used+=salt.cureCost;
+  }
   if (sharing) delete world.hallEmbersUntil;
   else if (cooking) world.hallEmbersUntil = minute + 120;
   const cottage = drawnFood && world.cottages[actor.home];
@@ -1127,14 +1168,16 @@ function shareTable(actor, state, emit) {
   if (site === 'hall') shareCustom(state, emit, site, 'meal', a, b);
 }
 
-function stepMinute(state, events, externalActions, records, pilot, songDrafts) {
+function stepMinute(state, events, externalActions, records, pilot, songDrafts, allowImmigration) {
   const { world, actors, map } = state;
   const minute = ++world.minute, first = events.length;
   if ((world.happeningsUntil != null && minute >= world.happeningsUntil && world.happenings) ||
       (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
   tickSalmon(world, emit);
+  if(world.salt?.inTransit)checkSaltLoads(state,emit);
   tickFestival(state, emit);
+  if (world.fairPlan || world.fairSeasonPlan) tickFair(state, emit);
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
   const larderSpoiled = spoilCottageProduce(world);
@@ -1207,14 +1250,14 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   if (happenings.on(world)) { happenings.tickMatters(state, emit); tickIncidents(state, emit); nightfall(state, emit); }
   if (minute % 1440 === FEAST_HOURS[0] && feastOf(minute)) emit('feast', 'Dalecrest keeps ' + feastOf(minute) + ' with a feast on the green this afternoon.', [], undefined, 'green');
   tickBarley(world, sky, map.seed);
-  const family = minute % 1440 === 540 && arrivingFamily(state, () => random(world));
-  const traveller = !family && minute % 1440 === 540 && newcomerPlan(state);
+  const family = allowImmigration && minute % 1440 === 540 && arrivingFamily(state, () => random(world));
+  const traveller = allowImmigration && !family && minute % 1440 === 540 && newcomerPlan(state);
   if (family) {
     for (const adult of family.adults) registerArrival(state, adult);
     emit('arrival', family.text, family.parents, family.outcome);
   } else if (traveller && random(world) < 0.7) {
     events.push(arrival(state, traveller.trade, traveller.travelPortions));
-  } else if (minute % 60 === 0 && minute % 1440 >= 480 && minute % 1440 <= 1080 && needsKeeper(state)) {
+  } else if (allowImmigration && minute % 60 === 0 && minute % 1440 >= 480 && minute % 1440 <= 1080 && needsKeeper(state)) {
     events.push(arrival(state, 'keep'));
   }
   civic.tick(state, emit, () => random(world), actor => {
@@ -1225,6 +1268,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
   for (const actor of actors) {
     const n = actor.needs;
     const action = actor.action;
+    if(action.kind==='salt'&&!saltActionOpen(action,world))action.remaining=0;
     if (action.kind === 'festival' && !festivalActionOpen(action, world)) action.remaining = 0;
     if (externalActions && action.kind === 'meeting' && civic.ballotOffers(actor, state).length) action.remaining = 0;
     const resting = action.kind === 'rest' && action.phase === 'working';
@@ -1302,6 +1346,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
     if (action.kind === 'compose') {
       const draft = finishSongSession(actor, minute, emit);
       if (draft) songDrafts?.push(draft);
+    } else if (action.kind === 'salt') {
+      finishSalt(actor,state,emit);
     } else if (action.kind === 'festival') {
       finishFestival(actor, state, emit);
     } else if (['matter', 'pastime', 'skill', 'skillWork'].includes(action.kind)) {
@@ -1495,14 +1541,14 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts) 
 
 // With externalActions the Decisions API chooses at each real choice and the engine never picks an
 // activity itself. records, when given, receives how each activity came about.
-export function stepVillage(state, { minutes = 5, externalActions = false, records = null, pilot = standing.PILOT, observe, songDrafts } = {}) {
+export function stepVillage(state, { minutes = 5, externalActions = false, records = null, pilot = standing.PILOT, observe, songDrafts, allowImmigration = true } = {}) {
   if (!Number.isSafeInteger(minutes) || minutes < 0) throw new RangeError('minutes must be a nonnegative integer');
   normalize(state);
   const events = [];
   const firstMinute = state.world.minute + 1;
   for (let i = 0; i < minutes; i++) {
     openCommodityBalance(state.world);
-    stepMinute(state, events, externalActions, records, pilot, songDrafts);
+    stepMinute(state, events, externalActions, records, pilot, songDrafts, allowImmigration);
     closeCommodityBalance(state.world);
     observe?.(state);
   }

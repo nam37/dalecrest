@@ -204,7 +204,18 @@ export function roofWear(condition, mendedAt, minute) {
 // gentle bend the path will take once enough feet have crossed (engine/civic.mjs tread), and shows
 // more as the count nears the twelve walks that make a path. Returns [{ key, pts, worn }].
 export const PATH_WEAR = 12;
-export function treadLines(map, wear) {
+// A narrow trail weaves within its own width. Its centre line and endpoints
+// are identical on the last day of wear and the first day as a permanent way.
+export function fellStroke([x,y],[u,v]){
+  const length=Math.hypot(u-x,v-y),n=Math.max(2,Math.ceil(length/1.3));
+  const points=[];
+  for(let i=0;i<=n;i++){
+    const t=i/n,offset=Math.sin(t*Math.PI)*(0.08+0.12*Math.sin(length*t*0.64+x))/length;
+    points.push([x+(u-x)*t-(v-y)*offset,y+(v-y)*t+(u-x)*offset]);
+  }
+  return points;
+}
+export function treadLines(map, wear, salt) {
   const out = [];
   for (const [key, count] of Object.entries(wear || {})) {
     const [aid, bid] = key.split('|'), a = map.places.find(p => p.id === aid), b = map.places.find(p => p.id === bid);
@@ -216,7 +227,13 @@ export function treadLines(map, wear) {
       const t = i / steps, k = Math.sin(t * Math.PI) * bend;
       pts.push([a.at[0] + (b.at[0] - a.at[0]) * t - (b.at[1] - a.at[1]) / length * k, a.at[1] + (b.at[1] - a.at[1]) * t + (b.at[0] - a.at[0]) / length * k]);
     }
-    out.push({ key, pts, worn: Math.min(1, count / PATH_WEAR) });
+    out.push({ key, pts, worn: Math.min(1, count / (salt?.walkRules?.townCrossings??PATH_WEAR)) });
+  }
+  for(const leg of map.fellWalks??[]){
+    const count=salt?.wear?.[leg.site];
+    if(!count||leg.path)continue;
+    const pts=fellStroke(map.nodes[leg.from],map.nodes[leg.to]);
+    out.push({key:leg.site,pts,fell:true,worn:Math.min(1,count/salt.walkRules.crossings)});
   }
   return out;
 }

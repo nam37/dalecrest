@@ -14,7 +14,7 @@ import { drawMapFigure } from './map-figure.js';
 import { drawAlehouseLantern, drawAnimal, drawBeast, drawCart, drawCobblerBench, drawDuck, drawFence, drawGarden, drawOx, drawPet, drawPitch, drawRicks, drawStorehouseStock, drawWildPatch, drawWoodpile } from './map-parish.js';
 import { cartsOf } from './carts.js';
 import { liveMinute, visitorsOf } from './travellers.js';
-import { createDucks, createTracks, furrowBow, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
+import { createDucks, createTracks, fellStroke, furrowBow, millWork, peaRows, ricksOf, roofWear, stooksOf, treadLines, washingOf } from './touches.js';
 import { createPets } from './pets.js';
 import { drawGame, drawFish } from './map-wildlife.js';
 import { atRun, riverCard, salmonScene } from './salmon.js';
@@ -102,7 +102,9 @@ export function chains(map) {
       if (to === undefined) break;
       ids.push(to); from = at; at = to;
     }
-    out.push({ kind: map.roads[road].kind, road, name: map.roads[road].name, pts: ids.map(n => map.nodes[n]) });
+    const fell=ids.length===2&&map.fellWalks?.some(leg=>leg.path&&leg.from===ids[0]&&leg.to===ids[1]);
+    const pts=ids.map(n=>map.nodes[n]);
+    out.push({ kind: map.roads[road].kind, road, name: map.roads[road].name, pts: fell?fellStroke(...pts):pts });
   }
   // Stable brush seeds even when the close view skips distant roads.
   out.forEach((way, n) => { way.n = n; });
@@ -164,7 +166,8 @@ function building(c, p, line, lodgers, snowed = color => color, toward = PLAIN_L
   // The roof plane turned to the light is the paler one.
   const sunny = toward[1] * Math.cos(p.a) - toward[0] * Math.sin(p.a) > 0 ? 1 : -1;
   const roof = p.kind === 'hall' ? '#8e7459' : p.kind === 'mill' ? '#9b7858' : p.kind === 'granary' ? '#a8935f' : p.kind === 'alehouse' ? '#9a6a4c' : p.kind === 'storehouse' ? '#7d6b52' : p.kind === 'barn' ? '#8a7656' : roofs[h % roofs.length];
-  c.fillStyle = snowed(roof); c.fillRect(-hw, -hd, w, d);
+  const finish = { timber:'#99704c', slate:'#62727a', tile:'#b35e40' }[p.improvement?.appearance];
+  c.fillStyle = snowed(finish ?? roof); c.fillRect(-hw, -hd, w, d);
   c.fillStyle = '#fff5d02e'; c.fillRect(-hw, sunny < 0 ? -hd : 0, w, hd);
   c.fillStyle = '#3a2f2026'; c.fillRect(-hw, sunny < 0 ? 0 : -hd, w, hd);
   // Thatch that has gone without mending: dark weathered patches and moss, more as it wears, and below
@@ -428,6 +431,16 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
   // a little plainer as the walks near the number that wears a real path.
   if (snow < 0.4) {
     for (const t of look.treads || []) {
+      if(t.fell){
+        curve(c,t.pts);
+        c.strokeStyle='rgba(126,97,57,'+(0.08+t.worn*0.32)+')';
+        c.lineWidth=0.16+0.32*t.worn;
+        c.stroke();
+        c.strokeStyle='rgba(228,201,146,'+(0.12+t.worn*0.6)+')';
+        c.lineWidth=0.08+0.21*t.worn;
+        c.stroke();
+        continue;
+      }
       curve(c, t.pts); c.strokeStyle = 'rgba(128,112,78,' + (0.035 + 0.075 * t.worn).toFixed(3) + ')'; c.lineWidth = 0.32; c.stroke();
     }
   }
@@ -586,6 +599,41 @@ function paintPaper(c, map, look, scale, { canopy, sodden, bright, groundOnly } 
       building(c, house, line, false, snowed, sun.toward); roofed.push(rectPoly(house));
       const ox = p.x + Math.cos(p.a) * p.w * 0.27, oy = p.y + Math.sin(p.a) * p.w * 0.27;
       disc(c, ox + castX * 0.16, oy + castY * 0.16, 0.62, small); disc(c, ox, oy, 0.6, '#c2946e', ink, line * 1.2); disc(c, ox - 0.15, oy - 0.15, 0.2, '#d8b08a'); disc(c, ox, oy, 0.14, '#5f5142');
+    } else if(p.kind==='saltSite') {
+      c.save();
+      c.translate(p.x,p.y);
+      if(p.id==='salt-spring'){
+        disc(c,0,0,0.88,'#eee5c4','#947f62',line);
+        disc(c,-0.08,0,0.62,'#64938b','#426b64',line);
+        disc(c,-0.2,-0.23,0.16,'#cbe4cf');
+        if(p.saltWorks){
+          building(c,{...p,x:-0.7,y:-0.8,w:2.45,d:1.5,a:-0.16},line,false,snowed,sun.toward);
+          c.fillStyle='#5d493c';c.fillRect(-1.45,-1.37,0.35,0.35);
+          disc(c,0.83,-0.3,0.43,'#dedbc0','#604d3b',line);
+        }
+      }else{
+        for(const [x,y,r] of [[-0.78,-0.4,0.56],[0.65,-0.48,0.63],[0,-0.88,0.86],[1.1,0,0.4]]){
+          disc(c,x,y,r,'#998b79','#625846',line);
+          disc(c,x-0.09,y-0.12,r*0.68,snowed('#d3c6ac'));
+        }
+        if(p.saltWorks){
+          c.fillStyle='#362a20';c.fillRect(-0.6,-0.85,1.2,1.05);
+          for(const x of [-0.67,0.52]){
+            c.fillStyle='#794b29';c.fillRect(x,-1,0.16,1.33);
+            c.fillStyle='#ad7d4c';c.fillRect(x/2,0,0.085,1.1);
+          }
+          c.fillStyle='#ac7744';c.fillRect(-0.86,-1.04,1.72,0.26);
+          if(p.saltWorks==='tools'){
+            c.fillStyle='#62482d';c.fillRect(-1.92,-0.43,1.3,1.01);
+            c.fillStyle=snowed('#a97742');c.fillRect(-1.84,-0.36,1.14,0.86);
+            c.fillStyle='#794b29';c.fillRect(-1.84,0.06,1.14,0.44);
+            c.fillStyle='#794b29';c.fillRect(0.72,0.22,1,0.75);
+            c.fillStyle='#f1e9cd';c.fillRect(0.83,0.31,0.75,0.56);
+            for(const x of [0.88,1.54])disc(c,x,1,0.17,'#423121');
+          }
+        }
+      }
+      c.restore();
     } else if (p.w && p.kind !== 'field' && !isFarmSite(p.kind)) { building(c, p, line, look.lodgers, snowed, sun.toward, look.raised?.get(p.id), look.worn?.get(p.id)); if (p.stage === 2) roofed.push(rectPoly(p)); }
   }
   // Chips about the chopping block where the woodward splits logs.
@@ -750,7 +798,7 @@ export function groundPainter(map) {
     look.greenBench = world?.landmarks?.some(f => f.key === 'bench');
     look.parish = parish;
     surveyWays(look, map);
-    look.treads = treadLines(map, world?.wear);
+    look.treads = treadLines(map, world?.wear, world?.salt);
     look.peas = peaRows(world, minute);
     // Walk raises the sheaves above the furrows in its barley mesh.
     return (c, scale) => paintPaper(c, map, look, scale, { groundOnly: true });
@@ -936,8 +984,8 @@ export function createMap(canvas, onSelect, cards) {
       const roof = roofWear(condition, world.mended?.[id], clock); worn.set(id, roof); return id + roof.key;
     }).join();
     if (wornKey !== look.wornKey) { look.wornKey = wornKey; look.worn = worn; stale = true; }
-    const treadKey = JSON.stringify(world?.wear || {});
-    if (treadKey !== look.treadKey) { look.treadKey = treadKey; look.treads = treadLines(map, world?.wear); stale = true; }
+    const treadKey = JSON.stringify([world?.wear,world?.salt?.wear,world?.salt?.walkRules]);
+    if (treadKey !== look.treadKey) { look.treadKey = treadKey; look.treads = treadLines(map, world?.wear,world?.salt); stale = true; }
     const peas = peaRows(world, clock), peaKey = JSON.stringify(peas);
     if (peaKey !== look.peaKey) { look.peaKey = peaKey; look.peas = peas; stale = true; }
     // Stooks stand in the fields from the reaping until they are carted in.
@@ -1591,7 +1639,7 @@ export function createMap(canvas, onSelect, cards) {
     if (w > 560) rose();
     title();
     for (const site of gatherings.sites) if (!site.lit) drawLandmark(c, site, toScreen, view.scale, still, gatherings.rider);
-    drawFestival(c, festival.decoration, toScreen, view.scale);
+    drawFestival(c, festival.decoration, toScreen, view.scale, festival.stall);
     overcast(sky);
     nightfall(sky, lit);
     for (const site of gatherings.sites) if (site.lit) drawLandmark(c, site, toScreen, view.scale, still);

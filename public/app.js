@@ -894,6 +894,7 @@ function render() {
     const stocked = [...Object.entries(stores), ...Object.entries(hallStores).filter(([key]) => world.supplies[key] > 0),
       ...Object.entries(forageNames).filter(([key]) => world.capacity?.[key] != null).map(([key, name]) => [key, name + ' · hall'])];
     if (world.capacity?.willow != null) stocked.push(['willow', 'Willow rods · Storehouse']);
+    if (world.capacity?.salt != null) stocked.push(['salt','Salt · Storehouse']);
     $('supplies').replaceChildren(...stocked.map(([key,name])=>{
       const row=el('div','supply'),amount=el('strong','',world.supplies[key]);
       amount.append(el('small','',' / '+(world.capacity?.[key]??capacity[key])));
@@ -903,6 +904,11 @@ function render() {
       const row = el('div', 'supply');
       row.append(el('span', '', name + ' · hall'), el('strong', '', stock));
       $('supplies').append(row);
+    }
+    if(world.salt?.spring){
+      const s=world.salt;
+      const seam=s.remaining==null?'Searching for a seam':s.remaining+' measures in the seam';
+      $('supplies').append(el('p','affair-note',seam+' · '+s.boiled+' boiled · '+s.mined+' mined · '+s.used+' used for fish'));
     }
     const reserve = world.foodReserve;
     if (Number.isFinite(reserve?.readyDays) && Number.isFinite(reserve.unpreparedDays)) {

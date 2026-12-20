@@ -4,6 +4,8 @@ import { skillDefinitions } from './engine/skill-catalog.mjs';
 import { progress, skillsOn, unlockLabels } from './engine/skills.mjs';
 import { benefitsFor, check, pastimes, places, poses, validId, validateCatalog, validateDefinition } from './admin-skill-rules.mjs';
 import { checkFarmSkills } from './engine/agriculture.mjs';
+import { checkBuildingSkills } from './engine/building-upgrades.mjs';
+import { checkFairSkills } from './engine/fair-plan.mjs';
 import { trialTree } from './admin-skill-trials.mjs';
 
 export const skillCommands = ['skills-config', 'skills-save', 'skills-discard', 'skills-test', 'skills-publish'];
@@ -148,7 +150,11 @@ async function prepare(db, state, input) {
     check(draft.base_revision === state.revision, 'The published trees changed. Review and save the draft again.', 409);
     next = edited(state, draft.definition);
   }
-  checkFarmSkills(state.world.agriculture,new Map(next.map(spec => [spec.id,spec])));
+  const catalog = new Map(next.map(spec => [spec.id,spec]));
+  checkFarmSkills(state.world.agriculture,catalog);
+  checkBuildingSkills(state.world.buildingPlan,catalog);
+  checkFairSkills(state.world.fairPlan,catalog);
+  checkFairSkills(state.world.fairSeasonPlan,catalog);
   const diff = compare(state, next);
   if (!diff.changes.length && id) diff.updated.push(next.find(s => s.id === id));
   // JSONB returns a stable key order. Include eligibility changes so a test

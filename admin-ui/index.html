@@ -29,6 +29,9 @@
       <nav class="admin-views" aria-label="Administration">
         <a id="welfare-link" href="#welfare">Village Welfare</a>
         <a id="skills-link" href="#skills" hidden>Skills</a>
+        <a id="buildings-link" href="#buildings" hidden>Buildings</a>
+        <a id="fair-link" href="#fair" hidden>Salmon Fair</a>
+        <a id="salt-link" href="#salt" hidden>Saltworks</a>
         <a id="reports-link" href="#reports">Reports</a>
       </nav>
       <section id="skills-view" aria-label="Skills and progression" hidden>
@@ -38,6 +41,36 @@
         </div>
         <p id="skills-message" role="status"></p>
         <div id="skills-content"></div>
+      </section>
+      <section id="buildings-view" aria-labelledby="building-heading" hidden>
+        <div class="heading">
+          <h2 id="building-heading">Buildings &amp; upgrades</h2>
+          <p id="building-version"></p>
+        </div>
+        <p class="chart-note">Residents propose improvements, vote at the moot and choose whether to contribute labour. Changes apply to new proposals. Existing buildings and motions keep their agreed terms.</p>
+        <div id="building-editor"></div>
+        <p id="building-status" role="status" tabindex="-1"></p>
+        <section class="card" id="building-review" aria-label="Upgrade trial" hidden></section>
+      </section>
+      <section id="salt-view" aria-labelledby="salt-heading" hidden>
+        <div class="heading">
+          <h2 id="salt-heading">Saltworks</h2>
+          <p id="salt-version"></p>
+        </div>
+        <p class="chart-note">Residents explore the fell and choose their work. The moot votes on buildings and upgrades. Test a plan in two private copies before publishing.</p>
+        <div id="salt-editor"></div>
+        <p id="salt-status" role="status" tabindex="-1"></p>
+        <section class="card" id="salt-review" aria-label="Saltworks trial" hidden></section>
+      </section>
+      <section id="fair-view" aria-labelledby="fair-heading" hidden>
+        <div class="heading">
+          <h2 id="fair-heading">Salmon Fair</h2>
+          <p id="fair-version"></p>
+        </div>
+        <p class="chart-note">Residents decide what to make, keep and trade. Each festival keeps its opening terms. Closing the fair pauses activity immediately.</p>
+        <div id="fair-editor"></div>
+        <p id="fair-status" role="status" tabindex="-1"></p>
+        <section class="card" id="fair-review" aria-label="Fair rehearsal" hidden></section>
       </section>
       <section id="welfare-view" aria-label="Village Welfare" hidden>
         <p id="welfare-message" role="status"></p>

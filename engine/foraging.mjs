@@ -315,7 +315,8 @@ export function outingResult(actor, { world, map, fishingFailureRate = 0 }, sky)
     const haul = run < 0.15 ? 0 : run < 0.4 ? 4 : run < 0.75 ? 6 : 8;
     // Other fish may have arrived. Let what cannot be stored swim on.
     const room = world.capacity.fish - world.supplies.fish;
-    const fish = Math.min(haul, 2 * Math.floor(room / 2));
+    const extra = world.fairTrap && world.fairTrap.year === world.salmonRun?.year ? world.fairTrap.bonus : 0;
+    const fish = Math.min(haul + extra, 2 * Math.floor(room / 2));
     if (!haul) return { makes: {}, result: 'lifted an empty salmon net' };
     if (fish < 2) return { makes: {}, result: 'released the salmon because the hall had no room' };
     return { makes: { fish }, result: 'netted salmon for ' + fish + ' portions of fresh fish' };

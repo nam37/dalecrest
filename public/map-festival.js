@@ -1,6 +1,29 @@
 import { salmonOutline } from './festival-green.js';
 
-export function drawFestival(c, decor, toScreen, scale) {
+export function drawFestival(c, decor, toScreen, scale, stall) {
+  if (stall) {
+    c.save();
+    c.translate(...toScreen(stall.x,stall.y));
+    const unit=Math.max(9,scale);
+    c.scale(unit,unit);
+    c.fillStyle='#46321844';
+    c.fillRect(-1.15,-.25,2.65,.72);
+    c.fillStyle='#704328';
+    c.fillRect(-1.25,-.44,2.5,.60);
+    for (const side of [-1,1]) c.fillRect(side*1.16-.04,-1.19,.08,1.36);
+    c.fillStyle='#cd9753';
+    c.fillRect(-1.28,-.52,2.56,.45);
+    for(let i=0;i<9;i++){
+      c.fillStyle=i%2?'#eed9a6':'#a24a30';
+      c.fillRect(-1.35+i*.3,-1.33,.31,.48);
+      c.beginPath();c.arc(-1.2+i*.3,-.85,.15,0,Math.PI);c.fill();
+    }
+    c.fillStyle='#733321';
+    c.beginPath();
+    for(const [u,v] of salmonOutline)c.lineTo(u*.81,-.29-v*.88);
+    c.closePath();c.fill();
+    c.restore();
+  }
   if (!decor) return;
   const { point, bays, fish, reeds, width } = decor;
   const start = point(0), [x, y] = toScreen(start.x, start.y);

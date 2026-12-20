@@ -6,15 +6,32 @@ import { salmonOutline } from './festival-green.js';
 export function makeFestivalLine({ scene, mat, ground, dispose }) {
   const root = new THREE.Group();
   scene.add(root);
-  let previous;
-  return decor => {
-    if (previous === decor) return;
+  let previous, previousStall;
+  return (decor,stall) => {
+    if (previous === decor && previousStall===stall) return;
     previous = decor;
+    previousStall = stall;
     dispose(root);
-    if (!decor) return;
-    const { bays, point, width, fish, reeds } = decor;
+    if (!decor&&!stall) return;
+    const { bays, point, width, fish, reeds } = decor??{bays:-1,fish:0,reeds:0,width:0};
     const blocks = [], tufts = [], carvings = [];
     const add = (rows, colour, x, y, z, w, h, d, angle = 0) => rows.push({ colour, x, y, z, w, h, d, angle });
+    if (stall) {
+      const {x,y:z}=stall, h=ground(x,z);
+      for(const s of [-1,1]){
+        add(blocks,'#6f4328',x+s*1.15,h+.52,z,.075,1.14,.075);
+        add(blocks,'#84512e',x+s*1.05,h+.16,z,.12,.36,.43);
+      }
+      add(blocks,'#b77741',x,h+.34,z,2.56,.09,.52);
+      add(blocks,'#844627',x,h+.22,z+.21,2.46,.22,.04);
+      for(let i=0;i<9;i++){
+        const colour=i%2?'#eed9a6':'#a24a30',u=x-1.2+i*.3;
+        add(blocks,colour,u,h+1.04,z,.30,.045,1.03);
+        add(blocks,colour,u,h+.96,z+.5,.298,.13,.035);
+      }
+      add(carvings,'#d18339',x,h+.55,z,.64,.64,.06);
+      add(tufts,'#542b19',x+.21,h+.58,z+.04,.022,.022,.017);
+    }
     const level = t => {
       const { x, y: z, h } = point(t);
       return { x, y: ground(x, z) + h, z };
@@ -66,7 +83,7 @@ export function makeFestivalLine({ scene, mat, ground, dispose }) {
     };
     batch(new THREE.BoxGeometry(), blocks);
     batch(new THREE.IcosahedronGeometry(1, 1), tufts);
-    if (fish) {
+    if (carvings.length) {
       const shape = new THREE.Shape(salmonOutline.map(([x, y]) => new THREE.Vector2(x, y)));
       const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
       batch(geometry.translate(0, 0, -0.5), carvings);

@@ -1,6 +1,9 @@
 import { clearCharts, renderCharts } from './charts.js';
 import { commodityTools } from './commodity-tools.js';
 import { agriculturePanel } from './agriculture.js';
+import { buildingPanel } from './buildings.js';
+import { fairPanel } from './fair.js';
+import { saltPanel } from './salt.js';
 import { interactionPanel } from './interactions.js';
 import { welfarePanel } from './welfare.js';
 import { skillsPanel } from './skills.js';
@@ -38,14 +41,17 @@ const agriculture = agriculturePanel(api, () => { commodityPanel.catalogChanged(
 const interactions = interactionPanel(api);
 const welfare = welfarePanel(api, () => auth(null));
 const skills = skillsPanel(api, () => auth(null));
+const buildings = buildingPanel(api, () => auth(null));
+const fair = fairPanel(api, () => auth(null));
+const salt = saltPanel(api, () => auth(null));
 let reportsStarted = false;
 
 function selectPage() {
   if (!user) return;
   const hash = location.hash.slice(1);
   const reports = hash === 'reports' || $('reports-view').contains($(hash));
-  const selected = reports ? 'reports' : hash === 'skills' && user.role === 'operator' ? 'skills' : 'welfare';
-  for (const page of ['welfare', 'skills', 'reports']) {
+  const selected = reports ? 'reports' : ['skills','buildings','fair','salt'].includes(hash) && user.role === 'operator' ? hash : 'welfare';
+  for (const page of ['welfare', 'skills', 'buildings', 'fair', 'salt', 'reports']) {
     show(page + '-view', selected === page);
     const link = $(page + '-link');
     if (selected === page) link.setAttribute('aria-current', 'page');
@@ -57,6 +63,9 @@ function selectPage() {
   }
   if (selected === 'welfare') void welfare.refresh();
   if (selected === 'skills') void skills.open();
+  if (selected === 'buildings') void buildings.open();
+  if (selected === 'fair') void fair.open();
+  if (selected === 'salt') void salt.open();
 }
 
 window.addEventListener('hashchange', () => {
@@ -126,6 +135,9 @@ function auth(viewer) {
     reportsStarted = false;
     welfare.clear();
     skills.clear();
+    buildings.clear();
+    fair.clear();
+    salt.clear();
   }
   if (changed || !viewer) commodityPanel.auth(viewer);
   if (changed || !viewer) agriculture.auth(viewer);
@@ -136,6 +148,9 @@ function auth(viewer) {
   show('target', Boolean(user));
   show('operator-controls', user?.role === 'operator');
   show('skills-link', user?.role === 'operator');
+  show('buildings-link', user?.role === 'operator');
+  show('fair-link', user?.role === 'operator');
+  show('salt-link', user?.role === 'operator');
   if (changed) selectPage();
   if (user) say('viewer', user.name + ' · ' + user.role);
   else {
@@ -429,7 +444,7 @@ async function refresh() {
     if (started !== generation) return;
     auth(status.viewer);
     say('target', status.villageName + (status.preview ? ' · Preview village' : ' · Live village'));
-    if (!$('skills-view').hidden) return;
+    if (!$('skills-view').hidden || !$('buildings-view').hidden || !$('fair-view').hidden || !$('salt-view').hidden) return;
     if ($('reports-view').hidden) {
       void welfare.refresh();
       return;
@@ -442,6 +457,9 @@ async function refresh() {
     if (started !== generation) return;
     if (error.status === 401) auth(null);
     else if (user && !$('skills-view').hidden) say('skills-message', 'The connection to the village was interrupted.');
+    else if (user && !$('buildings-view').hidden) say('building-status', 'The connection to the village was interrupted.');
+    else if (user && !$('fair-view').hidden) say('fair-status', 'The connection to the village was interrupted.');
+    else if (user && !$('salt-view').hidden) say('salt-status', 'The connection to the village was interrupted.');
     else if (user && $('reports-view').hidden) say('welfare-message', 'The connection to the village was interrupted. Figures may be out of date.');
     else if (user) say('health-message', 'The dashboard could not refresh.');
     else say('login-message', 'The admin panel could not be reached.');

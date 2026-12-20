@@ -58,12 +58,18 @@ export function renderFestival(panel, world, people) {
   }
   const summary = festivalSummary(f, people);
   const count = people.filter(p => p.festival?.year === f.year && p.festival.plan).length;
-  const signature = JSON.stringify([f.year, f.phase, count, f.contributions.length, f.guests.length, summary]);
+  const signature = JSON.stringify([f.year, f.phase, count, f.contributions.length, f.guests.length, summary,f.fair]);
   if (panel.dataset.signature === signature) return;
   panel.dataset.signature = signature;
   panel.querySelector('h2').textContent = f.title;
   panel.querySelector('.eyebrow').textContent = festivalStage[f.phase] + ' · ' + f.year;
-  panel.querySelector('.festival-date').textContent = summary;
+  const m=f.fair;
+  const number=obj=>Object.values(obj).reduce((s,n)=>s+n,0);
+  const fair=m ? ' Salmon Fair · '+(m.closed?'Closed':m.paused?'Paused':m.approved?'Stall approved':'No stall approval')+
+    ' · '+number(m.made)+' made · '+number(m.kept)+' kept · '+number(m.sales)+' sold'+
+    (m.arrived?' · '+m.visitors.length+' visitors':'')+
+    Object.entries(m.imports).map(([id,n])=>' · '+n+' '+id+' received').join('') : '';
+  panel.querySelector('.festival-date').textContent = summary+fair;
   const details = panel.querySelector('details'), list = panel.querySelector('dl');
   const entries = [...f.contributions, ...f.guests];
   details.hidden = !entries.length;

@@ -155,6 +155,18 @@ Option positions are not shuffled, so `menuPosition` also reflects how the menu 
 
 The current dates are marked in progress. ECharts runs from the panel's own static assets. The chart legend toggles series and each chart has a table of exact values. The panel refreshes charts about once a minute through `GET /admin/api/metrics`, which requires a browser account. The host's `dalecrest-set-clock metrics` command reads the same aggregates from the deployed village container in a read-only transaction.
 
+## Building progression
+
+An operator can use [Buildings](building-upgrades.md) at `/admin/#buildings` to edit, test, publish and restore upgrade plans. After the initial app and panel release, plan changes take effect on publication. Earlier villages start with proposals closed. Approving the sample plan requires opening proposals, testing and publishing it in the panel.
+
+## Salmon Fair
+
+Operators can open [Salmon Fair](salmon-fair.md) at `/admin/#fair`. Edit the annual rules, craft recipes, grades, visiting merchants and barter terms. **Test fair** compares two private rehearsals. Publishing the tested draft changes which opportunities residents see. The fair begins closed and uses the existing Salmon Festival calendar. **Village records** lists makers, unsold goods and results by festival.
+
+## Saltworks
+
+Operators can open [Saltworks](saltworks.md) at `/admin/#salt` to edit discovery, prospecting, civic works, brine and mine yields, storage, fish curing and footpath wear. **Test saltworks** compares two private 21-day trials. The initial plan is closed. **Village records** shows discoveries, voted work, paths, remaining rock salt, production and use.
+
 ## Change or restore the pace
 
 Sign in as an operator and choose a preset under **Change clock pace**. Dalecrest uses its original 30-second pace as the baseline for the multiplier labels. For one real minute per village minute, choose **Real time · 1:1**.

@@ -1,6 +1,10 @@
 // How the village changes itself. Residents voice concerns that come from their own circumstances,
 // win neighbours over in conversation, settle the matter at a moot, and then build what was agreed.
 import { dist, clamp } from './geom.mjs';
+import { finishUpgrade, viableUpgrade } from './building-upgrades.mjs';
+import { fairMotion } from './salmon-fair.mjs';
+import { finishSaltWork, saltWorkOpen } from './salt.mjs';
+import { fadeFell } from './fell-paths.mjs';
 import { place, placesOf, addNode, addEdge, walkLength, clearWalk, touch, route, walkingSegment } from './roads.mjs';
 import { FIELD_NAMES, addPlace, pickLot, extendLane, fieldSite } from './sites.mjs';
 import { householdHead, isLodger } from './households.mjs';
@@ -17,6 +21,8 @@ import { ALEHOUSE_MOTION, enactAlehouseTrial, viableAlehouseMotion } from './ale
 
 // Shifts of labour and bundles of wood each kind of work needs.
 export const WORKS = {
+  salt: { crew: 3 },
+  upgrade: { crew: 3 },
   workshop: { crew: 3 }, // The motion records the name and bill the village votes on.
   cottage: { need: 22, wood: 10, crew: 3, a: 'a cottage', the: 'the cottage' },
   field: { need: 16, wood: 0, crew: 4, a: 'a new field', the: 'the new field' },
@@ -142,11 +148,30 @@ function siteScore(kind, state, owner, random) {
 
 // Chooses ground for an agreed work and stakes it out. Returns the new project, or null if no ground suits.
 function begin(state, proposal, random, emit) {
-  const { world, actors, map } = state, kind = proposal.kind, green = place(map, 'green');
+  const { world, actors, map } = state, kind = proposal.upgrade?.foundation ? 'workshop' : proposal.kind, green = place(map, 'green');
+  if(proposal.saltWork){
+    const {site:id,need,wood,crew}=proposal.saltWork;
+    if(!saltWorkOpen(world,proposal.saltWork)||!place(map,id)||world.projects.some(p=>p.id===id))return null;
+    const project={key:proposal.key,kind,id,need,wood,crew,done:0,used:0,since:world.minute,
+      by:proposal.by,saltWork:proposal.saltWork,backers:proposal.supporters.slice()};
+    world.projects.push(project);
+    return project;
+  }
+  if (proposal.upgrade) {
+    if (!viableUpgrade(state,proposal.upgrade)) return null;
+    if (!proposal.upgrade.foundation) {
+      const { site:id,need,wood,crew } = proposal.upgrade;
+      const project = { key:proposal.key, kind, id, need, wood, crew, done:0, used:0, since:world.minute,
+        by:proposal.by, upgrade:proposal.upgrade, backers:proposal.supporters.slice() };
+      world.projects.push(project);
+      return project;
+    }
+  }
   const owner = namedCottage(proposal) ? ownerOf(proposal, state) : null;
   if (kind === 'cottage' && !cottageNeeded(proposal, state)) return null;
   let site, props = { stage: 0, founded: world.minute };
-  if (kind === 'workshop') {
+  if (proposal.upgrade) props.name = proposal.upgrade.level.name;
+  else if (kind === 'workshop') {
     const { skillBuilding, name } = proposal.workshop;
     if (map.places.some(p => p.skillBuilding === skillBuilding)) return null;
     Object.assign(props, { skillBuilding, name });
@@ -177,8 +202,9 @@ function begin(state, proposal, random, emit) {
     if (kind === 'well') site = { x: site.x, y: site.y, at: site.at };
   }
   const made = addPlace(map, kind, site, props);
-  const { need, wood } = proposal.workshop || proposal.clearing || WORKS[kind];
+  const { need, wood } = proposal.upgrade || proposal.workshop || proposal.clearing || WORKS[kind];
   const project = { key: proposal.key, kind, id: made.id, need, wood, done: 0, used: 0, since: world.minute, backers: proposal.supporters.slice() };
+  if (proposal.upgrade) Object.assign(project,{kind:'upgrade',by:proposal.by,upgrade:proposal.upgrade,crew:proposal.upgrade.crew});
   if (owner) project.for = owner.id;
   if (kind === 'field' && (proposal.clearing || world.agriculture?.enabled)) {
     if (proposal.clearing) project.crew = proposal.clearing.crew;
@@ -189,6 +215,8 @@ function begin(state, proposal, random, emit) {
 }
 
 function describe(project, state) {
+  if (project.saltWork) return project.saltWork.title;
+  if (project.upgrade) return project.upgrade.title;
   if (project.kind === 'workshop') return place(state.map, project.id).name;
   if (project.key === SPARE_COTTAGE) return 'a spare cottage for the next household';
   if (isFamilyCottage(project.key)) return 'a cottage for an arriving family';
@@ -199,6 +227,9 @@ function describe(project, state) {
 const ownerWords = (owner, world) => lodgingFamilyOf(world, owner.id) ? 'the ' + owner.name.split(' ').at(-1) + ' family' : owner.name;
 
 export function agendaTitle(proposal, state) {
+  if (proposal.saltWork) return proposal.saltWork.title;
+  if (proposal.kind==='fair') return 'a communal craft stall at the '+proposal.year+' Salmon Festival';
+  if (proposal.upgrade) return proposal.upgrade.title;
   if (proposal.kind === 'workshop') return proposal.workshop?.name ?? describe(proposal, state);
   if (proposal.kind === ALEHOUSE_MOTION) {
     const venue = place(state.map, proposal.site);
@@ -218,11 +249,14 @@ const quorumFor = count => Math.max(3, Math.ceil(count * 0.4));
 const jsonCopy = value => JSON.parse(JSON.stringify(value));
 
 function eligible(p, state) {
+  if(p.saltWork&&!saltWorkOpen(state.world,p.saltWork))return false;
+  if (p.upgrade && !viableUpgrade(state,p.upgrade)) return false;
   const { world, actors } = state;
   if (p.supporters.length < backersNeeded(p, actors) || world.cooldown[p.key] > world.minute) return false;
   if (p.kind === 'cottage' && !cottageNeeded(p, state)) return false;
   if (p.kind === 'field' && world.agriculture?.enabled && !roomForField(state)) return false;
   if (p.kind === ALEHOUSE_MOTION) return viableAlehouseMotion(p, state);
+  if (p.kind === 'fair') return p.key === fairMotion(world)?.key;
   if (Object.hasOwn(BYLAWS, p.kind)) return !world.bylaws?.[p.kind] && p.key === p.kind;
   return Object.hasOwn(WORKS, p.kind) && world.projects.length < slots(actors);
 }
@@ -295,7 +329,14 @@ function settleItem(p, state, moot, emit, random) {
   else if (item.missing) item.reason = 'ballots outstanding';
   else if (item.oppose * 2 > moot.attendees.length) item.status = 'rejected';
   else if (!p.presumed && item.support * 2 <= moot.attendees.length) item.reason = 'no majority';
-  else if (p.kind === ALEHOUSE_MOTION) {
+  else if (p.kind === 'fair') {
+    if (p.key !== fairMotion(world)?.key) item.reason='the stall was no longer available';
+    else {
+      world.festival.fair.approved=true;
+      world.festival.fair.moot=moot.id;
+      item.status='enacted';
+    }
+  } else if (p.kind === ALEHOUSE_MOTION) {
     if (!viableAlehouseMotion(p, state)) item.reason = 'the keeper or alehouse was no longer available';
     else {
       enactAlehouseTrial(p, state, moot.id);
@@ -442,7 +483,7 @@ export function canAttendMoot(actor, { world: { moot, minute }, map }) {
 
 const shiftWork = actor => actor.trade === 'mend' ? 1.5 : 1;
 function timberDue(p, actor) {
-  if (p.kind !== 'workshop' && p.kind !== 'field') return p.used < p.wood ? 1 : 0;
+  if (!p.upgrade && !p.saltWork && p.kind !== 'workshop' && p.kind !== 'field') return p.used < p.wood ? 1 : 0;
   // A short job can consume several bundles in a shift. Use cumulative
   // progress so a faster builder and a reloaded save pay the same total.
   const after = Math.min(p.need, p.done + shiftWork(actor));
@@ -454,6 +495,7 @@ export function buildChoice(actor, state) {
   const { world, actors, map } = state;
   let best = null;
   for (const p of world.projects) {
+    if(p.saltWork&&(!saltWorkOpen(world,p.saltWork)||world.supplies.wood<timberDue(p,actor)+world.saltPlan.woodFloor))continue;
     if (world.supplies.wood < timberDue(p, actor)) continue;
     // A site only has room for so many hands at once.
     if (actors.filter(a => a !== actor && a.action.job === 'build' && a.action.target === p.id).length >= (p.crew ?? WORKS[p.kind].crew)) continue;
@@ -463,6 +505,16 @@ export function buildChoice(actor, state) {
   }
   if (!best) return null;
   const p = best.project, site = place(map, p.id);
+  if(p.saltWork){
+    best.label='Building '+p.saltWork.title;
+    best.reason='The moot agreed to '+p.saltWork.title+'. '+Math.floor(p.done)+' of '+p.need+' shifts are done.';
+    return best;
+  }
+  if (p.upgrade) {
+    best.label = (p.upgrade.foundation ? 'Building ' : 'Fitting ') + p.upgrade.level.name;
+    best.reason = 'The moot agreed to '+p.upgrade.title+'. '+Math.floor(p.done)+' of '+p.need+' shifts are done.';
+    return best;
+  }
   const the = p.for === actor.id ? 'my own cottage' : p.kind === 'workshop' ? site.name : WORKS[p.kind].the;
   best.label = p.kind === 'field' ? 'Clearing ground for ' + site.name : site.stage === 0 ? 'Setting the footings of ' + the : 'Raising ' + the;
   best.reason = 'The moot agreed to ' + (p.kind === 'field' ? 'clear' : 'build') + ' ' + describe(p, state) + ', and '
@@ -480,6 +532,13 @@ function complete(project, state, emit) {
     emit('build', text, [...ids, ...helpers.map(a => a.id)], { housing: { movedIn: ids } }, site.id);
   };
   world.projects = world.projects.filter(p => p !== project);
+  if(project.saltWork)return finishSaltWork(state,project,site,emit);
+  if (project.upgrade) {
+    if (project.upgrade.foundation) site.built = world.minute;
+    finishUpgrade(state,project,site,emit);
+    touch(map);
+    return;
+  }
   site.built = world.minute;
   if (project.kind === 'cottage') {
     const owner = actors.find(a => a.id === project.for), family = owner && lodgingFamilyOf(world, owner.id);
@@ -519,16 +578,22 @@ export function labour(actor, state, emit) {
   const project = world.projects.find(p => p.id === actor.action.target);
   if (!project) return;
   const due = timberDue(project, actor);
+  if(project.saltWork&&(!saltWorkOpen(world,project.saltWork)||actor.action.saltProject!==project.key||
+    world.supplies.wood<due+world.saltPlan.woodFloor))return;
   if (due) {
     if (!(world.supplies.wood >= due)) return;
     world.supplies.wood -= due;
     project.used += due;
   }
   project.done += shiftWork(actor);
-  if (project.kind === 'cottage') (project.builders ??= {})[actor.id] = actor.arrived ?? 0;
+  if (project.kind === 'cottage' || project.upgrade || project.saltWork) (project.builders ??= {})[actor.id] = actor.arrived ?? 0;
   const site = place(map, project.id);
   const stage = project.done >= project.need ? 2 : project.done >= project.need * 0.35 ? 1 : 0;
   remember(actor, world.minute, actor.name + ' put in a shift on ' + (project.for === actor.id ? 'their own cottage' : describe(project, state)) + '.', [actor.id], 'work');
+  if (project.saltWork || project.upgrade && !project.upgrade.foundation) {
+    if (stage === 2) complete(project,state,emit);
+    return;
+  }
   if (stage === site.stage) return;
   site.stage = stage;
   touch(map);
@@ -552,7 +617,9 @@ export function dawn(state) {
   strain('grain', foodDays(world, mouths(state)) < 2);
   strain('bread', world.supplies.bread < pop * 0.5 && world.supplies.flour >= 2 * breadJobs.bake.takes.flour);
   strain('water', world.supplies.water < pop);
-  for (const key of Object.keys(world.wear)) if (--world.wear[key] <= 0) delete world.wear[key];
+  fadeFell(world);
+  const regrowth=world.saltPlan?.enabled?world.saltPlan.townRegrowth:1;
+  for (const key of Object.keys(world.wear)) if ((world.wear[key]-=regrowth) <= 0) delete world.wear[key];
   for (const key of Object.keys(world.cooldown)) if (world.cooldown[key] <= world.minute) delete world.cooldown[key];
 }
 
@@ -560,7 +627,7 @@ export function dawn(state) {
 export function tread(state, fromId, toId, emit) {
   const { world, map } = state, key = [fromId, toId].sort().join('|');
   world.wear[key] = (world.wear[key] || 0) + 1;
-  if (world.wear[key] < PATH_WEAR) return;
+  if (world.wear[key] < (world.saltPlan?.enabled?world.saltPlan.townCrossings:PATH_WEAR)) return;
   delete world.wear[key];
   const a = place(map, fromId), b = place(map, toId);
   if (!a || !b || !clearWalk(map, a.at, b.at, [fromId, toId]) || walkLength(map, fromId, toId) < dist(a.at, b.at) * 1.25) return;

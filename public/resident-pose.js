@@ -19,6 +19,8 @@ function carried(action) {
   if (action?.kind === 'carrying' && action.phase === 'travelling') return 'bundle';
   if (action?.phase !== 'travelling') return null;
   if (action.salmonNet) return 'net';
+  if (action.saltLoad) return 'sack';
+  if (action.kind==='salt') return action.saltTask==='boil'?'pail':action.saltTask==='scout'?null:'mallet';
   if (action.kind === 'chore' && action.job === 'draw') return 'pail';
   if (action.carrying) return loads[Object.keys(action.carrying)[0]] ?? 'basket';
   return action.kind === 'work' && action.job !== 'fetchWood' && Object.hasOwn(tools, action.job) ? tools[action.job] : null;
@@ -27,7 +29,10 @@ function carried(action) {
 // Read the public action, never the private matter or the wording of a label.
 function gesture(action) {
   if (action.skillPose) return action.skillPose;
+  if (action.kind==='salt') return action.saltTask==='boil'?'draw':action.saltTask==='scout'?'watch':'build';
   if (action.kind === 'salmonWatch') return 'watch';
+  if (action.fair) return action.fair.task==='trade'?'gift':action.fair.task==='gather'?'garland':
+    action.fair.input==='wood'?'carve':'build';
   if (action.kind === 'festival') return action.festivalTask === 'visit' ? 'listen' : action.festivalTask;
   if (action.kind === 'compose') return 'report';
   if (action.kind === 'pastime') {

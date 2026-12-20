@@ -100,13 +100,16 @@ export function wear(state, emit) {
   for (const id of Object.keys(world.condition)) {
     const p = place(map, id);
     if (!p) { delete world.condition[id]; continue; }
-    world.condition[id] = Math.max(0, world.condition[id] - (p.kind === 'mill' ? 1.4 : 1));
+    const level = world.improvements?.[id]?.level;
+    world.condition[id] = Math.max(0, world.condition[id] - (level ? level.wear / 10 : p.kind === 'mill' ? 1.4 : 1));
   }
-  let budget = Math.min(3, world.supplies.repair || 0);
+  const workshop = world.carpentrySite && repairLoss(world,world.carpentrySite) !== Infinity
+    ? world.improvements[world.carpentrySite].level : null;
+  let budget = Math.min(workshop?.limit ?? 3, world.supplies.repair || 0);
   while (budget > 0) {
     const worst = Object.entries(world.condition).filter(([, c]) => c < 96).sort((a, b) => a[1] - b[1])[0];
     if (!worst) break;
-    world.condition[worst[0]] = Math.min(100, worst[1] + 4);
+    world.condition[worst[0]] = Math.min(100, worst[1] + (workshop?.points ?? 4));
     world.mended[worst[0]] = world.minute;
     world.supplies.repair--;
     budget--;

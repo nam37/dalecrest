@@ -25,14 +25,21 @@ export function festivalDressing(green, festival) {
   return { fish, reeds, bays, point, width: half * 2 };
 }
 
+export function stallAt(green) {
+  return {x:green.x-green.rx*.5,y:green.y+green.ry*.23};
+}
+
 export function createFestivalGreen() {
-  let green, decoration, key;
+  let green, decoration, key, stall;
   const places = new Map(), stepping = new Map();
   return {
     update(map, world, actors) {
       const festival = world?.happenings ? world.festival : null;
       const lawn = festival && map?.places.find(p => p.id === 'green');
       const next = lawn && festival.contributions.length;
+      const trading = lawn && festival.phase==='party' && festival.fair?.approved && !festival.fair.paused;
+      if (!trading) stall=undefined;
+      else if (!stall || green!==lawn) stall=stallAt(lawn);
       if (green !== lawn || key !== next) {
         green = lawn;
         key = next;
@@ -43,7 +50,7 @@ export function createFestivalGreen() {
       if (!green) return;
       const working = actors.filter(a => a.action?.kind === 'festival' && a.action.target === 'green' &&
         a.action.phase === 'working' && a.action.remaining > 0);
-      for (const role of ['dance', 'music', 'visit', 'carve', 'garland']) {
+      for (const role of ['dance', 'music', 'visit', 'carve', 'garland','fair-trade','fair-make','fair-keep']) {
         const group = working.filter(a => a.action.festivalTask === role);
         group.forEach((a, i) => {
           const across = (i + 0.5) / group.length - 0.5;
@@ -52,6 +59,7 @@ export function createFestivalGreen() {
       }
     },
     get decoration() { return decoration; },
+    get stall() { return stall; },
     place(id, at, dt, now) {
       const spot = !at.moving && places.get(id), was = stepping.get(id);
       if (!spot && !was) return at;
@@ -60,7 +68,15 @@ export function createFestivalGreen() {
         const { role, across, count } = spot;
         const dx = green.x + 0.52, dy = green.y + 0.12;
         const span = Math.min(count * 0.86, green.rx * 1.03);
-        if (role === 'dance') {
+        if (role==='fair-trade' && stall) {
+          x=stall.x+across*Math.min(2.5,span);
+          y=stall.y+.57;
+          heading=-Math.PI/2;
+        } else if (role==='fair-make'||role==='fair-keep') {
+          x=green.x+across*span;
+          y=green.y+(role==='fair-make' ? 0.7 : 1.38);
+          heading=-Math.PI/2;
+        } else if (role === 'dance') {
           const angle = turn * across + now * 0.00056;
           const radius = Math.min(1.45, 0.46 + count * 0.13);
           x = dx + Math.cos(angle) * radius;

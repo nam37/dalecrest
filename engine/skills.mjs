@@ -159,5 +159,8 @@ export function skillProfile(actor, minute, world) {
       unlocked: spec.nodes.filter(n => earned.has(n.id)).flatMap(unlockLabels),
       next: nextSteps(spec, next) });
   }
+  for (const c of Object.values(actor.fairCrafts??{})) {
+    result.push({name:c.name,level:c.grade,evidence:c.count+' made for the Salmon Fair',unlocked:[],next:[]});
+  }
   return result;
 }
