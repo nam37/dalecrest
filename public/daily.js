@@ -1,4 +1,5 @@
 import { formatDate, formatTime } from '/engine/calendar.mjs';
+import { initialPage } from './initial-page.js';
 import { dailyIllustrationImage } from '/engine/daily-illustrations.mjs';
 import { dayLink, promiseLink } from './record-links.js';
 
@@ -36,6 +37,14 @@ function showEditionNavigation(issue) {
   const selected = Number(picker.value);
   if (listedDays !== dates) {
     picker.replaceChildren(...publishedDays.map(day => new Option(editionDate(day), day)));
+    const recent = document.querySelector('.recent-issues p');
+    if (recent) {
+      recent.replaceChildren();
+      for (const issueDay of publishedDays.slice(1, 5)) {
+        if (recent.childNodes.length) recent.append(' · ');
+        recent.append(link(formatDate(issueDay * 1440), address(issueDay)));
+      }
+    }
     listedDays = dates;
   }
   if (day !== undefined) {
@@ -48,7 +57,6 @@ function showEditionNavigation(issue) {
 function showIssue({ day, edition, older, people = [] }) {
   if (displayedDay === day) return;
   const issueDate = editionDate(day);
-  document.title = 'Dalecrest Daily · ' + issueDate;
   Object.assign($('edition-date'), { textContent: issueDate, href: address(day), hidden: false });
   const start = (day - 1) * 1440;
   $('coverage').replaceChildren('From ', link(formatDate(start, 'long'), dayLink(start)));
@@ -111,6 +119,7 @@ function showIssue({ day, edition, older, people = [] }) {
     return li;
   }));
   $('records').hidden = !edition.sources.length;
+  $('printed-issue')?.remove();
   $('edition').hidden = false;
   displayedDay = day;
   showEditionLocation();
@@ -177,17 +186,21 @@ async function searchArchive(query) {
 
 async function refresh() {
   try {
-    const query = new URLSearchParams();
-    if (day !== null) query.set('day', day);
-    else if (displayedDay) query.set('seenDay', displayedDay);
-    const response = await fetch('/api/daily' + (query.size ? '?' + query : ''));
-    if (response.status === 400 || response.status === 404) {
-      $('press-status').textContent = 'This edition is unavailable.';
-      showEditionNavigation(null);
-      return;
+    let data = initialPage();
+    if (!data) {
+      const query = new URLSearchParams();
+      if (day !== null) query.set('day', day);
+      else if (displayedDay) query.set('seenDay', displayedDay);
+      const response = await fetch('/api/daily' + (query.size ? '?' + query : ''));
+      if (response.status === 400 || response.status === 404) {
+        $('press-status').textContent = 'This edition is unavailable.';
+        showEditionNavigation(null);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      data = await response.json();
     }
-    if (!response.ok) throw new Error();
-    const { issue, pending, editorConfigured } = await response.json();
+    const { issue, pending, editorConfigured } = data;
     if (issue) {
       showEditionNavigation(issue);
       showIssue(issue);

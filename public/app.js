@@ -100,6 +100,7 @@ async function show(mode) {
     else if (site) showRoom(site);
   }
   if (viewMode === 'plan') map.redraw();
+  reportView();
   render();
 }
 
@@ -149,6 +150,7 @@ function watch(on, remember = false) {
   if (on === watching) return;
   watching = on; scene = null; director.reset();
   if (remember) keep('dalecrest.watch', on ? 'on' : 'off');
+  reportView();
   if (on) {
     if (tab === 'heat') tab = 'life';
     // A watch belongs to no one resident, so the address goes back to the village itself.
@@ -225,13 +227,14 @@ function pupilNotes(pupil) {
   if (pupil.signedRoll) notes.append(el('p', 'reason', 'First signed the moot roll on ' + date(pupil.signedRoll.minute) + '.'));
   return [notes];
 }
-function choose(id) {
+function choose(id, report = true) {
   const person = villagePeople.find(a => a.id === id);
   if (!person) return;
   watch(false);
   release();
   map.watch(null);
   selected=id;
+  if (report) window.dispatchEvent(new CustomEvent('resident-selected', { detail: person.id }));
   if (person.child) tab='life';
   const address='#village/'+id+(tab==='heat'?'/heat':'');
   if (location.hash===address) { render(); return; }
@@ -639,6 +642,7 @@ function renderHappenings() {
       follow.type = 'button';
       follow.setAttribute('aria-label', 'Follow ' + person.name + ' in the village');
       follow.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('resident-selected', { detail: person.id }));
         watch(false);
         release();
         tab = 'life';
@@ -939,6 +943,12 @@ function leaveMissingResident() {
   location.replace(residentLink({ id: who }) + '?latest=1');
   return true;
 }
+// Only visitor navigation and view controls change these values. The camera director never does.
+function reportView() {
+  window.dispatchEvent(new CustomEvent('village-view', {
+    detail: { route, mode: viewMode === 'walk' ? 'walk' : 'map', watching, frozen },
+  }));
+}
 function navigate(){
   // #village/agnes opens the village following Agnes.
   const [key,who,record]=location.hash.slice(1).split('/');
@@ -961,6 +971,7 @@ function navigate(){
   walk?.setActive(route==='village' && viewMode==='walk');
   (route==='village' ? $('plate-clock') : $('title-clock')).prepend($('clock'));
   $('page-title').hidden=route==='village' && Boolean(state);
+  reportView();
   render();
 }
 function connection(online) {
@@ -979,11 +990,12 @@ $('freeze').addEventListener('click',()=>{
   const pauseNotice = $('connection-pause');
   pauseNotice.hidden = !frozen;
   $('connection').title = frozen ? pauseNotice.textContent : '';
+  reportView();
   if(frozen) render(); else displayLatest();
 });
 for(const btn of document.querySelectorAll('[data-tab]'))btn.addEventListener('click',()=>{
   tab=btn.dataset.tab;
-  if (tab === 'heat' && selected) choose(selected);
+  if (tab === 'heat' && selected) choose(selected, false);
   else {
     if (selected && location.hash.endsWith('/heat')) history.replaceState(null, '', '#village/' + selected);
     render();
@@ -1024,6 +1036,7 @@ $('event-type').addEventListener('change', () => {
   render();
 });
 window.addEventListener('hashchange',navigate);
+window.addEventListener('analytics-ready', reportView);
 navigate();
 village.listen((online, next) => {
   connection(online);

@@ -226,16 +226,16 @@ export async function publishNextDaily(db, { key = process.env.CLAUDE_KEY?.trim(
 export async function dailyArchive(db, dayParam, seenDay = null) {
   if (dayParam !== null && (!/^[1-9]\d{0,8}$/.test(dayParam))) return { status: 400, body: { error: 'Invalid edition date.' } };
   const keys = { openai: Boolean(process.env.OPENAI_API_KEY?.trim()), anthropic: Boolean(process.env.CLAUDE_KEY?.trim()) };
-  const { rows: [{ state, publishedDays, day, edition, model }] } = await db.query(`
+  const { rows: [{ state, publishedDays, day, edition, model, publishedAt }] } = await db.query(`
     WITH archive AS MATERIALIZED (SELECT ARRAY(SELECT day FROM dalecrest.daily_editions WHERE edition IS NOT NULL ORDER BY day DESC) AS days)
     SELECT (SELECT jsonb_build_object('minute', (state->>'minute')::float8, 'pending', p.day, 'waitingFor', p.editor_provider)
       FROM dalecrest.world LEFT JOIN (SELECT day, editor_provider FROM dalecrest.daily_editions WHERE edition IS NULL ORDER BY day LIMIT 1) p ON true
       WHERE id=1) AS state,
-      days AS "publishedDays", d.day, d.model, CASE WHEN d.day::text IS DISTINCT FROM $2 THEN d.edition END AS edition
+      days AS "publishedDays", d.day, d.model, d.published_at AS "publishedAt", CASE WHEN d.day::text IS DISTINCT FROM $2 THEN d.edition END AS edition
     FROM archive LEFT JOIN dalecrest.daily_editions d
       ON d.day=coalesce($1::int, days[1]) AND d.edition IS NOT NULL`, [dayParam, seenDay]);
   const i = publishedDays.indexOf(day);
-  const issue = day == null ? null : { day, edition, model, publishedDays, older: publishedDays[i + 1] ?? null, newer: publishedDays[i - 1] ?? null };
+  const issue = day == null ? null : { day, edition, model, publishedAt, publishedDays, older: publishedDays[i + 1] ?? null, newer: publishedDays[i - 1] ?? null };
   if (dayParam !== null && !issue) return { status: 404, body: { error: 'This edition has not been published.' } };
   if (issue?.edition && !Object.hasOwn(issue.edition, 'illustration')) {
     const start = (issue.day - 1) * dayLength;

@@ -14,6 +14,12 @@ The launcher installs the dependencies and prepares a dedicated local PostgreSQL
 
 To use an existing PostgreSQL server, set `DATABASE_URL` in the environment or a project-local `.env`. The database must exist, and the application role must be able to create and manage the `dalecrest` schema. Then run `npm ci` and `npm start`. A new database starts with eight founders. The hosted village welcomes newcomers into the two hall beds until it reaches ten residents. Existing households and their history carry forward.
 
+## Search and optional visitor analytics
+
+The public server renders the [resident directory](https://dalecrest.trinsicstudios.com/residents), [chronicle by day](https://dalecrest.trinsicstudios.com/chronicle), [newspaper archive](https://dalecrest.trinsicstudios.com/daily/archive) and individual records as HTML. The live tabs and follow controls enhance those records in the browser. Public canonical URLs use `https://dalecrest.trinsicstudios.com/`. Keep preview instances private.
+
+The sitemap and search metadata work with no Google account configured. See [Google setup and verification](docs/search-and-analytics.md) for the optional public measurement ID and site verification token.
+
 ## Resident lifetimes
 
 The live village and Sandbox both allow residents to die from severe illness or old age. The daily risk from age begins at 60. Children join the adult simulation at 14. Deaths appear in the chronicle and former residents’ records.

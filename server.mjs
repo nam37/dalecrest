@@ -16,6 +16,7 @@ import { recordPath } from './public/record-links.js';
 import { FEED_PARTS, publicVillage } from './village-feed.mjs';
 import { readResident } from './resident-store.mjs';
 import { startStorageSampling } from './tick-telemetry.mjs';
+import { googleSettings, isDirectory, robots, sitePage, sitemap } from './site-pages.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
@@ -32,7 +33,7 @@ for (const entry of await readdir(new URL('./public/', import.meta.url), { withF
 for (const { src } of Object.values(dailyIllustrations).flat()) files.set(src, new URL('./public' + src, import.meta.url));
 for (const name of await readdir(new URL('./engine/', import.meta.url))) files.set('/engine/' + name, new URL('./engine/' + name, import.meta.url));
 for (const name of ['three.module.min.js', 'three.core.min.js']) files.set('/vendor/' + name, new URL('./node_modules/three/build/' + name, import.meta.url));
-// The typefaces are npm dependencies too, so the page still loads nothing from another host.
+// Serve typefaces locally. Optional visitor analytics loads separately after consent.
 const faces = { 'im-fell-english': ['400-normal', '400-italic'], 'im-fell-english-sc': ['400-normal'],
   alegreya: ['400-normal', '400-italic', '600-normal'], charm: ['400-normal'] };
 for (const [family, cuts] of Object.entries(faces)) {
@@ -60,7 +61,8 @@ function json(res, status, body) {
 function siteNavigation(path) {
   const home = path === '/' || path === '/index.html' ? '' : '/';
   const link = (href, label) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${label}</a>`;
-  const primary = `${link(home + '#village', 'Village')}${link(home + '#residents', 'Residents')}${link(home + '#chronicle', 'Chronicle')}`;
+  // The directory and day archive are useful destinations even without the live app.
+  const primary = `${link(home + '#village', 'Village')}<a href="/residents" data-live-view="residents">Residents</a><a href="/chronicle" data-live-view="chronicle">Chronicle</a>`;
   const publications = `${link('/daily.html', 'Dalecrest Daily')}${songwritingPilot ? link('/residents/robin#journal', 'Robin’s Journal') : ''}`;
   const more = `${link('/following.html', 'Following')}${link('/growth.html', 'Growth')}${link('/atlas.html', 'Sandbox')}${link('/development.html', 'Development')}`;
   return `<nav class="site-nav" aria-label="Observatory">
@@ -87,7 +89,13 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
-    if (path === '/api/village/stream') stream.subscribe(res, req.method === 'HEAD');
+    if (path.startsWith('/api/')) res.setHeader('X-Robots-Tag', 'noindex');
+    if (path === '/index.html') res.writeHead(308, { Location: '/' + url.search }).end();
+    else if (path === '/robots.txt') res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(robots);
+    else if (path === '/sitemap.xml') {
+      const xml = await sitemap(pool);
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' }).end(xml);
+    } else if (path === '/api/village/stream') stream.subscribe(res, req.method === 'HEAD');
     else if (path === '/api/village') {
       const { map, ...state } = await villageState();
       const knownRevision = url.searchParams.get('mapRevision');
@@ -133,10 +141,21 @@ const server = http.createServer(async (req, res) => {
       json(res, data ? 200 : 404, data ?? { error: 'Resident not found.' });
     } else if (path === '/api/map') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(await currentMap()));
-    } else if (page || files.has(path)) {
-      const file = files.get(page ? page.kind === 'promises' ? '/requests.html' : '/record.html' : path);
+    } else if (page || isDirectory(path) || files.has(path)) {
+      const template = page ? (page.kind === 'promises' ? '/requests.html' : '/record.html') :
+        isDirectory(path) ? '/directory.html' : path;
+      const file = files.get(template);
       const extension = file.pathname.split('.').pop();
-      const body = extension === 'html' ? (await readFile(file, 'utf8')).replace('<!-- site-navigation -->', siteNavigation(path)) : await readFile(file);
+      let body = await readFile(file);
+      if (extension === 'html') {
+        const html = body.toString('utf8').replace('<!-- site-navigation -->', siteNavigation(path));
+        const response = await sitePage(pool, url, page, html, googleSettings(req.headers.host));
+        if (response.status !== 200) {
+          res.writeHead(response.status, { 'Content-Type': types.html, 'X-Robots-Tag': 'noindex' }).end(response.body);
+          return;
+        }
+        body = response.body;
+      }
       if (path.startsWith('/vendor/')) res.setHeader('Cache-Control', 'public, max-age=604800');
       else res.setHeader('Cache-Control', 'no-cache');
       const tag = tagOf(body);

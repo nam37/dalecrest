@@ -1,4 +1,5 @@
 import { villageTime as date } from '/engine/calendar.mjs';
+import { initialPage } from './initial-page.js';
 import { copyLink, dayLink, promiseLink, recordPath, residentAtLink } from './record-links.js';
 import { completionLine, requestHeadline, newer, promiseFollows, promiseTitle as titleOf, readFollows, writeFollows } from './follows.js';
 
@@ -60,7 +61,6 @@ function parties(r) {
 function renderDetail({ request: r, items }) {
   const headline = requestHeadline(r);
   document.getElementById('title').textContent = headline;
-  document.title = headline + ' · Dalecrest';
   copyLink(document.getElementById('copy-promise'), document.getElementById('copied-promise'), promiseLink(r.id));
   summary.replaceChildren(node('strong', titleOf(r)), parties(r), node('span', completionLine(r) || (label[r.status] || 'Recorded')));
   if (r.due != null) summary.append(' · Due ' + date(r.due));
@@ -117,9 +117,13 @@ async function load() {
     back.href = '/requests.html';
     back.textContent = 'All help requests';
   }
-  const response = await fetch('/api/requests' + (id ? '/' + encodeURIComponent(id) : '') + '?' + params);
-  if (!response.ok) throw new Error(response.status === 404 ? 'This request could not be found.' : 'The village records could not be loaded.');
-  const data = await response.json();
+  let data = initialPage();
+  if (!data) {
+    const response = await fetch('/api/requests' + (id ? '/' + encodeURIComponent(id) : '') + '?' + params);
+    if (!response.ok) throw new Error(response.status === 404 ? 'This request could not be found.' : 'The village records could not be loaded.');
+    data = await response.json();
+  }
+  records.replaceChildren();
   if (id) renderDetail(data);
   else renderList(data);
   if (data.next) {

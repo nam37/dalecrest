@@ -11,7 +11,7 @@
   <main class="request-archive village-record">
     <p class="archive-back"><a href="/#chronicle">Village chronicle</a></p>
     <header class="page-title">
-      <div><p class="eyebrow" id="record-kind"></p><h1 id="record-title">Village record</h1><p id="record-summary" role="status">Reading the village records…</p></div>
+      <div><p class="eyebrow" id="record-kind"><!-- page:kind --></p><h1 id="record-title"><!-- page:name --></h1><p id="record-summary" role="status"><!-- page:summary --></p></div>
       <div class="record-share">
         <div class="record-buttons"><button id="record-follow" type="button" hidden></button><button id="record-copy" type="button" hidden>Copy link</button></div>
         <span id="record-follow-status" role="status"></span><span id="record-copied" role="status"></span>
@@ -19,9 +19,10 @@
     </header>
     <div id="record-actions" class="record-actions"></div>
     <section id="record-updates" class="journal-preview follow-updates" aria-labelledby="record-updates-title" hidden></section>
-    <article id="record-content" class="journal-preview" hidden></article>
+    <article id="record-content" class="journal-preview"><!-- page:record --></article>
+    <!-- page:publication -->
     <nav id="record-pages" class="edition-links" aria-label="Village days"></nav>
-    <noscript>Enable JavaScript to read the village records.</noscript>
+    <nav class="archive-links" aria-label="Archives"><a href="/residents">Resident directory</a><a href="/chronicle">Chronicle by day</a></nav>
   </main>
   <script type="module" src="/record.js"></script>
 </body></html>

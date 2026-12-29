@@ -27,7 +27,8 @@
         <span class="daily-search-icon" aria-hidden="true"></span><span class="daily-search-label">Search</span>
       </button>
     </nav>
-    <p id="press-status" role="status">Reading the village press…</p>
+    <p id="press-status" role="status"><!-- page:press --></p>
+    <!-- page:newspaper -->
     <section id="edition-search-results" class="daily-search-results" aria-labelledby="search-results-title" hidden>
       <h2 id="search-results-title">Search results</h2>
       <ol id="search-results-list" class="daily-search-issues"></ol>
@@ -58,7 +59,8 @@
         <button type="submit">Search</button>
       </form>
     </dialog>
-    <noscript>Enable JavaScript to read the newspaper.</noscript>
+    <!-- page:recent -->
+    <nav class="archive-links" aria-label="Archives"><a href="/daily/archive">Browse all editions</a><a href="/chronicle">Chronicle by day</a></nav>
   </main>
   <script type="module" src="/daily.js"></script>
 </body></html>

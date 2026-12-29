@@ -1,4 +1,5 @@
 import { formatDate, formatTime as time } from '../engine/calendar.mjs';
+import { initialPage } from './initial-page.js';
 import { ageOf } from '../engine/lives.mjs';
 import { larderFoodWords } from '../engine/fresh-food.mjs';
 import { kinds } from './card.js';
@@ -29,7 +30,6 @@ function title(kind, name, summary) {
   $('kind').textContent = kind;
   $('title').textContent = name;
   $('summary').textContent = summary;
-  document.title = name + ' · Dalecrest';
 }
 
 function section(heading, ...children) {
@@ -479,6 +479,7 @@ function setupFollow(kind, data, entry) {
       return;
     }
     paint();
+    if (kind === 'residents' && !wasFollowing) window.dispatchEvent(new CustomEvent('resident-followed', { detail: data.person.id }));
     if (wasFollowing) $('updates').hidden = true;
     status.textContent = wasFollowing ? 'Removed from Following.' : 'Saved to Following in this browser.';
   };
@@ -491,16 +492,21 @@ function setupFollow(kind, data, entry) {
 
 async function load() {
   const path = location.pathname.replace(/\/$/, '');
-  const address = recordPath(path), params = new URLSearchParams(location.search), follows = readFollows(recordFollows);
-  params.delete('view'); // A direct visit always renders the full record.
-  const alias = params.has('at') || params.has('latest');
-  const entryAtPath = !alias && follows.get(path);
-  if (entryAtPath?.cursor != null) params.set('after', entryAtPath.cursor);
-  let data = await fetchRecord(path, params);
-  const entry = follows.get(data.path);
+  const address = recordPath(path), follows = readFollows(recordFollows);
+  const initial = initialPage();
+  let data = initial ?? await fetchRecord(path, new URLSearchParams(location.search));
+  let entry = follows.get(data.path);
   if (entry?.cursor != null && !data.activity) {
-    data = await fetchRecord(data.path, new URLSearchParams({ after: entry.cursor }));
+    try {
+      data = await fetchRecord(data.path, new URLSearchParams({ after: entry.cursor }));
+    } catch (error) {
+      if (!initial) throw error;
+      // Preserve the last-seen cursor and the readable page if only the update check fails.
+      entry = null;
+      $('follow-status').textContent = 'Updates could not be checked. Your last visit is still saved.';
+    }
   }
+  content.replaceChildren();
   render[address.kind](data);
   content.hidden = false;
   history.replaceState(null, '', data.path + location.hash);

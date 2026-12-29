@@ -726,3 +726,38 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 @media (max-width: 690px) and (max-height: 480px), (max-width: 960px) and (max-height: 480px) and (pointer: coarse) {
   .map-area:is(:fullscreen, .map-expanded) #map:not([hidden]) ~ .scene-caption { max-height: 28%; overflow-y: auto; }
 }
+
+/* Public reading pages and the small introduction under the live map. */
+.village-intro { margin: 1.3rem 0; padding-block: .85rem; border-block: 1px solid var(--rule); text-align: center; }
+.village-intro p { margin: 0 auto .45rem; max-width: 49rem; color: var(--ink-soft); }
+.archive-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; color: var(--pine); text-underline-offset: .18em; }
+.village-intro .archive-links, .newspaper .archive-links { justify-content: center; }
+.newspaper .archive-links, .village-record .archive-links { margin-top: 1.4rem; padding-top: .9rem; border-top: 3px double var(--rule); }
+.archive-index .archive-links { margin-bottom: 1.6rem; }
+.archive-index ol, .archive-index ul { margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.archive-index li { padding: .7rem 0; border-bottom: 1px solid var(--rule); }
+.archive-index ol li { display: grid; grid-template-columns: minmax(10rem, 34%) 1fr; gap: .3rem 1rem; align-items: baseline; }
+.archive-index ol time, .archive-index ol span { color: var(--ink-soft); }
+.archive-index ol a, .archive-index ul a { text-underline-offset: .18em; text-decoration-color: var(--ochre); }
+.archive-index ol li > a { font: 1.18rem/1.28 var(--display); }
+.archive-index ul { columns: 2; column-gap: 2rem; }
+.archive-index ul li { break-inside: avoid; }
+#visitor-privacy { max-width: 54rem; margin: auto; padding: .7rem 1rem 1.25rem; color: var(--ink-soft); text-align: center; }
+#privacy-choice { padding: 1rem; background: var(--leaf); border: 1px solid var(--rule); }
+#privacy-choice p { margin: 0 auto .7rem; max-width: 39rem; }
+#visitor-privacy button { padding: .35rem .8rem; border: 1px solid var(--rule); background: var(--paper); border-radius: 3px; }
+#privacy-choice div { display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap; }
+#visitor-privacy #privacy-settings { font-size: .9rem; background: none; border: none; text-decoration: underline; }
+@media (max-width: 650px) {
+  .archive-index ol li { grid-template-columns: 1fr; }
+  .archive-index ul { columns: 1; }
+  .village-intro .archive-links { gap: .4rem .85rem; }
+}
+
+.recent-issues { margin-top: 1.6rem; text-align: center; }
+.recent-issues h2 { margin-bottom: .4rem; font: 1.15rem var(--caps); }
+.recent-issues a { display: inline-block; text-underline-offset: .18em; }
+@media (scripting: none) {
+  body:has(#village) :is(#summary, #title-clock, #connection, .village-layout, .below-layout),
+  #edition-navigation, #visitor-privacy { display: none; }
+}

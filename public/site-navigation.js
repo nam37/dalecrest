@@ -1,3 +1,7 @@
+// Enhance the archive links to open the live tabs while preserving existing bookmarks.
+for (const anchor of document.querySelectorAll('a[data-live-view]')) {
+  anchor.setAttribute('href', (location.pathname === '/' ? '#' : '/#') + anchor.dataset.liveView);
+}
 const mobile = document.querySelector('.mobile-site-menu');
 const menus = [...document.querySelectorAll('.site-more, .mobile-site-menu, .mobile-connection')];
 
