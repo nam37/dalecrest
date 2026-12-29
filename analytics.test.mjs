@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const source = await readFile(new URL('./public/analytics.js', import.meta.url), 'utf8');
 
-function visit(path = '/', saved, address = path) {
+function visit(path = '/', saved, address = path, options = {}) {
   const stream = 'G-TEST123456', elements = new Map(), scripts = [];
   const window = new EventTarget();
   const document = Object.assign(new EventTarget(), {
@@ -14,14 +14,25 @@ function visit(path = '/', saved, address = path) {
     createElement() { return {}; },
     head: { append(tag) { scripts.push(tag.src); } },
   });
-  elements.set('visitor-privacy', { dataset: { stream, path } });
-  for (const id of ['allow', 'decline', 'choice', 'settings']) elements.set('privacy-' + id, { focus() {} });
+  elements.set('visitor-privacy', { dataset: { stream, path, privacy: options.mode } });
+  for (const id of ['allow', 'decline', 'choice', 'settings', 'close', 'copy', 'manage', 'status']) {
+    elements.set('privacy-' + id, Object.assign(new EventTarget(), { focus() {}, matches() { return false; } }));
+  }
   if (path.startsWith('/daily.html')) elements.set('edition-date', { getAttribute: () => '/daily.html?day=44' });
-  let now = 0;
+  let now = 0, scheduled;
+  const storage = options.storage ?? new Map();
+  if (saved) storage.set('dalecrest.analytics.v1', saved);
   runInNewContext(source, { URL, Event, document, window, performance: { now: () => now },
     location: new URL('https://dalecrest.trinsicstudios.com' + address + '#village/agnes'),
-    localStorage: { getItem: () => saved, setItem() {} } });
+    navigator: { globalPrivacyControl: options.gpc },
+    setTimeout(callback, delay) { scheduled = { callback, delay }; return 1; },
+    clearTimeout() { scheduled = null; }, queueMicrotask,
+    localStorage: {
+      getItem(key) { if (options.noStorage) throw Error(); return storage.get(key) ?? null; },
+      setItem(key, value) { if (options.noStorage) throw Error(); storage.set(key, value); },
+    } });
   return {
+    storage, timer: () => scheduled, element: id => elements.get('privacy-' + id),
     window, scripts, document, tick: ms => { now += ms; },
     click: id => elements.get('privacy-' + id).onclick(),
     fire: (name, detail) => window.dispatchEvent(new CustomEvent(name, { detail })),
@@ -31,6 +42,62 @@ function visit(path = '/', saved, address = path) {
     ).map(e => e[2].page_location),
   };
 }
+
+test('US notice times out once without granting opt-in outside the US', () => {
+  const v = visit('/', null, '/', { mode: 'us' });
+  assert.equal(v.views().length, 1);
+  assert.equal(v.element('choice').hidden, false);
+  assert.equal(v.element('decline').textContent, 'Opt out');
+  assert.equal(v.timer().delay, 8000);
+  v.element('choice').dispatchEvent(new Event('pointerenter'));
+  assert.equal(v.timer(), null);
+  v.document.dispatchEvent(new Event('visibilitychange'));
+  v.timer().callback();
+  assert.equal(v.element('choice').hidden, true);
+  assert.equal(v.storage.has('dalecrest.analytics.v1'), false);
+  const next = visit('/', null, '/', { mode: 'us', storage: v.storage });
+  assert.equal(next.views().length, 1);
+  assert.equal(next.element('choice').hidden, true);
+  const abroad = visit('/', null, '/', { mode: 'ask', storage: v.storage });
+  assert.equal(abroad.scripts.length, 0);
+  assert.equal(abroad.element('choice').hidden, false);
+  assert.equal(abroad.timer(), null);
+  v.click('settings');
+  assert.equal(v.timer(), null);
+  v.document.cookie = 'dalecrest_ga=123; other=value';
+  v.click('decline');
+  assert.match(v.document.cookie, /^dalecrest_ga=; Max-Age=0/);
+  next.window.dispatchEvent(Object.assign(new Event('storage'), { key: 'dalecrest.analytics.v1', newValue: 'decline' }));
+  assert.equal(next.window['ga-disable-G-TEST123456'], true);
+  assert.equal(visit('/', null, '/', { mode: 'us', storage: v.storage }).scripts.length, 0);
+});
+
+test('GPC overrides consent and a prior rejection suppresses US defaults', () => {
+  for (const options of [{ mode: 'gpc' }, { mode: 'us', gpc: true }]) {
+    const v = visit('/', 'allow', '/', options);
+    assert.equal(v.scripts.length, 0);
+    assert.equal(v.element('choice').hidden, true);
+    v.click('settings');
+    assert.equal(v.element('allow').hidden, true);
+    v.click('allow');
+    assert.equal(v.scripts.length, 0);
+    assert.equal(v.storage.get('dalecrest.analytics.v1'), 'decline');
+  }
+  assert.equal(visit('/', 'decline', '/', { mode: 'us' }).scripts.length, 0);
+  assert.equal(visit('/', null, '/', { mode: 'us', noStorage: true }).scripts.length, 0);
+});
+
+test('privacy policy changes the preference but never loads the tag', () => {
+  const v = visit('/privacy.html', null, '/privacy.html', { mode: 'us' });
+  assert.equal(v.element('choice').hidden, true);
+  v.click('manage');
+  v.click('decline');
+  assert.equal(v.storage.get('dalecrest.analytics.v1'), 'decline');
+  v.click('manage');
+  v.click('allow');
+  assert.equal(v.storage.get('dalecrest.analytics.v1'), 'allow');
+  assert.equal(v.scripts.length, 0);
+});
 
 test('declining statistics never loads Google and withdrawing consent stops events', () => {
   const v = visit();

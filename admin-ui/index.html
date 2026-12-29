@@ -140,6 +140,28 @@
           <article class="card"><h3>Storage</h3><strong id="database-size">—</strong><p id="database-growth">—</p><p id="largest-table"></p></article>
         </div>
       </section>
+      <section class="card" id="traffic" aria-labelledby="traffic-heading">
+        <div class="heading"><h2 id="traffic-heading">Public page loads</h2><p id="traffic-dates">Eastern time</p></div>
+        <p id="traffic-status" role="status">Loading page counts…</p>
+        <div id="traffic-data" hidden>
+          <dl class="traffic-totals">
+            <div><dt>Today so far</dt><dd id="loads-today"></dd></div>
+            <div><dt>Yesterday</dt><dd id="loads-yesterday"></dd></div>
+            <div><dt>Last 7 days</dt><dd id="loads-week"></dd></div>
+            <div><dt>All recorded loads</dt><dd id="loads-total"></dd></div>
+          </dl>
+          <div class="traffic-breakdown">
+            <div><h3>Daily totals · up to 14 days</h3><div id="loads-chart"></div></div>
+            <div><h3>By section</h3>
+              <div class="table-scroll"><table aria-label="Public page loads by section">
+                <thead><tr><th scope="col">Section</th><th scope="col">Today</th><th scope="col">7 days</th><th scope="col">Total</th></tr></thead>
+                <tbody id="loads-sections"></tbody>
+              </table></div>
+            </div>
+          </div>
+          <p class="chart-note">Counts public page loads, including reloads, regardless of Google Analytics preferences. Each person may load several pages. Live tab changes, background updates and recognized bots are excluded.</p>
+        </div>
+      </section>
       <section class="card interactions" id="village-interactions" aria-labelledby="interaction-heading">
         <div class="heading"><h2 id="interaction-heading">Village interactions</h2><button id="interaction-refresh" type="button">Refresh</button></div>
         <div class="interaction-views" aria-label="Interaction views" role="group">

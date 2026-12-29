@@ -22,6 +22,7 @@ const home = 'Dalecrest | A Medieval Village Simulation Powered by AI';
 const intro = 'Watch villagers make friends, build cottages and prepare for winter. Follow a resident or read the Dalecrest Daily to see what happened while you were away.';
 const pages = {
   '/': [home, intro],
+  '/privacy.html': ['Privacy policy | Dalecrest', 'Learn how Dalecrest counts page loads, uses Google Analytics and remembers your choices. Change your analytics preferences here.'],
   '/atlas.html': ['Village Sandbox | Dalecrest', 'Found a medieval village from a seed and run it forward in your browser. Explore how different settlements grow.'],
   '/growth.html': ['Village Growth | Dalecrest', 'Explore how Dalecrest has grown since its founding. See new cottages, fields and roads appear on the village map.'],
   '/development.html': ['Development Updates | Dalecrest', 'Dated release notes for the Dalecrest village simulation and observatory.'],
@@ -62,11 +63,20 @@ function head({ path, title, description, noindex, schema }, env) {
 
 function analytics(env, path) {
   const id = env.GA_MEASUREMENT_ID;
-  if (!/^G-[A-Z0-9]{6,20}$/.test(id || '')) return '';
-  return `<aside id="visitor-privacy" aria-label="Visitor statistics" data-stream="${id}" data-path="${esc(path)}">
-    <button type="button" id="privacy-settings" hidden>Analytics preferences</button>
-    <div id="privacy-choice" hidden><p>Allow Google Analytics to measure visits and how people explore Dalecrest? It uses cookies. You can change your choice here at any time.</p>
-      <div><button type="button" id="privacy-allow">Allow analytics</button><button type="button" id="privacy-decline">No thanks</button></div>
+  const policy = '<a href="/privacy.html">Privacy policy</a>';
+  if (!/^G-[A-Z0-9]{6,20}$/.test(id || '')) return '<div id="visitor-privacy">' + policy + '</div>';
+  const mode = ['gpc', 'us'].includes(env.privacyMode) ? env.privacyMode : 'ask';
+  return `<aside id="visitor-privacy" aria-label="Privacy" data-privacy="${mode}" data-stream="${id}" data-path="${esc(path)}">
+    ${policy}
+    <button type="button" id="privacy-settings" aria-controls="privacy-choice" hidden>Privacy choices</button>
+    <div id="privacy-choice" role="region" aria-label="Google Analytics preferences" hidden>
+      <img src="/crest.svg" width="32" height="36" alt="">
+      <p><span id="privacy-copy"></span> ${path === '/privacy.html' ? '' : policy}</p>
+      <div class="privacy-actions">
+        <button type="button" id="privacy-allow">Allow analytics</button>
+        <button type="button" id="privacy-decline">No thanks</button>
+        <button type="button" id="privacy-close">Close</button>
+      </div>
     </div></aside><script type="module" src="/analytics.js"></script>`;
 }
 
@@ -271,7 +281,7 @@ export const robots = 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.
 export async function sitemap(db) {
   const { living, former } = await residents(db);
   const { rows } = await db.query(`SELECT day FROM dalecrest.daily_editions WHERE edition IS NOT NULL ORDER BY day DESC`);
-  const paths = new Set(['/', '/development.html', '/growth.html', '/atlas.html', '/requests.html', ...Object.keys(lists)]);
+  const paths = new Set(['/', '/privacy.html', '/development.html', '/growth.html', '/atlas.html', '/requests.html', ...Object.keys(lists)]);
   for (const person of [...living, ...former]) paths.add(residentLink(person));
   if (rows.length) paths.add('/daily.html');
   for (const { day } of rows) {

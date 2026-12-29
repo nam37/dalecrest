@@ -426,6 +426,7 @@ async function refreshCharts() {
   } catch {
     if (started === generation) {
       say('charts-message', 'Village trends could not be refreshed.');
+      say('traffic-status', 'Page counts could not be refreshed. Earlier figures may be out of date.');
       for (const [kind, { label }] of Object.entries(commodityReports)) {
         say(kind + '-report-message', label + ' activity could not be refreshed.');
       }

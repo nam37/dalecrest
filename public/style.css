@@ -742,12 +742,40 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 .archive-index ol li > a { font: 1.18rem/1.28 var(--display); }
 .archive-index ul { columns: 2; column-gap: 2rem; }
 .archive-index ul li { break-inside: avoid; }
-#visitor-privacy { max-width: 54rem; margin: auto; padding: .7rem 1rem 1.25rem; color: var(--ink-soft); text-align: center; }
-#privacy-choice { padding: 1rem; background: var(--leaf); border: 1px solid var(--rule); }
-#privacy-choice p { margin: 0 auto .7rem; max-width: 39rem; }
-#visitor-privacy button { padding: .35rem .8rem; border: 1px solid var(--rule); background: var(--paper); border-radius: 3px; }
-#privacy-choice div { display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap; }
-#visitor-privacy #privacy-settings { font-size: .9rem; background: none; border: none; text-decoration: underline; }
+#visitor-privacy {
+  display: flex; gap: 1.15rem; flex-wrap: wrap; align-items: center; justify-content: center;
+  padding: .5rem 1rem 1.25rem; font: .93rem/1.35 var(--body); color: var(--ink-soft);
+}
+#visitor-privacy a, #privacy-settings, .privacy-policy a { text-underline-offset: .16em; }
+#privacy-settings { padding: .45rem 0; background: none; border: none; text-decoration: underline; }
+#privacy-choice {
+  position: fixed; z-index: 25; inset-inline: 0; bottom: max(1rem, env(safe-area-inset-bottom)); margin-inline: auto;
+  display: flex; align-items: center; gap: .9rem; width: fit-content; max-width: min(45rem, 100% - 1.5rem);
+  max-height: 80dvh; overflow: auto; padding: .8rem 1rem;
+  background: var(--leaf); color: var(--ink); border: 1px solid #a99a72;
+  box-shadow: inset 0 0 0 4px var(--leaf), inset 0 0 0 5px var(--rule-soft), 0 5px 24px #2b271d38;
+}
+#privacy-choice img { flex: none; }
+#privacy-choice p { margin: 0; max-width: 26rem; font: 1rem/1.33 var(--body); }
+#privacy-choice a { color: var(--rust); white-space: nowrap; }
+.privacy-actions { display: flex; gap: .45rem; flex: none; }
+.privacy-actions button, .privacy-policy #privacy-manage {
+  padding: .48rem .78rem; border: 1px solid #bbaa82; background: var(--paper); border-radius: 3px;
+  color: var(--pine); font-weight: 600; min-height: 2.45rem;
+}
+.privacy-actions button:hover, .privacy-policy #privacy-manage:hover { background: var(--paper-deep); border-color: var(--moss); }
+.privacy-policy { max-width: 45rem; line-height: 1.55; font-size: 1.07rem; }
+.privacy-policy h2 { margin: 1.65rem 0 .35rem; line-height: 1.2; }
+.privacy-policy p + p { margin-top: .8rem; }
+.privacy-summary { margin: 1.35rem 0; padding: 1.2rem; border: 1px solid var(--rule); background: var(--leaf); }
+.privacy-summary h2 { margin-top: 0; }
+.privacy-summary button { margin-top: .75rem; }
+@media (max-width: 720px) {
+  #privacy-choice { flex-direction: column; gap: .65rem; text-align: center; padding: .9rem; }
+  #privacy-choice img { display: none; }
+  .privacy-actions { flex-wrap: wrap; justify-content: center; }
+  .privacy-actions button { min-height: 44px; }
+}
 @media (max-width: 650px) {
   .archive-index ol li { grid-template-columns: 1fr; }
   .archive-index ul { columns: 1; }
@@ -759,5 +787,5 @@ footer:has(> :only-child) { justify-content: center; text-align: center; }
 .recent-issues a { display: inline-block; text-underline-offset: .18em; }
 @media (scripting: none) {
   body:has(#village) :is(#summary, #title-clock, #connection, .village-layout, .below-layout),
-  #edition-navigation, #visitor-privacy { display: none; }
+  #edition-navigation { display: none; }
 }

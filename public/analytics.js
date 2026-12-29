@@ -1,11 +1,20 @@
-// Included only on public pages when a web stream is configured. No Google script or
-// queued visitor events before opt-in. The consent choice is scoped to this site.
+// Only the server's US classification can turn on analytics by default.
+// A notice dismissal is never stored as an explicit grant of permission.
 const panel = document.getElementById('visitor-privacy');
-const { stream, path } = panel.dataset;
+const { stream, path, privacy } = panel.dataset;
 const choice = document.getElementById('privacy-choice');
 const settings = document.getElementById('privacy-settings');
+const manage = document.getElementById('privacy-manage');
+const status = document.getElementById('privacy-status');
+const copy = document.getElementById('privacy-copy');
+const allow = document.getElementById('privacy-allow');
+const decline = document.getElementById('privacy-decline');
+const close = document.getElementById('privacy-close');
 const preference = 'dalecrest.analytics.v1';
+const notice = 'dalecrest.analytics.us-notice.v1';
 const disable = 'ga-disable-' + stream;
+const policy = path === '/privacy.html';
+const gpc = () => privacy === 'gpc' || navigator.globalPrivacyControl === true;
 const routes = { village: '/', residents: '/residents', chronicle: '/chronicle' };
 let active = false, loaded = false, started = null, lastPage = null;
 let view = { route: 'village', mode: 'map', watching: false, frozen: false };
@@ -59,7 +68,6 @@ for (const [event, name] of [['resident-selected', 'select_resident'], ['residen
 }
 document.addEventListener('visibilitychange', () => document.hidden ? flush() : resume());
 window.addEventListener('pagehide', flush);
-window.addEventListener('pageshow', resume);
 
 function loadTag(page_title) {
   loaded = true;
@@ -70,7 +78,8 @@ function loadTag(page_title) {
   // Never send search terms, arbitrary URL fragments or visitor-provided query strings.
   const referrer = document.referrer ? new URL(document.referrer).origin : '';
   commands('config', stream, { send_page_view: true, allow_google_signals: false, allow_ad_personalization_signals: false,
-    page_title, page_location: locationFor(page()), page_referrer: referrer, cookie_domain: location.hostname, cookie_prefix: 'dalecrest' });
+    page_title, page_location: locationFor(page()), page_referrer: referrer,
+    cookie_domain: location.hostname, cookie_prefix: 'dalecrest', cookie_expires: 31536000, cookie_update: false });
   const tag = document.createElement('script');
   tag.async = true;
   tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + stream;
@@ -86,40 +95,120 @@ function enable() {
   resume();
 }
 
-function apply(value) {
-  choice.hidden = value === 'allow' || value === 'decline';
-  settings.hidden = !choice.hidden;
-  if (value === 'allow') {
-    window.dispatchEvent(new Event('analytics-ready'));
-    enable();
-  } else if (active) {
-    active = false;
-    window[disable] = true;
-    started = lastPage = null;
-    commands('consent', 'update', { analytics_storage: 'denied' });
+function stop() {
+  window[disable] = true;
+  started = lastPage = null;
+  if (active) commands('consent', 'update', { analytics_storage: 'denied' });
+  active = false;
+  try {
     for (const cookie of document.cookie.split(';')) {
       const key = cookie.trim().split('=')[0];
-      if (key.startsWith('dalecrest_ga')) {
+      if (/^dalecrest_ga(?:_|$)/.test(key)) {
         document.cookie = key + '=; Max-Age=0; Path=/; Domain=' + location.hostname;
       }
     }
+  } catch { /* The browser can block cookie access. */ }
+}
+
+let storageAvailable = true, timer, timed = false, opener, saved, seen;
+function readPreferences() {
+  try {
+    saved = localStorage.getItem(preference);
+    seen = localStorage.getItem(notice) === 'seen';
+  } catch { storageAvailable = false; }
+}
+function remember(key, value) {
+  try { localStorage.setItem(key, value); }
+  catch { storageAvailable = false; }
+}
+const automatic = () => privacy === 'us' && storageAvailable && saved == null && !gpc();
+const enabled = () => !gpc() && (saved === 'allow' || automatic());
+
+function hide() {
+  clearTimeout(timer);
+  timed = false;
+  choice.hidden = true;
+  const target = opener;
+  opener = null;
+  target?.focus({ preventScroll: true });
+}
+function dismiss() {
+  if (timed) {
+    seen = true;
+    remember(notice, 'seen');
   }
+  hide();
+}
+function schedule() {
+  clearTimeout(timer);
+  if (timed && !document.hidden && !choice.matches(':hover, :focus-within')) timer = setTimeout(dismiss, 8000);
+}
+function show(button) {
+  opener = button;
+  timed = !button && automatic();
+  const on = enabled();
+  const blocked = gpc();
+  copy.textContent = blocked ? 'Google Analytics is off because your browser sent Global Privacy Control.'
+    : on ? 'Dalecrest uses Google Analytics cookies to see how visitors explore the village.'
+    : 'May Dalecrest use Google Analytics cookies to see how visitors explore the village?';
+  allow.hidden = blocked || on;
+  decline.hidden = blocked || saved === 'decline';
+  decline.textContent = on ? 'Opt out' : 'No thanks';
+  close.hidden = !on && !blocked && !button;
+  close.textContent = timed ? 'Got it' : 'Close';
+  choice.hidden = false;
+  if (button) (blocked ? close : on ? decline : allow).focus({ preventScroll: true });
+  schedule();
+}
+function apply() {
+  if (gpc() && saved !== 'decline') {
+    saved = 'decline';
+    remember(preference, saved);
+  }
+  const on = enabled();
+  if (!on) stop();
+  else if (!policy && !active) {
+    window.dispatchEvent(new Event('analytics-ready'));
+    enable();
+  }
+  if (status) {
+    status.textContent = (gpc() ? 'Global Privacy Control has turned off Google Analytics.'
+      : on ? 'Google Analytics is on for other Dalecrest pages.' : 'Google Analytics is off for this browser.')
+      + ' This page never loads Google Analytics.';
+  }
+  hide();
+  if (!policy && !gpc() && saved !== 'allow' && saved !== 'decline' && !(automatic() && seen)) show();
 }
 function choose(value) {
-  try { localStorage.setItem(preference, value); } catch { /* Use the current document only. */ }
-  apply(value);
-  settings.focus({ preventScroll: true });
+  saved = gpc() ? 'decline' : value;
+  remember(preference, saved);
+  apply();
 }
-settings.onclick = () => {
-  settings.hidden = true;
-  choice.hidden = false;
-  document.getElementById('privacy-allow').focus();
-};
-document.getElementById('privacy-allow').onclick = () => choose('allow');
-document.getElementById('privacy-decline').onclick = () => choose('decline');
-window.addEventListener('storage', event => {
-  if (event.key === preference || event.key == null) apply(event.newValue);
+for (const button of [settings, manage]) {
+  if (!button) continue;
+  button.hidden = false;
+  button.onclick = () => show(button);
+}
+allow.onclick = () => choose('allow');
+decline.onclick = () => choose('decline');
+close.onclick = dismiss;
+for (const event of ['pointerenter', 'focusin']) choice.addEventListener(event, () => clearTimeout(timer));
+for (const event of ['pointerleave', 'focusout']) choice.addEventListener(event, () => {
+  if (timed) queueMicrotask(schedule);
 });
-let saved;
-try { saved = localStorage.getItem(preference); } catch { /* Ask on this visit. */ }
-apply(saved);
+document.addEventListener('visibilitychange', schedule);
+window.addEventListener('storage', event => {
+  if (event.key === preference || event.key == null) {
+    readPreferences();
+    apply();
+  } else if (event.key === notice && event.newValue === 'seen' && timed) hide();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    readPreferences();
+    apply();
+  }
+  resume();
+});
+readPreferences();
+apply();

@@ -20,6 +20,8 @@ The public server renders the [resident directory](https://dalecrest.trinsicstud
 
 The sitemap and search metadata work with no Google account configured. See [Google setup and verification](docs/search-and-analytics.md) for the optional public measurement ID and site verification token.
 
+**Admin → Reports → Public page loads** shows daily totals and a breakdown by section. The [server counter](docs/search-and-analytics.md#public-page-loads) counts page loads independently of Google Analytics without tracking individual visitors.
+
 ## Resident lifetimes
 
 The live village and Sandbox both allow residents to die from severe illness or old age. The daily risk from age begins at 60. Children join the adult simulation at 14. Deaths appear in the chronicle and former residents’ records.

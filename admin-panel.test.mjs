@@ -261,6 +261,8 @@ test('the admin prefix scopes the page, browser session and agent API', async ()
     assert.equal((await request('/admin/admin.js')).status, 200);
     assert.match(markup, /href="#welfare">Village Welfare/);
     assert.match(markup, /href="#reports">Reports/);
+    assert.match(markup, /id="traffic-heading">Public page loads/);
+    assert.match(markup, /aria-label="Public page loads by section"/);
     assert.equal((await request('/admin/welfare.js')).status, 200);
     assert.equal((await request('/admin/welfare.css')).status, 200);
     assert.equal((await request('/admin/commodity-tools.js')).status, 200);

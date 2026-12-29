@@ -17,6 +17,8 @@ import { FEED_PARTS, publicVillage } from './village-feed.mjs';
 import { readResident } from './resident-store.mjs';
 import { startStorageSampling } from './tick-telemetry.mjs';
 import { googleSettings, isDirectory, robots, sitePage, sitemap } from './site-pages.mjs';
+import { countPageLoad } from './page-loads.mjs';
+import { localCountries, regionalPrivacy } from './analytics-region.mjs';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
@@ -33,7 +35,7 @@ for (const entry of await readdir(new URL('./public/', import.meta.url), { withF
 for (const { src } of Object.values(dailyIllustrations).flat()) files.set(src, new URL('./public' + src, import.meta.url));
 for (const name of await readdir(new URL('./engine/', import.meta.url))) files.set('/engine/' + name, new URL('./engine/' + name, import.meta.url));
 for (const name of ['three.module.min.js', 'three.core.min.js']) files.set('/vendor/' + name, new URL('./node_modules/three/build/' + name, import.meta.url));
-// Serve typefaces locally. Optional visitor analytics loads separately after consent.
+// Serve typefaces locally. Visitor analytics loads separately based on privacy choices.
 const faces = { 'im-fell-english': ['400-normal', '400-italic'], 'im-fell-english-sc': ['400-normal'],
   alegreya: ['400-normal', '400-italic', '600-normal'], charm: ['400-normal'] };
 for (const [family, cuts] of Object.entries(faces)) {
@@ -43,6 +45,7 @@ for (const [family, cuts] of Object.entries(faces)) {
   }
 }
 
+const privacyFor = regionalPrivacy(process.env.GA_MEASUREMENT_ID ? await localCountries() : null);
 await initialize();
 async function villageState() {
   const state = await snapshot({ withMap: true, parts: FEED_PARTS });
@@ -149,12 +152,18 @@ const server = http.createServer(async (req, res) => {
       let body = await readFile(file);
       if (extension === 'html') {
         const html = body.toString('utf8').replace('<!-- site-navigation -->', siteNavigation(path));
-        const response = await sitePage(pool, url, page, html, googleSettings(req.headers.host));
+        const settings = googleSettings(req.headers.host);
+        if (settings.GA_MEASUREMENT_ID) {
+          settings.privacyMode = await privacyFor(req);
+          res.setHeader('Cache-Control', 'private, no-store');
+        }
+        const response = await sitePage(pool, url, page, html, settings);
         if (response.status !== 200) {
           res.writeHead(response.status, { 'Content-Type': types.html, 'X-Robots-Tag': 'noindex' }).end(response.body);
           return;
         }
         body = response.body;
+        countPageLoad(storagePool, req, res, path, page);
       }
       if (path.startsWith('/vendor/')) res.setHeader('Cache-Control', 'public, max-age=604800');
       else res.setHeader('Cache-Control', 'no-cache');

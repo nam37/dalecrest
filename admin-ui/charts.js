@@ -116,6 +116,38 @@ function dated(rows) {
   return rows.map(row => ({ ...row, label: realDate.format(new Date(row.date + 'T00:00:00Z')) }));
 }
 
+function renderTraffic(report) {
+  const byId = id => document.getElementById(id);
+  const body = byId('loads-sections');
+  body.replaceChildren();
+  byId('traffic-data').hidden = !report;
+  byId('traffic-status').textContent = report ? '' : 'Page counts are unavailable.';
+  byId('traffic-dates').textContent = 'Eastern time';
+  for (const part of ['today', 'yesterday', 'week', 'total']) byId('loads-' + part).textContent = '';
+  if (!report) return;
+  const { daily, sections, started } = report;
+  const first = new Date(started + 'T00:00:00Z').toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+  byId('traffic-dates').textContent = 'Counting since ' + first + ' · Eastern time';
+  byId('loads-today').textContent = count.format(daily.at(-1).loads);
+  byId('loads-yesterday').textContent = daily.length > 1 ? count.format(daily.at(-2).loads) : '—';
+  for (const key of ['week', 'total']) {
+    byId('loads-' + key).textContent = count.format(sections.reduce((sum, row) => sum + row[key], 0));
+  }
+  for (const row of sections) {
+    const line = body.insertRow();
+    const heading = node('th', row.section);
+    heading.scope = 'row';
+    line.append(heading);
+    for (const key of ['today', 'week', 'total']) line.insertCell().textContent = count.format(row[key]);
+  }
+  if (!sections.length) {
+    const cell = body.insertRow().insertCell();
+    cell.colSpan = 4;
+    cell.textContent = 'No public pages loaded yet.';
+  }
+  chart('loads-chart', dated(daily), [{ key: 'loads', label: 'Page loads' }]);
+}
+
 const tokenSeries = [{ key: 'openai', label: 'OpenAI' }, { key: 'anthropic', label: 'Anthropic' }];
 const waitSeries = [{ key: 'median', label: 'Median' }, { key: 'p95', label: '95th percentile' }];
 function renderWaits() {
@@ -126,6 +158,7 @@ function renderWaits() {
 waitRange.addEventListener('change', renderWaits);
 
 export function renderCharts(data) {
+  renderTraffic(data.pageLoads);
   activities = data.activities;
   const selected = resident.value;
   resident.replaceChildren(...activities.actors.map(({ id, name }) => new Option(name, id)));
@@ -145,13 +178,15 @@ export function renderCharts(data) {
 }
 
 export function clearCharts() {
+  renderTraffic(null);
+  document.getElementById('traffic-status').textContent = 'Loading page counts…';
   activities = undefined;
   waits = undefined;
   remarkNote.hidden = true;
   remarkNote.textContent = '';
   resident.replaceChildren();
   waitRange.selectedIndex = 0;
-  for (const id of ['token-chart', 'resident-token-chart', 'activity-chart', 'wait-chart']) {
+  for (const id of ['loads-chart', 'token-chart', 'resident-token-chart', 'activity-chart', 'wait-chart']) {
     disposePlot(id);
     document.getElementById(id).replaceChildren();
   }

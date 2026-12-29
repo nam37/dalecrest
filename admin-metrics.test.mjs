@@ -6,6 +6,8 @@ import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summariz
 import { readAleReport, readBasketReport, readBreadReport, readCommodityMonitoring, readLeatherReport, readSuppliesReport,
   readWildFoodReport } from './admin-commodities.mjs';
 import { runCatalogCommand } from './admin-catalog.mjs';
+import { countPageLoad, readPageLoads } from './page-loads.mjs';
+import { EventEmitter } from 'node:events';
 import { craftCommodities } from './engine/commodities.mjs';
 
 // A stored request and reply in the shape the village sends and the provider returns.
@@ -233,7 +235,27 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     await event(2 * day + 30, 'work', { job: 'dipCandles', status: 'completed', stockDelta: { candles: 4 } });
     await event(2 * day + 31, 'village', { craft: 'candle', commonUsed: { candles: 1 } });
 
-    const { tokens, residentTokens, remarks, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
+    const initial = await readPageLoads(pool);
+    assert.deepEqual(initial.daily, [{ date: initial.started, loads: 0, partial: true }]);
+    assert.deepEqual(initial.sections, []);
+    const writes = [];
+    const writer = { query(...args) { const write = pool.query(...args); writes.push(write); return write; } };
+    for (const statusCode of [200, 304, 200, 404, 503]) {
+      const res = Object.assign(new EventEmitter(), { statusCode });
+      countPageLoad(writer, { method: 'GET', headers: { accept: 'text/html' } }, res, '/');
+      res.emit('finish');
+    }
+    await Promise.all(writes);
+    await pool.query(`INSERT INTO dalecrest.page_loads(day, section, loads)
+      SELECT (now() AT TIME ZONE 'America/New_York')::date - days, section, loads FROM
+        (VALUES (6, 'Village', 4), (7, 'Village', 5), (18, 'Dalecrest Daily', 2)) AS t(days, section, loads)`);
+    const { pageLoads, tokens, residentTokens, remarks, breadReport, leatherReport, wildFoodReport, basketReport, suppliesReport, aleReport } = await readAdminMetrics(pool);
+    assert.equal(pageLoads.daily.length, 14);
+    assert.deepEqual(pageLoads.daily.map(d => d.loads), [0,0,0,0,0,0,5,4,0,0,0,0,0,3]);
+    assert.deepEqual(pageLoads.sections, [
+      { section: 'Village', today: 3, week: 7, total: 12 },
+      { section: 'Dalecrest Daily', today: 0, week: 0, total: 2 },
+    ]);
     const emptySupply = { stocked: 0, workUsed: 0, toLarders: 0, otherUsed: 0, spoiled: 0, larderSpoiled: 0, meals: 0, undelivered: 0,
       opening: null, closing: null, reconciledFromOpening: false };
     const supply = (day, id) => suppliesReport[day].items.find(item => item.id === id);
