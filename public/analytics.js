@@ -21,7 +21,10 @@ function pageView() {
   if (!active || page() === lastPage) return;
   const section = { residents: 'Village residents', chronicle: 'Village chronicle' };
   const page_title = path === '/' && section[view.route] ? section[view.route] + ' | Dalecrest' : document.title;
-  track('page_view', { page_title, ...(lastPage && { page_referrer: locationFor(lastPage) }) });
+  // GA counts the initial document when the tag is configured. Only send a
+  // manual page view for later navigation within this same document.
+  if (!loaded) loadTag(page_title);
+  else track('page_view', { page_title, ...(lastPage && { page_referrer: locationFor(lastPage) }) });
   lastPage = page();
   const profile = path.match(/^\/residents\/([a-z0-9_-]+)/i);
   if (profile) track('view_resident', { resident_id: profile[1] });
@@ -58,25 +61,27 @@ document.addEventListener('visibilitychange', () => document.hidden ? flush() : 
 window.addEventListener('pagehide', flush);
 window.addEventListener('pageshow', resume);
 
+function loadTag(page_title) {
+  loaded = true;
+  window.dataLayer ??= [];
+  commands('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied',
+    ad_user_data: 'denied', ad_personalization: 'denied' });
+  commands('js', new Date());
+  // Never send search terms, arbitrary URL fragments or visitor-provided query strings.
+  const referrer = document.referrer ? new URL(document.referrer).origin : '';
+  commands('config', stream, { send_page_view: true, allow_google_signals: false, allow_ad_personalization_signals: false,
+    page_title, page_location: locationFor(page()), page_referrer: referrer, cookie_domain: location.hostname, cookie_prefix: 'dalecrest' });
+  const tag = document.createElement('script');
+  tag.async = true;
+  tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + stream;
+  document.head.append(tag);
+}
+
 function enable() {
   if (active) return;
   active = true;
   window[disable] = false;
-  window.dataLayer ??= [];
-  if (!loaded) {
-    loaded = true;
-    const tag = document.createElement('script');
-    tag.async = true;
-    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + stream;
-    document.head.append(tag);
-    commands('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied',
-      ad_user_data: 'denied', ad_personalization: 'denied' });
-    commands('js', new Date());
-    // Never send search terms, arbitrary URL fragments or visitor-provided query strings.
-    const referrer = document.referrer ? new URL(document.referrer).origin : '';
-    commands('config', stream, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
-      page_location: locationFor(page()), page_referrer: referrer, cookie_domain: location.hostname, cookie_prefix: 'dalecrest' });
-  } else commands('consent', 'update', { analytics_storage: 'granted' });
+  if (loaded) commands('consent', 'update', { analytics_storage: 'granted' });
   pageView();
   resume();
 }

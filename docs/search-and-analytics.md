@@ -11,7 +11,7 @@
 
 The dedicated [Dalecrest property](https://analytics.google.com/analytics/web/#/a226948050p571917741/reports/intelligenthome) uses New York reporting time and a web stream for `https://dalecrest.trinsicstudios.com/`. Its [measurement ID](https://support.google.com/analytics/answer/9539598) is `G-9K9N8THLZR`. The app requires no Google password, service account or API secret.
 
-**Enhanced measurement** is off for this dedicated stream. The app sends its own page views, omits search text and excludes automatic camera movements. Google’s [manual page view instructions](https://developers.google.com/analytics/devguides/collection/ga4/views) explain why automatic browser history measurement can duplicate events even when `send_page_view` is false.
+**Enhanced measurement** is off for this dedicated stream. The [Google tag](https://developers.google.com/analytics/devguides/collection/ga4/views) counts the initial page when configured. Dalecrest supplies the public URL and title, then sends manual page views only for subsequent section changes or renewed consent. Search text and automatic camera movements are excluded.
 
 The public site loads the Google tag only after a visitor chooses **Allow analytics** at the bottom of a page. **Analytics preferences** lets them change this choice. Local storage remembers the decision for this origin. The admin service has no tag. Visitor statistics do not feed into resident choices.
 
