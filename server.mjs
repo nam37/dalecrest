@@ -165,8 +165,11 @@ const server = http.createServer(async (req, res) => {
         body = response.body;
         countPageLoad(storagePool, req, res, path, page);
       }
-      if (path.startsWith('/vendor/')) res.setHeader('Cache-Control', 'public, max-age=604800');
-      else res.setHeader('Cache-Control', 'no-cache');
+      // HTML may carry a visitor-specific privacy mode. Keep its private
+      // response policy instead of applying the static asset defaults.
+      if (extension !== 'html') {
+        res.setHeader('Cache-Control', path.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache');
+      }
       const tag = tagOf(body);
       res.setHeader('ETag', tag);
       if (heldTags(req.headers['if-none-match']).includes(tag)) { res.writeHead(304).end(); return; }
