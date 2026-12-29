@@ -44,17 +44,22 @@ export async function readAdminMetrics(db) {
     FROM calendar CROSS JOIN generate_series(0,$2::int-1) AS series(offset_days)
       LEFT JOIN totals ON totals.date=first_day+offset_days
   ), ranked AS (
-    SELECT actor_id AS id, coalesce(a.state->>'name',actor_id) AS name,
+    -- Resolve names only for the leaders. Reading actor JSON for every charge
+    -- can exhaust the report timeout before the other charts can load.
+    SELECT actor_id AS id,
       coalesce(sum(token_charge) FILTER (WHERE source='openai'),0)::float8 AS openai,
       coalesce(sum(token_charge) FILTER (WHERE source='anthropic'),0)::float8 AS anthropic,
       sum(token_charge)::float8 AS total
-    FROM resident_charges LEFT JOIN dalecrest.actors a ON a.id=actor_id
-    WHERE actor_id IS NOT NULL GROUP BY actor_id, a.state->>'name'
+    FROM resident_charges
+    WHERE actor_id IS NOT NULL GROUP BY actor_id
     HAVING sum(token_charge)>0
     ORDER BY total DESC, id LIMIT $3
+  ), named AS (
+    SELECT ranked.*, coalesce(a.state->>'name', ranked.id) AS name
+    FROM ranked LEFT JOIN dalecrest.actors a USING (id)
   )
   SELECT (SELECT jsonb_agg(daily ORDER BY date) FROM daily) AS tokens,
-    coalesce((SELECT jsonb_agg(ranked ORDER BY total DESC, id) FROM ranked),'[]'::jsonb) AS "residentTokens",
+    coalesce((SELECT jsonb_agg(named ORDER BY total DESC, id) FROM named),'[]'::jsonb) AS "residentTokens",
     (SELECT jsonb_build_object('requested', count(*), 'published', count(*) FILTER (WHERE status='applied'),
       'tokens', coalesce(sum(token_charge),0)) FROM remark_requests) AS remarks`,
     [timeZone, days, residentTokenLimit]);
