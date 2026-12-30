@@ -4,7 +4,7 @@ import { FELL } from './fell-paths.mjs';
 import { dist } from './geom.mjs';
 import { feel, has, quirk, talk, told } from './happenings.mjs';
 import { place, route, walkingSpeed } from './roads.mjs';
-import { exploreForBrine } from './salt.mjs';
+import { confirmReportedSpring, exploreForBrine, recentSpringReport } from './salt.mjs';
 import { daylight } from './seasons.mjs';
 import { activePursuit, notePlace, pursuitKey, pursuitsOn } from './pursuits.mjs';
 import { lowStamina } from './wellbeing.mjs';
@@ -70,15 +70,19 @@ export function explorationWalk(actor, state, sky, scout) {
   const options = possible.filter(p => p.last === oldest);
   const intended = p && possible.find(option => option.target === p.target);
   if (p && !intended && !curiosity(actor, minute)) return;
-  const { target, site, walk, homeBy, last } = intended ?? options[Math.floor(quirk(actor, 'walk:' + day) * options.length)];
-  const why = intended ? p.text : last < 0 ? spark.reason : 'I would like to go back and see what has changed.';
+  const report = !p && recentSpringReport(actor, world) && possible.find(option => option.target === FELL);
+  const { target, site, walk, homeBy, last } = intended ?? (report || options[Math.floor(quirk(actor, 'walk:' + day) * options.length)]);
+  const why = intended ? p.text : report ? 'I could see for myself whether there is brine where my neighbour saw it.' :
+    last < 0 ? spark.reason : 'I would like to go back and see what has changed.';
   const survey = target === FELL && scout && VISIT >= scout.remaining && homeBy < world.saltPlan.end * 60;
   return { target, destination: site.name, label: walk.label, reason: why, remaining: VISIT,
     walkEvidence: intended ? (p.wait ? 'Trying again. Last time, ' + p.wait[0].toLowerCase() + p.wait.slice(1) + ' ' :
       p.origin.witnessId ? 'Inspired by a neighbour’s story. ' :
       p.origin.activity === 'hunt' ? 'An earlier hunt gave them the idea. ' :
         'An earlier visit gave them the idea. ') + '“' + p.text + '”' :
-      last < 0 ? spark.evidence : 'They have explored this spot before.',
+      report ? 'A neighbour told them about a brine spring on the fell.' :
+        last < 0 ? spark.evidence : 'They have explored this spot before.',
+    ...(report && { checkReport: true }),
     ...(intended && { pursuitKey: pursuitKey(actor, p), pursuitTopic: p.topic }),
     describe: walk.label + ' for pleasure. ' + why,
     ...(survey && { saltTask: 'scout', saltRevision: scout.saltRevision }) };
@@ -102,6 +106,7 @@ export function finishWalk(actor, state, emit) {
     sights[(previous?.visits ?? 0) % sights.length];
   visits[target] = { minute, visits: (previous?.visits ?? 0) + 1, impression };
   const found = exploreForBrine(actor, state, emit);
+  if (target === FELL && !found) confirmReportedSpring(actor, state, emit);
   const chilled = actor.needs.cold >= 60;
   if (!chilled) feel(actor, 'cheerful', minute, 3, 'a walk out to ' + destination);
   const account = actor.name + ' ' + impression;

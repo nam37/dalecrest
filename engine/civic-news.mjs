@@ -1,5 +1,9 @@
-import { agendaTitle, BYLAWS, concerns, isLodger, WORKS } from './civic.mjs';
-import { remember } from './memory.mjs';
+import { agendaTitle, BYLAWS, concerns, isLodger, mootBusiness, WORKS } from './civic.mjs';
+import { remember, memoryKey } from './memory.mjs';
+import { attendanceOption, canSpareTime, commitmentsOn, definite, editionOf as edition, noteCommitment,
+  saltPurpose, setAttendance } from './commitments.mjs';
+import { canContact, canSpeakHere, missedConversation } from './exchanges.mjs';
+import { introduce } from './interests.mjs';
 import { offerUpgrades, upgradeBenefit } from './building-upgrades.mjs';
 import { fairMotion } from './salmon-fair.mjs';
 import { saltMotions } from './salt.mjs';
@@ -14,7 +18,6 @@ import { catalogFor, progress, skillsOn } from './skills.mjs';
 import { ALEHOUSE_EVENINGS, ALEHOUSE_MOTION, MIN_ALEHOUSE_FOOD_DAYS, alehouseJobs, alehouseProposal } from './alehouse.mjs';
 
 // An issue can return to the moot. A witness to last year's motion knows nothing of this one yet.
-const edition = p => p.since + ':' + p.key;
 const accountOf = (actor, p) => actor.observations?.civic?.[edition(p)];
 const farmer = actor => ['harvest', 'mill'].includes(actor.trade);
 const nearby = (a, b) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= 3;
@@ -40,7 +43,8 @@ function termsText(claim) {
   if (claim.market) return 'a communal stall for crafted goods only at the '+claim.market+' Salmon Festival, with proceeds going to village stores';
   if (claim.evenings) return 'one small batch each Saturday for three weeks, using a measure of barley, a bucket of water and a bundle of wood per batch while keeping two days of food in reserve';
   return claim.adultBread != null ? claim.adultBread + ' loaves a day per adult'
-    : claim.shifts + ' shifts of work and ' + claim.wood + ' bundles of wood' + (claim.benefit ? ' for '+claim.benefit : '');
+    : claim.shifts + ' shifts of work and ' + claim.wood + ' bundles of wood' +
+      (claim.benefit ? (/^[A-Z]/.test(claim.benefit) ? '. ' + claim.benefit.replace(/\.$/, '') : ' for ' + claim.benefit) : '');
 }
 
 function rememberNews(actor, p, state, news, text, speaker) {
@@ -82,17 +86,20 @@ export function normalizeCivicNews(state) {
 }
 
 // Reading the motion at the hall also lets someone check a figure that came by word of mouth.
-export function witnessProposal(actor, p, state, { speaker = actor, place, traceId, announcement } = {}) {
+export function witnessProposal(actor, p, state, { speaker = actor, place, traceId, announcement, messenger } = {}) {
   const prior = accountOf(actor, p);
   if (prior?.source === 'witnessed') return prior;
   const title = agendaTitle(p, state), claim = terms(p);
+  if (p.saltWork && commitmentsOn(state.world)) claim.benefit = saltPurpose(p.saltWork.key, state.world);
   const news = { title, proposedBy: p.by, raised: p.since, witness: actor.id, observed: state.world.minute,
     source: 'witnessed', claim, chain: [], ...(place && { place }), ...(traceId != null && { traceId }) };
   if (p.grainCount) news.grainCount = { ...p.grainCount };
+  if (messenger) news.deliveredBy = messenger;
   // The reading settles the official terms. Keep what this voter heard on the way to the hall too.
   if (prior) news.previousReport = { claim: prior.claim, chain: prior.chain, toldBy: prior.toldBy,
     source: prior.source, ...(prior.origin && { origin: prior.origin }), witness: prior.witness };
-  const text = announcement || actor.name + ' witnessed the motion for ' + title + ', calling for ' + termsText(claim) + '.';
+  const text = announcement || (messenger ? messenger + ' brought ' + actor.name + ' the motion for ' :
+    actor.name + ' witnessed the motion for ') + title + ', calling for ' + termsText(claim) + '.';
   return rememberNews(actor, p, state, news, text, speaker);
 }
 
@@ -219,8 +226,121 @@ function localPosition(actor, p, news, state) {
   return 'support';
 }
 
+function planFor(actor, state) {
+  const w = state.world;
+  if (!commitmentsOn(w) || !w.moot || w.moot.at - w.minute <= 40 || w.moot.at - w.minute > 13 * 60) return;
+  return attendanceOption(actor, state, mootBusiness(state));
+}
+
+const discovery = { spring: ['house', 'the brine spring'], seam: ['mine', 'the rock salt seam'] };
+function firstHand(actor, w, site) {
+  const found = actor.observations?.[site];
+  if (!found || !w.saltPlan?.enabled || !w.salt?.[site] || !Object.hasOwn(discovery, site)) return;
+  const [work] = discovery[site];
+  if (w.salt.built[work] || actor.agency?.reported?.[site] === found.minute || found.minute > w.minute ||
+      w.minute - found.minute > 7 * 1440 || w.projects.some(p => p.key === 'salt:' + work) ||
+      w.proposals.some(p => p.key === 'salt:' + work)) return;
+  return found;
+}
+
+// Residents can spend time making their case. Only the chosen listener
+// learns the argument. A report never qualifies them as a site witness.
+export function appealChoice(actor, state, add) {
+  const { world: w, actors, map } = state;
+  if (!commitmentsOn(w) || (!w.proposals.length && !w.salt?.spring) || w.ballotRound || w.moot?.agenda ||
+      w.minute % 1440 < 420 || w.minute % 1440 >= 1140 || !canSpareTime(actor, w) ||
+      actor.agency?.appealDay === Math.floor(w.minute / 1440)) return;
+  const nearby = b => b !== actor && !b.child && canSpeakHere(actor, b) && canContact(actor, b, w.minute) &&
+    b.action.phase !== 'travelling';
+  // A discovery can be shared even if work must wait for a better meal.
+  for (const [site, [work, what]] of Object.entries(discovery)) {
+    const found = firstHand(actor, w, site);
+    if (!found) continue;
+    const friend = actors.find(b => nearby(b) && !b.observations?.[site] && !b.agency?.heardFind?.[site]);
+    if (!friend) continue;
+    const label = 'Tell ' + friend.name + ' about ' + what + ' I saw on the fell';
+    add(['social', friend.id, 'find', site, found.minute].join(':'), {
+      kind: 'conversation', verb: 'tellFind', appeal: { site, minute: found.minute }, friendId: friend.id,
+      proposalKey: 'salt:' + work, label, onSpot: true, target: siteOf(actor, map), remaining: 10,
+      describe: label + '. ' + saltPurpose(work, w)
+    }, 44, 'I could let a neighbour know what I saw.');
+    return;
+  }
+  for (const p of w.proposals) {
+    const stance = p.positions?.[actor.id], news = accountOf(actor, p);
+    if (!definite(stance?.position) || !news?.claim || stance.appeals?.length >= 2 || p.presumed) continue;
+    const choices = actors.filter(b => !p.positions?.[b.id] && !stance.appeals?.includes(b.id) && nearby(b));
+    const friend = choices.sort((a, b) => Number(!!accountOf(a, p)) - Number(!!accountOf(b, p)) ||
+      (actor.relationships[b.id] ?? 0) - (actor.relationships[a.id] ?? 0))[0];
+    if (!friend) continue;
+    const label = 'Make the case ' + (stance.position === 'support' ? 'for ' : 'against ') + news.title + ' to ' + friend.name;
+    const appeal = { since: p.since, position: stance.position, source: news.chain.at(-1).observation };
+    add(['social', friend.id, 'appeal', edition(p), appeal.source].join(':'), {
+      kind: 'conversation', verb: 'appeal', appeal, proposalKey: p.key, friendId: friend.id, label, onSpot: true,
+      target: siteOf(actor, map), remaining: 10, describe: label + '. They can make up their own mind.'
+    }, 38, 'I have spoken on this motion and can explain my reasons.');
+    return;
+  }
+}
+
+export function finishAppeal(actor, state, emit) {
+  const { world: w } = state, { appeal, proposalKey, friendId, decisionTraceId } = actor.action;
+  if (!commitmentsOn(w) || w.ballotRound || w.moot?.agenda) return;
+  const day = Math.floor(w.minute / 1440);
+  if (actor.agency?.appealDay === day) return;
+  (actor.agency ??= {}).appealDay = day;
+  const friend = state.actors.find(b => b.id === friendId);
+  if (!friend || !canSpeakHere(actor, friend)) return missedConversation(actor, w.minute, emit, 'they did not meet');
+  if (appeal.site) {
+    const found = firstHand(actor, w, appeal.site);
+    if (!found || found.minute !== appeal.minute || friend.observations?.[appeal.site] || friend.agency?.heardFind?.[appeal.site]) return;
+    const [work, what] = discovery[appeal.site];
+    const text = actor.name + ' told ' + friend.name + ' about ' + what + ' on the fell. ' + saltPurpose(work, w);
+    const ids = [actor.id, friend.id], site = siteOf(actor, state.map);
+    remember(friend, w.minute, text, ids, 'social', { toldBy: actor.id, concern: proposalKey, place: site });
+    remember(actor, w.minute, text, ids, 'social', { concern: proposalKey, place: site });
+    (actor.agency.reported ??= {})[appeal.site] = found.minute;
+    const received = (friend.agency ??= {}).heardFind ??= {};
+    received[appeal.site] = { by: actor.id, minute: w.minute, evidence: memoryKey(friend, friend.memories.at(-1)) };
+    if (appeal.site === 'spring') introduce(friend, 'explore', w.minute, actor.name + ' told me about a spring on the fell.');
+    for (const a of [actor, friend]) noteCommitment(a, w, proposalKey, 'reported', text);
+    actor.lastChat = friend.lastChat = w.minute;
+    emit('civic', text, ids, { civic: 'discovery', proposalKey, traceId: decisionTraceId ?? null }, site);
+    return;
+  }
+  const p = w.proposals.find(p => p.key === proposalKey && p.since === appeal.since);
+  const position = p?.positions?.[actor.id], news = p && accountOf(actor, p);
+  if (!news?.claim || news.chain.at(-1).observation !== appeal.source || position?.position !== appeal.position ||
+      position.appeals?.includes(friendId) || position.appeals?.length >= 2 || p.positions[friendId]) return;
+  const ids = [actor.id, friend.id], site = siteOf(actor, state.map);
+  const reason = { well: 'Another well would bring water closer to home.', field: 'Another strip of barley could feed more households.',
+    oven: 'A second oven could shorten the wait for bread.', granary: 'A granary would keep grain dry through winter.',
+    cottage: 'Another roof would give a household a home.', allowance: 'Households could draw more bread each morning.' };
+  const argument = position.position === 'support' ? news.claim.benefit || reason[p.kind] || 'They discussed the terms of the motion.' :
+    news.claim.wood ? 'The timber might be needed elsewhere.' : 'The village has other needs to weigh.';
+  const text = actor.name + ' made the case ' + (position.position === 'support' ? 'for ' : 'against ') +
+    news.title + ' to ' + friend.name + '. ' + argument.replace(/\.?$/, '.');
+  const details = { civic: 'appeal', proposalKey, position: position.position, traceId: decisionTraceId ?? null };
+  const known = accountOf(friend, p);
+  if (!known && !news.chain.some(hop => hop.resident === friendId)) {
+    const { previousReport, ...report } = news;
+    rememberNews(friend, p, state, { ...report, claim: { ...news.claim }, source: 'told', toldBy: actor.id,
+      place: site }, text, actor);
+  } else remember(friend, w.minute, text, ids, 'social', { toldBy: actor.id, concern: p.key, ...details });
+  remember(actor, w.minute, text, ids, 'social', { concern: p.key, ...details });
+  (position.appeals ??= []).push(friendId);
+  noteCommitment(actor, w, p.key, 'appeal', text);
+  actor.lastChat = friend.lastChat = w.minute;
+  emit('civic', text, ids, details, site);
+}
+
 export function civicChoices(actor, state, menu) {
   const target = siteOf(actor, state.map);
+  const option = planFor(actor, state);
+  if (option) {
+    const { id, ...action } = option;
+    menu.set(id, { ...action, target });
+  }
   for (const p of possibleMotions(actor, state)) {
     const title = agendaTitle(p, state);
     const revision = p.saltWork ? state.world.saltRevision : p.upgrade ? state.world.buildingRevision : p.workshop && state.world.skillRevision;
@@ -243,7 +363,7 @@ export function civicChoices(actor, state, menu) {
   }
   for (const p of state.world.proposals) {
     const news = accountOf(actor, p);
-    if (!news || p.positions?.[actor.id]) continue;
+    if (!news || p.positions?.[actor.id] || state.world.ballotRound?.agenda.some(i => edition(i) === edition(p))) continue;
     const preference = localPosition(actor, p, news, state);
     // A better report received while the decision was in flight requires a new choice.
     const reportKey = news.chain.at(-1).observation;
@@ -259,6 +379,13 @@ export function civicChoices(actor, state, menu) {
 
 export function enactCivicChoice(actor, state, emit) {
   const { world } = state, action = actor.action;
+  if (action.verb === 'planAttendance' || action.verb === 'cancelAttendance') {
+    const option = planFor(actor, state);
+    if (option && ['verb','at','proposalKey','since','position'].every(key => option[key] === action[key])) {
+      setAttendance(actor, world, option, emit);
+    }
+    return;
+  }
   let p = world.proposals.find(p => p.key === action.proposalKey);
   const traceId = action.decisionTraceId ?? null;
   if (action.verb === 'raise') {
@@ -280,7 +407,8 @@ export function enactCivicChoice(actor, state, emit) {
     if (['granary', 'field'].includes(p.kind) && actor.observations?.grain) p.grainCount = { ...actor.observations.grain };
     world.proposals.push(p);
   } else if (action.verb !== 'position' || !Object.hasOwn(positions, action.position) ||
-      !p || p.since !== action.since || !accountOf(actor, p) || p.positions?.[actor.id]) return;
+      !p || p.since !== action.since || !accountOf(actor, p) || p.positions?.[actor.id] ||
+      world.ballotRound?.agenda.some(i => edition(i) === edition(p))) return;
   const raised = action.verb === 'raise';
   const position = raised ? 'support' : action.position;
   const title = agendaTitle(p, state);
@@ -302,6 +430,10 @@ export function enactCivicChoice(actor, state, emit) {
     witnesses.push(other);
   }
   if (!raised) remember(actor, world.minute, text, [actor.id], 'social', { ...details, concern: p.key });
+  if (commitmentsOn(world) && definite(position)) {
+    p.positions[actor.id].evidence = memoryKey(actor, actor.memories.at(-1));
+    noteCommitment(actor, world, p.key, raised ? 'raised' : position, text, p);
+  }
   emit('civic', text, witnesses.map(person => person.id), details, action.target);
   return details;
 }

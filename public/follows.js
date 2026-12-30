@@ -73,6 +73,7 @@ export function followSnapshot(kind, data) {
 }
 
 const mootStatus = {
+  collecting: 'The moot adjourned for a morning ballot round.',
   sitting: 'The moot opened.', resolved: 'The moot concluded.', postponed: 'The moot was postponed.',
 };
 const motionStatus = { agreed: 'agreed', enacted: 'enacted', rejected: 'rejected', postponed: 'postponed' };

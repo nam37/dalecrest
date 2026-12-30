@@ -3,6 +3,7 @@ import { activeGoals, goalKey } from './engine/goals.mjs';
 import { memoryKey } from './engine/memory.mjs';
 import { civicObservationKeys } from './engine/civic-news.mjs';
 import { ballotOffers, mootAttendanceOpen } from './engine/civic.mjs';
+import { collectionVisit } from './engine/moot-round.mjs';
 import { availableActions, startChosen, locationsOf } from './sim.mjs';
 import { residentState, writeActivities } from './decision-trace.mjs';
 import { weatherAt } from './engine/seasons.mjs';
@@ -22,22 +23,24 @@ export const estimateActionTokens = body => Math.ceil(Buffer.byteLength(body) / 
 
 // Both reservation and application run under the same world-row lock used by ticks.
 export async function reserveAction(db, village, hourlyBudget) {
-  const waiting = village.actors.filter(a => a.action.kind === 'waiting');
+  const waiting = village.actors.filter(a => a.action.kind === 'waiting' || collectionVisit(a, village));
   if (!waiting.length) return;
-  const { rows } = await db.query(`SELECT DISTINCT ON (actor_id) actor_id, decision_since, observed_minute, status,
+  const { rows } = await db.query(`SELECT DISTINCT ON (actor_id) actor_id, decision_since, observed_minute, status, menu_audit ? 'doorstep' AS doorstep,
     requested_at > now() - interval '1 minute' AS cooling FROM dalecrest.decision_traces
     WHERE decision_since IS NOT NULL AND actor_id=ANY($1) ORDER BY actor_id,id DESC`, [waiting.map(a => a.id)]);
   const recent = new Map(rows.map(row => [row.actor_id, row]));
   const turn = actor => {
     const last = recent.get(actor.id);
-    return Math.max(actor.action.since, Number(last?.observed_minute ?? 0));
+    return Math.max(collectionVisit(actor, village)?.since ?? actor.action.since, Number(last?.observed_minute ?? 0));
   };
   const pressing = actor => ballotOffers(actor, village).length ? 2 : Number(Boolean(actor.action.why?.startsWith('would run into')));
   const eligible = waiting.filter(actor => {
     const last = recent.get(actor.id);
     if (!last) return true;
     if (['received','requested'].includes(last.status)) return false;
-    return Number(last.decision_since) !== actor.action.since || !last.cooling;
+    const visit = collectionVisit(actor, village);
+    return Boolean(visit) !== !!last.doorstep || (visit && last.status === 'applied') ||
+      Number(last.decision_since) !== (visit?.since ?? actor.action.since) || !last.cooling;
   // A choice that something is about to overtake is served first, then whoever has waited longest.
   }).sort((a,b) => pressing(b) - pressing(a) || turn(a) - turn(b));
   if (!eligible.length) return;
@@ -84,6 +87,7 @@ export async function reserveAction(db, village, hourlyBudget) {
     }
     const seen = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world, menu),
       ...(audit.pursuit?.basis ?? []),
+      ...(audit.commitment?.basis ?? []),
       ...[...menu.values()].flatMap(action => action.leadKey ? [action.leadKey] : []),
       ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);
@@ -91,6 +95,8 @@ export async function reserveAction(db, village, hourlyBudget) {
     // The final menu protects every offered pastime. Keep the alternatives private
     // and count this offer only if the resident successfully starts a fresh action.
     if (diagnostics.pastimes) audit.pastimes = diagnostics.pastimes;
+    const visit = collectionVisit(actor, village);
+    if (visit) audit.doorstep = visit;
     // Charge the extra daily context once, when the funded request is
     // recorded. A late, stale or failed reply cannot buy a second outlook.
     if (outlook) {
@@ -101,7 +107,7 @@ export async function reserveAction(db, village, hourlyBudget) {
     const result = await db.query(`INSERT INTO dalecrest.decision_traces
       (actor_id,observed_minute,model,endpoint,request_body,decision_since,token_charge,goal_keys,observation_keys,menu_audit)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [actor.id, village.world.minute, DECISIONS_MODEL, DECISIONS_URL, body, actor.action.since, estimate, goals, seen, audit]);
+      [actor.id, village.world.minute, DECISIONS_MODEL, DECISIONS_URL, body, visit?.since ?? actor.action.since, estimate, goals, seen, audit]);
     return { id: result.rows[0].id, body };
   }
   if (limited) return { budgetLimited: true };
@@ -115,12 +121,15 @@ export const sameOffer = (now, then) => now === then || withoutMinutes(now) === 
 export async function startChosenAction(db, trace, choice, village, recordEvents) {
   const actor = village.actors.find(a => a.id === trace.actor_id);
   if (!actor) return { status: 'actor_missing' };
-  if (actor.action.kind !== 'waiting' || actor.action.since !== Number(trace.decision_since)) return { status: 'superseded' };
+  const doorstep = trace.menu_audit?.doorstep;
+  if (doorstep ? collectionVisit(actor, village)?.since !== Number(trace.decision_since) :
+      actor.action.kind !== 'waiting' || actor.action.since !== Number(trace.decision_since)) return { status: 'superseded' };
   const action = availableActions(actor, village).get(choice);
   const request = JSON.parse(trace.request_body);
   const choices = request.questions[0].choices;
   const offered = choices.find(option => option.value === choice);
-  if (!offered || !action || !sameOffer(actionDescription(action, locationsOf(village.map, village.actors)), offered.description)) return { status: 'unavailable' };
+  if (!offered || !action || !!action.messenger !== !!doorstep ||
+      !sameOffer(actionDescription(action, locationsOf(village.map, village.actors)), offered.description)) return { status: 'unavailable' };
   const minute = village.world.minute;
   const state = residentState(actor);
   // The request's minute also distinguishes the current moot from an earlier one.
@@ -131,20 +140,27 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered,
     wellbeing: observed?.wellbeing, pastimes: trace.menu_audit?.pastimes ?? null, reserved: true });
   if (!started) return { status: 'unavailable' };
-  await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
+  if (doorstep) {
+    // This trace starts and ends in the same transaction. The resident's
+    // existing work, activity log, instructions and open trace stay intact.
+    await db.query("UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='ballot_returned' WHERE id=$1", [trace.id, minute]);
+  } else {
+    await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
     WHERE actor_id=$1 AND status='applied' AND ended_minute IS NULL`, [actor.id, minute]);
-  await writeResident(db, actor);
+    await writeResident(db, actor);
+  }
   if (started.ballot) await db.query('UPDATE dalecrest.world SET state=$1 WHERE id=1', [village.world]);
-  await writeActivities(db, [{ actorId: actor.id, minute, basis: 'fresh', routine: started.routine, reason: started.why,
+  if (!doorstep) await writeActivities(db, [{ actorId: actor.id, minute, basis: 'fresh', routine: started.routine, reason: started.why,
     traceId: trace.id, waited: started.waited, action: { kind: action.kind, label: action.label, target: action.target,
       ...(trace.menu_audit?.ownTime && { ownTime: { ...trace.menu_audit.ownTime, purpose: personalActivity(action),
         provision: supplyDecision(action) } }) } }]);
-  const hall = started.ballot && village.map.places.find(p => p.id === 'hall');
+  const site = started.ballot && village.map.places.find(p => p.id === action.target);
   const voting = { support: 'voted for', oppose: 'voted against', abstain: 'abstained on' };
   const [event] = await recordEvents(db, [started.ballot ? {
-    minute, type: 'civic', actorIds: [actor.id], place: { id: 'hall', x: hall.x, y: hall.y },
-    text: actor.name + ' ' + voting[action.choice] + ' ' + action.title + '.',
-    outcome: { civic: 'ballot', mootId: action.mootId, proposalKey: action.proposalKey, choice: action.choice, traceId: trace.id },
+    minute, type: 'civic', actorIds: [actor.id], place: { id: site.id, x: site.at[0], y: site.at[1] },
+    text: actor.name + ' ' + voting[action.choice] + ' ' + action.title + (doorstep ? ' by messenger.' : '.'),
+    outcome: { civic: 'ballot', mootId: action.mootId, proposalKey: action.proposalKey, choice: action.choice, traceId: trace.id,
+      ...(doorstep && { via: 'messenger', messenger: doorstep.child }) },
   } : { minute, type: 'plan', actorIds: [actor.id], text: actor.name + ' chose the next activity: ' + action.label + '.' }]);
   await db.query(`INSERT INTO dalecrest.decision_steps(trace_id,minute,kind,details,event_id)
     VALUES ($1,$2,'selected',$3,$4)`, [trace.id, minute, residentState(actor), event.id]);

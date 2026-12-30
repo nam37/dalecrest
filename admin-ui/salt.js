@@ -59,6 +59,13 @@ export function saltPanel(api,signOut){
       ['Completed works',['house','mine','tools'].map((k,i)=>works[k]?['Boiling house','Mine','Picks and carts'][i]:null).filter(Boolean).join(' · ')||'None']];
     const d=details('Village records · '+data.stock+' salt in store · '+(works.mine?'Mine open':s.seam?'Seam found':'No mine'),
       table(['Milestone','Village record'],rows));
+    const food=data.food;
+    if(food?.readyDays!=null){
+      d.append(el('h3','Food for salt work'),
+        note(food.readyDays.toFixed(2)+' days ready · '+food.sharedDays.toFixed(2)+' shared · '+food.larderDays.toFixed(2)+' in larders'),
+        note(food.minimum?(food.enough?'Reserve met':'Waiting for food')+' · '+food.minimum+(food.minimum===1?' day required':' days required'):'Reserve check off'));
+    }
+    for(const p of data.motions??[])d.append(note(p.title+' · '+p.stage+' · '+p.supporters+' in favour · '+p.opposed+' opposed · A hearing takes '+p.needed+' backers'));
     for(const p of data.projects)d.append(note(p.title+' · '+p.shifts+' / '+p.need+' shifts · '+p.used+' / '+p.wood+' wood'));
     if(data.trails.length)d.append(table(['Route to','Footpath'],data.trails.map(t=>[t.site,t.since?'Established '+t.since:
       t.wear+' / '+data.config.crossings+' crossings after regrowth'])));
@@ -102,7 +109,9 @@ export function saltPanel(api,signOut){
       const fieldset=el('fieldset');
       const fields=Object.entries(settings).filter(([key])=>key!=='enabled');
       const controls=flag=>fields.filter(([,spec])=>(typeof spec[1]==='boolean')===flag).map(([key,spec])=>inputFor(key,spec));
-      fieldset.append(el('legend',name),note(guidance[i]),line(...controls(true)),group('catalog-fields',...controls(false)));
+      fieldset.append(el('legend',name),note(guidance[i]));
+      if(settings.minFood)fieldset.append(note('Each unit covers half a day for the whole village. The check uses ready food in shared stores and larders, adjusted for children and cold. Zero turns the check off.'));
+      fieldset.append(line(...controls(true)),group('catalog-fields',...controls(false)));
       form.append(fieldset);
     }
     form.append(line(button('Save draft',()=>{if(form.reportValidity())void submit('save');}),

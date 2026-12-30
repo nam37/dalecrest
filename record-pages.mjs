@@ -1,6 +1,7 @@
 import { placeName } from './sim.mjs';
 import { pastimeProfile } from './engine/pastimes.mjs';
 import { publicPursuit } from './engine/pursuits.mjs';
+import { publicCommitments } from './engine/commitments.mjs';
 import { skillProfile, skillsOn } from './engine/skills.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { childView } from './engine/children.mjs';
@@ -31,6 +32,7 @@ async function directory(db, mootId = '', residentId = '') {
     SELECT (w.state->>'minute')::float8 AS minute, w.state->'departed' AS departed,
       coalesce((SELECT max(id)::text FROM dalecrest.events), '0') AS cursor,
       w.state->'coldHearths' AS cold, w.state->'cottages' AS cottages, w.state->'moot' AS moot,
+      CASE WHEN w.state#>>'{ballotRound,id}'=$1 THEN w.state->'ballotRound' END AS "ballotRound",
       (SELECT state->'songwriting' FROM dalecrest.actors WHERE id=$2 AND id='robin') AS songwriting,
       (SELECT sitting FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.state->'mootHistory')='array'
         THEN w.state->'mootHistory' ELSE '[]'::jsonb END) sitting WHERE sitting->>'id'=$1) AS "closedMoot",
@@ -109,6 +111,8 @@ function residentRecord(village, ref, params) {
     if (interests.length) person.interests = interests;
     const pursuit = publicPursuit(village.profile, village.profile);
     if (pursuit) person.pursuit = pursuit;
+    const commitments = publicCommitments(village.profile, village.profile);
+    if (commitments) person.commitments = commitments;
     if (skillsOn(village.profile)) {
       const skills = skillProfile(village.profile, village.minute, village.profile);
       if (skills.length) person.skills = skills;
@@ -200,12 +204,16 @@ function householdRecord(village, id) {
 
 function mootRecord(village, id) {
   const at = Number(id.slice(5));
-  const live = village.moot?.at === at ? village.moot : null;
+  const round = village.ballotRound?.id === id ? village.ballotRound : null;
+  const live = round ?? (village.moot?.at === at ? village.moot : null);
   const saved = village.closedMoot, records = village.mootEvents;
   if (!live && !saved && !records.length) return missing('moot');
   const resolutions = records.filter(r => r.outcome?.civic === 'resolution');
   const settled = resolutions[0]?.outcome;
-  const close = records.find(r => r.outcome?.civic === 'closing' || /^(Only \d+ came to the hall|The moot met at the hall)/.test(r.text));
+  // Older closing notices and new adjournments can start with the same
+  // headcount. An adjournment keeps the original sitting open until noon.
+  const close = records.find(r => r.outcome?.civic === 'closing' ||
+    (!r.outcome?.civic && /^(Only \d+ came to the hall|The moot met at the hall)/.test(r.text)));
   const closedAt = saved?.closedAt ?? resolutions[0]?.minute ?? close?.minute;
   const quorum = saved?.quorum ?? live?.quorum ?? settled?.quorum ?? close?.outcome.quorum;
   const attendees = saved?.attendees ?? live?.attendees ?? settled?.attendees ?? close?.actorIds ?? [];
@@ -216,12 +224,17 @@ function mootRecord(village, id) {
     return { key, title: item.title, status: item.status, reason: item.reason, support: item.support, oppose: item.oppose,
       abstain: item.abstain, missing: item.missing, account: report?.account,
       ...(item.presumed && { presumed: true, waitingDays: item.waitingDays }),
-      votes: votes.filter(v => v.proposalKey === key).map(v => ({ id: v.actorId, choice: v.choice })) };
+      votes: votes.filter(v => v.proposalKey === key).map(v => ({ id: v.actorId, choice: v.choice,
+        ...(v.via === 'messenger' && { via: v.via }) })) };
   });
-  const postponed = (quorum != null && attendees.length < quorum) || items.length && items.every(item => item.status === 'postponed');
-  const status = saved?.status ?? close?.outcome.status ?? (live ? (live.agenda ? 'sitting' : 'scheduled') :
+  const respondents = new Set(items.flatMap(item => item.votes.filter(v => v.via === 'messenger' &&
+    !attendees.includes(v.id)).map(v => v.id)));
+  const postponed = items.length ? items.every(item => item.status === 'postponed') : quorum != null && attendees.length < quorum;
+  const status = saved?.status ?? (round ? 'collecting' : live ? (live.agenda ? 'sitting' : 'scheduled') :
     closedAt == null ? 'recorded' : postponed ? 'postponed' : 'resolved');
   return result({ at, closedAt, quorum, status, items,
+    ...(round && { due: round.end }),
+    ...(respondents.size && { respondents: [...respondents].map(actorId => participant(village, actorId, closedAt ?? village.minute)) }),
     attendees: attendees.map(actorId => participant(village, actorId, closedAt ?? village.minute)),
     notes: records.filter(r => !['ballot', 'resolution'].includes(r.outcome?.civic)).map(r => ({
       text: r.text, minute: r.minute, followUp: Boolean(r.outcome?.alehouse || (closedAt != null && r.minute > closedAt)),

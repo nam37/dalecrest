@@ -15,6 +15,7 @@ import { fetchRecord, followedTitle, followSnapshot, readFollows, recordFollows,
 const $ = id => document.getElementById('record-' + id);
 const content = $('content'), actions = $('actions');
 const label = { resolved: 'Concluded', sitting: 'In session', scheduled: 'Scheduled', recorded: 'Recorded', postponed: 'Postponed',
+  collecting: 'Collecting ballots',
   rejected: 'Rejected', agreed: 'Agreed', enacted: 'Enacted' };
 const voteLabel = { support: 'For', oppose: 'Against', abstain: 'Abstained' };
 const el = (tag, text, cls) => {
@@ -261,6 +262,7 @@ function resident({ person, household, minute, journal, path, recent }) {
     section('School days at the hall', ...rows);
   }
   if (person.pursuit) section('Exploration', ...pursuitRows(person.pursuit, dated));
+  if (person.commitments) section('Commitments', ...pursuitRows(person.commitments, dated));
   if (person.interests?.length) section('Interests & habits', ...person.interests.map(({ name, detail }) => {
     const row = el('p');
     row.append(el('strong', name), el('br'), detail);
@@ -311,7 +313,7 @@ function household({ household, residents, children, stores, stage, cold, minute
   if (provisions.length) section('Household stores', ...provisions);
 }
 
-function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
+function moot({ at, closedAt, status, items, attendees, respondents = [], due, quorum, notes }) {
   const name = 'Moot of ' + formatDate(at);
   title('Village moot', name, (label[status] ?? label.recorded) + ' · Village hall · ' + time(at));
   actions.append(link('Village day', dayLink(at)));
@@ -322,6 +324,7 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
     return line;
   };
   if (!concluded) content.append(...notes.map(notice));
+  if (due != null) content.append(el('p', 'The hall votes stand. The morning round closes at noon on ' + formatDate(due) + '.'));
   const agenda = section(concluded ? 'What the moot decided' : 'Business of the moot');
   if (!items.length) agenda.append(el('p', status === 'scheduled' ? 'The agenda will be set when the moot opens.' : 'No motions are recorded for this moot.', 'empty'));
   for (const item of items) {
@@ -338,12 +341,17 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
       account.append(el('summary', 'Model-written account'), el('p', item.account, 'civic-account'));
       motion.append(account);
     }
-    if (attendees.length) {
-      const roll = el('details', null, 'moot-roll'), votes = new Map(item.votes.map(v => [v.id, v.choice]));
+    const votes = new Map(item.votes.map(v => [v.id, v]));
+    const voters = [...attendees, ...respondents.filter(person => votes.has(person.id))];
+    const returned = item.votes.filter(v => v.via === 'messenger').length;
+    if (returned) motion.append(el('p', returned + ' by messenger · ' + voters.length + ' in all · Quorum ' + quorum));
+    if (voters.length) {
+      const roll = el('details', null, 'moot-roll');
       roll.append(el('summary', 'Roll call'));
-      for (const person of attendees) {
-        const row = el('p');
-        row.append(person.path ? link(person.name, person.path) : person.name, ' · ', voteLabel[votes.get(person.id)] ?? 'Unreturned');
+      for (const person of voters) {
+        const row = el('p'), vote = votes.get(person.id);
+        row.append(person.path ? link(person.name, person.path) : person.name, ' · ', voteLabel[vote?.choice] ?? 'Unreturned',
+          vote?.via === 'messenger' ? ' · By messenger' : '');
         roll.append(row);
       }
       motion.append(roll);
@@ -365,7 +373,7 @@ function moot({ at, closedAt, status, items, attendees, quorum, notes }) {
       li.append(person.path ? link(person.name, person.path) : person.name);
       names.append(li);
     }
-    section('Attendance', el('p', attendees.length + ' present' + (quorum != null ? ' · Quorum ' + quorum : '')), names);
+    section('Attendance', el('p', attendees.length + ' at the hall' + (quorum != null ? ' · Quorum ' + quorum : '')), names);
   }
 }
 

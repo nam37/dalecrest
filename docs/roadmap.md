@@ -9,6 +9,8 @@
 
 ## State of the plan
 
+**Live pilot · [7H. Commitment](#7h-commitment).** Follow what happens after a resident sees something worth sharing. The [matched trials](commitment.md) separate the effects of the salt food rule, personal commitments and morning ballot collection.
+
 **Live pilot · [7G. Personal Agency](#7g-personal-agency).** Give residents lives of their own. Keeping everyone fed should leave them time to wonder, make things, care for one another and change their minds. The [Exploration pilot](personal-agency.md) follows what becomes of a resident’s idea over 90 village days.
 
 **Reviewed 30 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
@@ -40,11 +42,11 @@
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
 | 6b. Village welfare | Read-only panel in preview | 5 | 0 | 1 |
-| 7. A living village culture (A–G) | Exploration and Personal Agency in a live pilot | 21 | 7 | 9 |
+| 7. A living village culture (A–H) | Exploration, Personal Agency and Commitment live | 25 | 7 | 9 |
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built, Salmon Fair and Saltworks configurable in administration | 1 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 119 | 22 | 34 |
+| All stages | | 123 | 22 | 34 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -730,7 +732,7 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 - [x] **Check daily life.** Review thirty village days of meals, spoilage, housing outcomes, stamina, morale and time for company, interests, creative work and celebrations. Identify gaps in the record.
 - [ ] **Verify after rollout.** Compare a dawn count, the next arrival check and a cottage move with the village record. Review alert frequency through winter before considering any controls.
 
-### Stage 7. A living village culture (A–G)
+### Stage 7. A living village culture (A–H)
 
 **Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
@@ -881,6 +883,17 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 
 **Done when** a returning viewer can explain what a resident wanted, why it mattered, how life intervened and what the resident chose next. Look for freely chosen stories across multiple residents while the village continues to meet everyday needs within its existing budgets.
 
+#### 7H. Commitment
+
+**Next stage of Personal Agency.** What happens when something a resident cares about needs other people? [Commitment](commitment.md) follows a discovery from a walk through conversation, a public decision and shared work. A resident can lose interest. A village can say no.
+
+- [x] **Let people decide what to do with a discovery.** A witness can explain how brine could help preserve fish or keep the find private. A listener can check the report on a later walk. Only a witness can propose the boiling house. Salt work uses the village’s ready food, including household stores, adjusted for children and cold.
+- [x] **Give a position consequences.** A resident may make the case for or against a motion in person, plan to attend one particular moot, cancel or change their mind. Health, food and existing obligations still matter. Show the resident what they said when they weigh a ballot or a building shift.
+- [x] **Give absent adults a voice.** If too few reach the hall, preserve the questions and the evening votes. Up to two older children can collect answers at occupied homes and workplaces the following morning. At noon check each motion separately. Keep the usual retry for a short quorum.
+- [x] **Follow the outcome.** Keep a short public record of what a resident chose and separate hall attendance from ballots returned by messenger. Compare the same winter and summer starts through discovery, debate, construction and use. Count time, food, promises and the cost of decisions too.
+
+**Done when** a viewer can follow an idea through a change of mind, a setback or a completed project and see whose choices mattered. Judge the pilot by follow-through, freedom to disagree and the cost to ordinary life. A mine is one possible outcome.
+
 ### Stage 8. The world comes to Dalecrest (A–C)
 
 **Status.** The peddler and reeve visit the village. Operators can configure the Salmon Fair and Saltworks independently. Stages 8B.3–8B.6 propose a spring fishery, winter reserves and regional trade. Couriers and letters remain proposals.
@@ -978,6 +991,7 @@ More than one village with a road between them. This multiplies everything above
 - **Stage 7E begins with the piper.** Build on Stage 2’s goals and memories, Stage 3h’s stamina and morale and Stage 7B’s shared experiences. Prove the pipe pilot before widening the crafts. Use Stage 3c’s lessons for teaching. Use Stage 4’s ballots to decide village priorities. Stage 6a’s admin panel privately identifies gaps for Stage 3b’s process for adding new activities.
 - Stage 7F uses Stage 7E’s interests, Stage 2’s personal observations, Stage 3h’s stamina and morale and the existing Stage 8B.2 search rules. Start with individual walks on the current map. Group expeditions, new resources and new skills can wait for the results.
 - **[Stage 7G. Personal Agency](#7g-personal-agency) is in a live pilot.** Use Stage 6b to compare ordinary days with the pilot before widening Exploration or adding more resource systems. A salt discovery is never a prerequisite.
+- **[Stage 7H. Commitment](#7h-commitment) builds on 7G.** Check the full history of a motion, including failed attempts, before drawing conclusions about a village’s willingness to act.
 - Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.
 - Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.
 

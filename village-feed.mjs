@@ -5,6 +5,7 @@ import { pastimeProfile } from './engine/pastimes.mjs';
 import { skillProfile, skillsOn } from './engine/skills.mjs';
 import { customsOf } from './engine/customs.mjs';
 import { publicPursuit, pursuitsOn } from './engine/pursuits.mjs';
+import { publicCommitments } from './engine/commitments.mjs';
 
 export const FEED_PARTS = ['memories', 'goalHistory', 'goalBook', 'interestHistory', 'agency'];
 export const SHOWN_MEMORIES = 4;
@@ -19,6 +20,12 @@ export function publicResident(actor, world) {
   delete shown.skillProgress;
   const pursuit = publicPursuit(actor, world);
   if (pursuit) shown.pursuit = pursuit;
+  const commitments = publicCommitments(actor, world);
+  if (commitments) shown.commitments = commitments;
+  if (shown.action?.appeal || shown.action?.plannedFor || shown.action?.business || shown.action?.checkReport) {
+    const { appeal, plannedFor, business, checkReport, choiceId, describe, ...action } = shown.action;
+    shown.action = action;
+  }
   if (skillsOn(world)) {
     const skills = skillProfile(actor, world.minute, world);
     if (skills.length) shown.skills = skills;
@@ -55,6 +62,14 @@ export function publicResident(actor, world) {
   return shown;
 }
 
+// Terms and the roll call are public. Keep private witness links, appeals,
+// the itinerary and decision traces out of the village feed.
+function publicMotion({ positions, ...motion }) {
+  if (positions) motion.positions = Object.fromEntries(Object.entries(positions).map(([id, p]) =>
+    [id, { position: p.position, minute: p.minute }]));
+  return motion;
+}
+
 export function publicVillage(state) {
   const world = { ...state.world };
   if (!world.saltPlan?.enabled && world.salt?.walkRules) {
@@ -62,6 +77,16 @@ export function publicVillage(state) {
   }
   delete world.saltPlan;
   delete world.personalAgency;
+  delete world.commitmentsEnabled;
+  delete world.ballotRoundsEnabled;
+  delete world.ballotRound;
+  if (world.proposals?.length) world.proposals = world.proposals.map(publicMotion);
+  if (world.moot?.agenda) {
+    const { electorate, ...moot } = world.moot;
+    moot.agenda = moot.agenda.map(publicMotion);
+    moot.ballots = (moot.ballots ?? []).map(({ trace, ...vote }) => vote);
+    world.moot = moot;
+  }
   delete world.hungerWatch;
   if (world.festival?.fair && (!world.fairPlan?.enabled || world.festivalEnabled===false)) {
     world.festival={...world.festival,fair:{...world.festival.fair,paused:true}};

@@ -157,6 +157,8 @@ function recordContent(data) {
       paragraph(person.goal?.text) + stories;
     if (person.interests?.length) content += '<h2>Interests &amp; habits</h2>' +
       person.interests.map(i => paragraph(i.name + ' · ' + i.detail)).join('');
+    if (person.commitments?.history.length) content += '<h2>Commitments</h2>' +
+      person.commitments.history.map(i => paragraph(villageTime(i.minute) + ' · ' + i.text)).join('');
     if (journal) content += '<h2 id="journal">Robin’s Journal</h2>' +
       journal.days.map(entry => '<h3>' + link(formatDate(entry.minute), dayLink(entry.minute)) + '</h3>' + paragraphs(entry.lines)).join('');
     return { name, kind: 'Resident', summary: role, title: name + ' | ' + role + ' of Dalecrest',
@@ -186,12 +188,14 @@ function recordContent(data) {
         (events || paragraph('No highlights were recorded for this day.')) };
   }
   const name = 'Village moot of ' + formatDate(at);
-  return { name, kind: 'Moot', summary: data.status, description: name + ' in Dalecrest. ' +
+  const summary = data.status === 'collecting' ? 'Collecting ballots until noon on ' + formatDate(data.due) : data.status;
+  return { name, kind: 'Moot', summary, description: name + ' in Dalecrest. ' +
     (data.items.map(item => item.title).join(' · ') || data.status),
     content: '<p>' + link('Village day', dayLink(at)) + '</p><h2>Agenda</h2>' +
       data.items.map(item => '<h3>' + esc(item.title) + '</h3>' + paragraph(item.status) +
         paragraph(item.reason) + paragraph(item.account)).join('') + paragraphs(data.notes) +
-      '<h2>Attendees</h2><p>' + people(data.attendees) + '</p>' };
+      '<h2>At the hall</h2><p>' + (people(data.attendees) || 'Nobody recorded') + '</p>' +
+      (data.respondents?.length ? '<h2>By messenger</h2><p>' + people(data.respondents) + '</p>' : '') };
 }
 
 async function record(db, ref, params) {

@@ -3,6 +3,8 @@ import { stepVillage } from './sim.mjs';
 import { villageTime } from './engine/calendar.mjs';
 import { defaultSaltPlan, validateSaltPlan, saltSettings } from './engine/salt-plan.mjs';
 import { FELL } from './engine/fell-paths.mjs';
+import { saltFood } from './engine/salt.mjs';
+import { backersNeeded } from './engine/civic.mjs';
 
 const days=21;
 const found=f=>f?f.by+' · '+villageTime(f.minute):'Undiscovered';
@@ -41,6 +43,13 @@ export function recentExploration({world,actors}){
 function activity({world:w,map,actors}){
   const s=w.salt;
   return {settings:saltSettings,days,hasFell:!!map.terrain.fell&&map.places.some(p=>p.id==='fell-bilberries'),
+    ...(w.saltPlan?.enabled && { food: saltFood({world:w,map,actors}) }),
+    motions:(w.proposals??[]).filter(p=>p.saltWork).map(p=>({
+      title:p.saltWork.title, supporters:p.supporters.length, needed:backersNeeded(p,actors),
+      opposed:Object.values(p.positions??{}).filter(s=>s.position==='oppose').length,
+      stage:w.ballotRound?.agenda.some(m=>m.key===p.key)?'Ballots due by noon':
+        w.moot?.agenda?.some(m=>m.key===p.key)?'At the moot':'Under discussion'
+    })),
     ...springRecord(s),exploration:recentExploration({world:w,actors}),seam:found(s?.seam),stock:w.supplies.salt??0,salt:s,
     projects:w.projects.filter(p=>p.saltWork).map(p=>({title:p.saltWork.title,shifts:p.done,need:p.need,used:p.used,wood:p.wood})),
     trails:(map.fellWalks??[]).map(l=>({site:map.places.find(x=>x.id===l.site).name,wear:s.wear[l.site]??0,

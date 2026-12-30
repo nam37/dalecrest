@@ -3,6 +3,14 @@
 // 'open' offers the full pilot, with a goal reviewer who always keeps time open.
 // --meals adds hourly stock, meals, spoilage and high-hunger menus to the log.
 // --salt-path follows the spring through the moot, construction, deliveries and use.
+// --civic-path records all moot outcomes, including hall and doorstep ballots.
+// --stage=food|commitment|rounds isolates the 7H changes in a full pilot.
+// --response=consistent repeats the separate six-pair sensitivity test.
+// --response=attendance or --response=ballots changes just one of its two
+// choices, so a change in turnout can be distinguished from a change of vote.
+// --response=recorded samples attendance and votes from eight pre-pilot
+// non-housing moots. This is a high-turnout, high-support comparison only.
+// It changes only the offline stand-in, never the underlying choices.
 // --paced simulates the standard day/night clock and action reservation
 // limits. No network, API latency or provider token refunds are simulated.
 import assert from 'node:assert/strict';
@@ -13,6 +21,7 @@ import { configureAgency } from '../engine/agency-mode.mjs';
 import { villageTime } from '../engine/calendar.mjs';
 import { clockPace } from '../engine/clock.mjs';
 import { quirk } from '../engine/happenings.mjs';
+import { collectionVisit } from '../engine/moot-round.mjs';
 import { personalActivity, supplyDecision } from '../engine/own-time.mjs';
 import { choosePursuit, offerPursuit } from '../engine/pursuits.mjs';
 import { defaultSaltPlan, validateSaltPlan } from '../engine/salt-plan.mjs';
@@ -24,10 +33,20 @@ import { mulberry, standinChoice } from './interest.mjs';
 const paced = process.argv.includes('--paced'), allChoices = process.argv.includes('--choices');
 const mealsLog = process.argv.includes('--meals');
 const saltPath = process.argv.includes('--salt-path');
+const civicPath = process.argv.includes('--civic-path');
+const stageFlag = process.argv.find(v => v.startsWith('--stage='));
+const stage = stageFlag?.slice(8);
+const responseFlag = process.argv.find(v => v.startsWith('--response='));
+const response = responseFlag?.slice('--response='.length) ?? 'standard';
+assert.ok(['standard', 'consistent', 'attendance', 'ballots', 'recorded'].includes(response));
+const attendOnPosition = response === 'consistent' || response === 'attendance';
+const voteOnPosition = response === 'consistent' || response === 'ballots';
+assert.ok(!stageFlag || ['food','commitment','rounds'].includes(stage));
 const recent = process.argv.includes('--recent') ?
   JSON.parse(readFileSync(new URL('./agency-policy.json', import.meta.url), 'utf8')) : undefined;
 const [file, variants = '1', days = '30', list = 'off,routines,recall,open,full', first = '0', salt = 'ordinary', log] =
-  process.argv.slice(2).filter(v => !['--paced', '--choices', '--recent', '--meals', '--salt-path'].includes(v));
+  process.argv.slice(2).filter(v => !['--paced', '--choices', '--recent', '--meals', '--salt-path', '--civic-path',
+    responseFlag, stageFlag].includes(v));
 assert.ok(!mealsLog || log, 'Supply a new JSONL file for --meals');
 assert.ok(file, 'Supply a pre-discovery save or --demo to found a new offline village');
 const snapshot = file === '--demo' ? createVillage(26111, { happenings: true, interests: true }) :
@@ -80,6 +99,28 @@ function allowance() {
   };
 }
 
+// The January save contains eight non-cottage sittings with 119 of 137
+// adult places taken and 99 votes for, two against and 18 abstentions.
+// The same distribution applies to every motion, independent of the
+// resident's prior view. Keep these draws separate from the action RNG.
+function recordedChoice(actor, state, variant, candidates, id) {
+  const { world: w } = state, option = candidates.get(id);
+  const draw = key => quirk(actor, 'recorded-' + variant + '-' + key);
+  if (option.kind === 'ballot') {
+    const roll = draw(option.mootId + '-' + option.proposalKey) * 119;
+    const vote = roll < 99 ? 'support' : roll < 101 ? 'oppose' : 'abstain';
+    return [...candidates].find(([, o]) => o.kind === 'ballot' && o.choice === vote)[0];
+  }
+  if (!candidates.has('meeting:hall')) return id;
+  // One draw per resident per sitting, even if they reconsider several times.
+  if (draw('attend-' + w.moot.at) < 119 / 137) return 'meeting:hall';
+  if (id !== 'meeting:hall' || candidates.size <= 1) return id;
+  const other = new Map(candidates);
+  other.delete('meeting:hall');
+  const random = mulberry(Math.floor(draw('otherwise-' + w.minute) * 2 ** 32));
+  return standinChoice(actor, state, other, random, recent);
+}
+
 function run(variant, mode) {
   const state = structuredClone(snapshot), w = state.world, start = w.minute;
   const random = mulberry(977 + variant * 131);
@@ -87,6 +128,11 @@ function run(variant, mode) {
   w.seed = (w.seed + 7919 * variant) >>> 0;
   w.explorationEnabled = true;
   configureAgency(w, mode === 'open' ? 'full' : mode);
+  if (stage) {
+    assert.equal(mode, 'full');
+    w.commitmentsEnabled = stage !== 'food';
+    w.ballotRoundsEnabled = stage === 'rounds';
+  }
   w.saltPlan ??= validateSaltPlan({ ...defaultSaltPlan(), enabled: true }, w);
   w.saltRevision ??= 1;
   assert.ok(w.saltPlan.enabled);
@@ -105,6 +151,16 @@ function run(variant, mode) {
     boilOffers: 0, prospectOffers: 0, mineOffers: 0, mineProposals: 0, mineAgreedDay: '', minePostponed: 0,
     mineRejected: 0, digOffers: 0 };
   const since = event => event ? Math.ceil((event.minute - start) / DAY) : '';
+  const sittings = new Set(), rounds = new Set(), rescued = new Set(), mootPlanners = new Set();
+  const civic = { motions: 0, tooFew: 0, split: 0, rejected: 0, approved: 0,
+    hallVotes: 0, collectedVotes: 0, declaredVotes: 0, consistentVotes: 0,
+    forVotes: 0, againstVotes: 0, abstentions: 0, missingVotes: 0,
+    closedRounds: 0, reached: 0, rescuedMotions: 0, resolvedAfterRound: 0,
+    houseDecisions: 0, houseQuorumMisses: 0, houseNoMajority: 0, houseRescued: 0,
+    mineDecisions: 0, mineQuorumMisses: 0, mineRescued: 0,
+    intentions: 0, keptIntentions: 0, appeals: 0, ballotTokens: 0,
+    changedAttendance: 0, changedVotes: 0,
+    toldFinds: 0, verifiedFinds: 0, roundsWithVotes: 0, calls: 0, couriers: 0 };
   let exploring = 0, provisions = 0, work = 0, meals = 0;
   let living = 0, sleeping = 0, night = 0, opportunity = 0, company = 0, interests = 0, hunger = 0, cold = 0, samples = 0, morale = 0, stamina = 0;
   const note = (id, minute, stage, detail) => trace?.write(JSON.stringify({ variant, mode, salt, id,
@@ -128,8 +184,8 @@ function run(variant, mode) {
     planners.add(actor.id);
     note(actor.id, w.minute, result.action, { choice, name: actor.name, question: actor.agency.pursuit.text });
   }
-  function decide(a) {
-    if (mode === 'full' || mode === 'open') review(a);
+  function decide(a, visit) {
+    if (!visit && (mode === 'full' || mode === 'open')) review(a);
     const diagnostics = {}, feasible = availableActions(a, state, diagnostics);
     const { menu, context, audit } = shapeActionMenu(a, state, feasible, diagnostics.ownTrade);
     // Same category policy and deliberate scouting exclusion as the 7F study.
@@ -144,7 +200,36 @@ function run(variant, mode) {
         last: a.action.previous?.label, canEat: [...menu.values()].some(o => o.kind === 'food') });
       return;
     }
-    const id = standinChoice(a, state, candidates, random, recent);
+    const originalChoice = standinChoice(a, state, candidates, random, recent);
+    let id = originalChoice;
+    if (response === 'recorded') {
+      const other = recordedChoice(a, state, variant, candidates, id);
+      if (other !== id) note(a.id, w.minute, candidates.get(id).kind === 'ballot' ? 'changeBallot' : 'changeAttendance',
+        { from: id, to: other });
+      id = other;
+    } else if (attendOnPosition || voteOnPosition) {
+      // As in the earlier diagnostic, a stated objection matters just as
+      // much as support. Do not create positions or decide for the undecided.
+      const vote = candidates.get(id), current = p => p?.positions?.[a.id]?.position;
+      const definite = value => value === 'support' || value === 'oppose';
+      if (attendOnPosition && w.moot && candidates.has('meeting:hall') && w.proposals.some(p => p.saltWork && definite(current(p)))) {
+        if (id !== 'meeting:hall') note(a.id, w.minute, 'changeAttendance', { from: id });
+        id = 'meeting:hall';
+      }
+      if (voteOnPosition && vote.kind === 'ballot' && vote.proposalKey.startsWith('salt:')) {
+        const p = (w.ballotRound ?? w.moot).agenda.find(p => p.key === vote.proposalKey);
+        const stance = current(p);
+        if (definite(stance) && stance !== vote.choice) {
+          note(a.id, w.minute, 'changeBallot', { key: p.key, from: vote.choice, to: stance });
+          id = [...candidates].find(([, o]) => o.kind === 'ballot' && o.proposalKey === p.key && o.choice === stance)[0];
+        }
+      }
+    }
+    if (civicPath && id !== originalChoice) {
+      if (menu.get(id).kind === 'ballot') civic.changedVotes++;
+      else civic.changedAttendance++;
+    }
+    if (civicPath && menu.get(id).kind === 'ballot') civic.ballotTokens += estimate;
     if (saltPath) for (const key of menu.keys()) {
       const task = key.match(/^(?:civic:raise:salt:(house|mine)|salt:(boil|prospect|dig)):/);
       if (task) works[(task[1] ?? task[2]) + 'Offers']++;
@@ -155,6 +240,14 @@ function run(variant, mode) {
       feasible: [...feasible.keys()].filter(k => feasible.get(k).kind === 'food'),
     });
     if (allChoices && trace) note(a.id, w.minute, 'choice', { name: a.name, choice: id, charge: estimate, reason: a.action.why });
+    if (visit) {
+      r.tokens += estimate;
+      const before = a.action;
+      const result = startChosen(a, state, id, { id: String(++r.decisions) });
+      assert.equal(result.ballot.via, 'messenger');
+      assert.equal(a.action, before);
+      return;
+    }
     if (trace || paced) for (const promise of Object.values(a.helpBook ?? {})) {
       if (promise.helperId !== a.id || promise.status !== 'accepted' || promise.due < w.minute) continue;
       const stats = pending.get(promise.id) ?? { choices: 0, feasible: 0, started: 0, walks: 0, stories: 0, pastimes: 0 };
@@ -184,15 +277,31 @@ function run(variant, mode) {
     if (action.pastime === 'explore') note(a.id, w.minute, 'set out', { name: a.name, target: action.target,
       following: !!action.pursuitKey, evidence: action.walkEvidence });
   }
+  const recordedBacking = new Map();
   function observe() {
     if (budget) budget.advance(w.minute);
+    if (trace && civicPath && saltPath && w.salt?.spring && w.minute % 20 === 1) {
+      for (const p of w.proposals) {
+        if (!p.saltWork) continue;
+        const views = Object.values(p.positions ?? {});
+        const info = { key: p.key, since: p.since, adults: state.actors.length, support: p.supporters.length,
+          oppose: views.filter(v => v.position === 'oppose').length, heard: p.heard.length,
+          undecided: views.filter(v => v.position === 'undecided').length,
+          projects: w.projects.length, moot: w.moot?.at, due: w.ballotRound?.end };
+        const signature = JSON.stringify(info);
+        if (signature === recordedBacking.get(p.key)) continue;
+        recordedBacking.set(p.key, signature);
+        note(p.by, w.minute, 'backing', info);
+      }
+    }
     if (mealsLog && w.minute % 60 === 0) {
       const { bread, flour, grain, wood, cooked, preserved, fish, game, meat } = w.supplies;
       note(null, w.minute, 'pantry', { bread, flour, grain, wood, cooked, preserved, fish, game, meat,
         hungry: state.actors.filter(a => a.needs.hunger >= 85).map(a => a.id) });
     }
     for (const a of state.actors) {
-      if (a.action.kind === 'waiting') decide(a);
+      const visit = w.ballotRound && collectionVisit(a, state);
+      if (visit || a.action.kind === 'waiting') decide(a, visit);
       const slot = slots.get(a), action = a.action;
       if (!byPerson.has(a.id)) byPerson.set(a.id, { id: a.id, home: a.home, lived: 0, free: 0, interests: 0, afternoons: new Set() });
       const p = byPerson.get(a.id);
@@ -261,6 +370,8 @@ function run(variant, mode) {
       ...(recent && { profile: 'recent' }),
       ...(saltPath && { ...works, houseDay: since(s.built.house), boiled: s.boiled, prospects: s.tried.prospect,
         seamDay: since(s.seam), mineDay: since(s.built.mine), mined: s.mined, delivered: s.delivered, used: s.used }),
+      ...(civicPath && { stage: stage ?? 'default', response, moots: sittings.size, rounds: rounds.size,
+        quorumRecovered: rescued.size, mootPlanners: mootPlanners.size, ...civic }),
       walkSearches: (s.springSearches?.exploration ?? 0) - (previous.exploration ?? 0),
       ...(budget && { ...budget.summary(), walkMinutes: duration(exploring), otherInterests: duration(interests - exploring),
         otherKinds: average([...habits.keys()].filter(key => !key.endsWith('|explore')).length, people.length),
@@ -272,6 +383,70 @@ function run(variant, mode) {
     const events = stepVillage(state, { minutes: DAY, externalActions: true, observe, allowImmigration: false });
     for (const { minute, actorIds, outcome: o, text } of events) {
       if (!o) continue;
+      if (civicPath && o.civic) {
+        if (o.civic === 'position' && o.proposalKey.startsWith('salt:')) {
+          note(actorIds[0], minute, 'position', { key: o.proposalKey, position: o.position });
+        }
+        if (o.civic === 'intention') {
+          civic.intentions++;
+          mootPlanners.add(actorIds[0]);
+        }
+        if (o.civic === 'keptIntention') civic.keptIntentions++;
+        if (o.civic === 'appeal') civic.appeals++;
+        if (o.civic === 'discovery') civic.toldFinds++;
+        if (o.civic === 'verified') civic.verifiedFinds++;
+        if (o.civic === 'messenger') civic.couriers++;
+        if (o.civic === 'round') {
+          civic.closedRounds++;
+          if (o.collected) civic.roundsWithVotes++;
+          civic.calls += o.visited;
+        }
+        if (o.civic === 'adjourned') rounds.add(o.mootId);
+        if (o.civic === 'resolution') {
+          sittings.add(o.mootId);
+          civic.motions++;
+          const house = o.proposalKey === 'salt:house', mine = o.proposalKey === 'salt:mine';
+          if (house) civic.houseDecisions++;
+          if (mine) civic.mineDecisions++;
+          if (o.reason === 'too few attended') {
+            civic.tooFew++;
+            if (house) civic.houseQuorumMisses++;
+            if (mine) civic.mineQuorumMisses++;
+          }
+          if (o.reason === 'no majority') { civic.split++; if (house) civic.houseNoMajority++; }
+          if (o.status === 'rejected') civic.rejected++;
+          if (['agreed','enacted'].includes(o.status)) civic.approved++;
+          if (rounds.has(o.mootId) && o.status !== 'postponed') civic.resolvedAfterRound++;
+          civic.forVotes += o.support;
+          civic.againstVotes += o.oppose;
+          civic.abstentions += o.abstain;
+          civic.missingVotes += o.missing;
+          assert.equal(new Set(o.ballots.map(b => b.actorId)).size, o.ballots.length);
+          assert.equal(o.support + o.oppose + o.abstain, o.ballots.length);
+          const voters = new Set([...o.attendees, ...o.ballots.map(b => b.actorId)]);
+          if (o.status !== 'postponed') assert.ok(voters.size >= o.quorum && !o.missing);
+          if (voters.size >= o.quorum) civic.reached++;
+          if (o.attendees.length < o.quorum && voters.size >= o.quorum) {
+            rescued.add(o.mootId);
+            civic.rescuedMotions++;
+            if (house) civic.houseRescued++;
+            if (mine) civic.mineRescued++;
+          }
+          for (const b of o.ballots) {
+            civic[b.via === 'messenger' ? 'collectedVotes' : 'hallVotes']++;
+            const position = o.positions.find(p => p.actorId === b.actorId)?.position;
+            if (['support','oppose'].includes(position)) {
+              civic.declaredVotes++;
+              if (position === b.choice) civic.consistentVotes++;
+            }
+          }
+          note(o.by, minute, 'resolution', { text, key: o.proposalKey, moot: o.mootId, reason: o.reason,
+            status: o.status, quorum: o.quorum, attended: o.attendees.length, voters: voters.size,
+            support: o.support, oppose: o.oppose, abstain: o.abstain, missing: o.missing });
+        } else if (['intention','keptIntention','appeal','discovery','verified','messenger','adjourned','round'].includes(o.civic)) {
+          note(actorIds[0], minute, o.civic, { text, key: o.proposalKey, moot: o.mootId });
+        }
+      }
       if (saltPath) {
         if (o.salt?.found || o.salt?.task === 'built') note(actorIds[0], minute, 'salt', { text, ...o.salt });
         if (o.proposalKey === 'salt:house' || o.proposalKey === 'salt:mine') {

@@ -7,6 +7,7 @@ import { repairLoss, restDay } from './workday.mjs';
 import { appearanceOf, createAppearance } from './appearance.mjs';
 import { cobblerJob, cobblerOf, cobblerPracticeJob } from './footwear.mjs';
 import { noteSchoolmate, recoverSchoolmate, schoolRecord } from './schooldays.mjs';
+import { dispatchMessengers, messengerDestination } from './moot-round.mjs';
 
 const DAY = 1440;
 const LESSON_MINUTES = 75;
@@ -103,6 +104,7 @@ const actionFor = {
   outing: { label: 'Exploring the parish' },
   play: { label: 'Playing on the green' },
   salmonWatch: { label: 'Watching the salmon leap' },
+  messenger: { label: 'Collecting votes for last night’s moot', reason: 'Too few adults reached the hall last night.' },
   lesson: { label: 'Learning letters at the hall', indoors: true },
   practice: { label: 'Practising letters at the hall', indoors: true },
   sweep: { kind: 'chore', job: 'sweep', label: 'Sweeping the cottage', remaining: 19, indoors: true, reason: 'The cottage floor is due for a sweep.' },
@@ -284,9 +286,11 @@ function finishChore(child, home, day, chore, result, emit, site, effects) {
     { chore, status: 'completed', home, ...effects }, site);
 }
 
-function stepChild(child, home, cottage, state, lesson, weather, workshop, emit, pair) {
+function stepChild(child, home, cottage, state, lesson, weather, workshop, emit, pair, carrier) {
   const { world, map } = state, age = ageOf(child, world.minute);
-  const [activity, target] = pair?.includes(child) ? ['practice', 'hall']
+  const door = carrier && messengerDestination(child, carrier, state);
+  const [activity, target] = door ? ['messenger', door]
+    : pair?.includes(child) ? ['practice', 'hall']
     : chooseChild(child, home, cottage, state, age, lesson, weather, workshop);
   if (world.salmonRun?.watch?.id === child.id && activity !== 'salmonWatch') delete world.salmonRun.watch;
   setChildAction(child, activity, target, map);
@@ -380,9 +384,10 @@ export function tickChildren(state, weather, emit) {
   const active = lesson?.lastMinute === world.minute ? lesson : null;
   const workshop = cobblerPupil(state, weather, active);
   const pair = practicePair(state, weather, workshop);
+  const messengers = world.ballotRound && dispatchMessengers(state, weather, active, workshop, emit);
   salmonWalk(state, weather, workshop, active, pair);
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
-    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit, pair);
+    for (const child of cottage.children || []) if (child.action) stepChild(child, home, cottage, state, active, weather, workshop, emit, pair, messengers?.get(child));
   }
   if (pair) practiseLetters(state, pair, emit);
   if (lesson && (!active || actors.find(actor => actor.id === lesson.teacher)?.action.remaining === 0)) finishLesson(school, lesson, emit);

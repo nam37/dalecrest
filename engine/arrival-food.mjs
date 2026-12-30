@@ -224,10 +224,15 @@ export function farmTrial(state, farm) {
     { traveller: false, outlook: true, fishing: farm.fishing, farm })();
 }
 
+// Current residents only. Recount at the moment of a choice or completion.
+// This is the same ready reserve as Welfare, without a traveller or a forecast.
+export function currentFood(state, extraAdults = 0) {
+  return foodReserve(state, chill(dayTemp(state.world.minute, state.map.seed)), extraAdults);
+}
+
 export function foodOutlook(state) {
   const recent = recentFood(state.world);
-  const cold = chill(dayTemp(state.world.minute, state.map.seed));
-  const current = foodReserve(state, cold), enlarged = foodReserve(state, cold, 1);
+  const current = currentFood(state), enlarged = currentFood(state, 1);
   const trial = (options = {}) => forecast(state, recent, options.traveller ? enlarged : current,
     { outlook: true, traveller: false, ...options })();
   return {
@@ -242,8 +247,8 @@ export function foodOutlook(state) {
 }
 
 export function assessArrivalFood(state) {
-  const { actors, world, map } = state;
-  const reserve = foodReserve(state, chill(dayTemp(world.minute, map.seed)), 1);
+  const { actors, world } = state;
+  const reserve = currentFood(state, 1);
   const recent = recentFood(world);
   const base = { readyDays: reserve.readyDays, commonDays: reserve.hallDays + reserve.storehouseDays,
     travelPortions: TRAVEL_PORTIONS, historyDays: recent.count, safe: false };

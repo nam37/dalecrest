@@ -12,6 +12,8 @@ import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './store
 import { breadJobs } from './commodities.mjs';
 import { signRoll } from './schooldays.mjs';
 import { witnessProposal } from './civic-news.mjs';
+import { commitmentsOn, editionOf, noteCommitment, roundsOn } from './commitments.mjs';
+import { adjournForMorning, awaitingBallot, collectionVisit, electorate, visitVoters, withdrawn } from './moot-round.mjs';
 import { weatherAt } from './seasons.mjs';
 import { dateOf } from './calendar.mjs';
 import { approvals, farmOutlook, roomForField } from './farm-outlook.mjs';
@@ -56,7 +58,7 @@ export { remember } from './memory.mjs';
 import { remember } from './memory.mjs';
 export const slots = actors => 1 + Math.floor(actors.length / 10);
 const namedCottage = p => p.kind === 'cottage' && p.key !== SPARE_COTTAGE && !isFamilyCottage(p.key);
-const backersNeeded = (p, actors) => namedCottage(p) ? 0
+export const backersNeeded = (p, actors) => namedCottage(p) ? 0
   : p.kind === 'cottage' ? Math.max(2, Math.ceil(actors.length / 4)) : Math.max(3, Math.ceil(actors.length / 3));
 const wantsSpare = state => needsSpare(state) && !familyCottageNeeded(state);
 const ownerOf = (proposal, state) => state.actors.find(a => 'cottage:' + a.id === proposal.key);
@@ -262,13 +264,18 @@ function eligible(p, state) {
 }
 
 // Attendance and the order of business survive a save while a Decisions request is in flight.
+export function mootBusiness(state) {
+  return state.world.moot?.agenda ?? state.world.proposals.filter(p => eligible(p, state));
+}
+
 function openMoot(state) {
   const { world, actors } = state, moot = world.moot;
   moot.id = 'moot-' + moot.at;
   moot.quorum = quorumFor(actors.length);
+  if (roundsOn(world)) moot.electorate = electorate(actors);
   moot.attendees = [];
   moot.ballots = [];
-  moot.agenda = world.proposals.filter(p => eligible(p, state))
+  moot.agenda = mootBusiness(state)
     .map(p => ({ ...jsonCopy(p), title: agendaTitle(p, state),
       ...(namedCottage(p) && { presumed: true, waitingDays: daysWaiting(ownerOf(p, state), world.minute) }) }))
     .sort((a, b) => (b.waitingDays ?? -1) - (a.waitingDays ?? -1)
@@ -276,21 +283,25 @@ function openMoot(state) {
 }
 
 // There is one question at a time per voter. A replayed reply cannot cast a second ballot.
-export function ballotOffers(actor, { world }) {
-  const moot = world.moot;
-  if (!moot?.attendees?.includes(actor.id) || world.minute > moot.at + 100) return [];
-  const item = moot.agenda.find(p => !moot.ballots.some(b => b.actorId === actor.id && b.proposalKey === p.key));
+export function ballotOffers(actor, state) {
+  const { world } = state, visit = collectionVisit(actor, state);
+  const moot = visit ? world.ballotRound : world.moot;
+  if (actor.child || (!visit && (!moot?.attendees?.includes(actor.id) || world.minute > moot.at + 100))) return [];
+  const item = moot.agenda.find(p => awaitingBallot(world, moot, p, actor.id));
   if (!item) return [];
   return choices.map(choice => ({ mootId: moot.id, proposalKey: item.key, title: item.title, choice,
+    ...(visit && { doorstep: visit.since, messenger: visit.child, site: visit.site }),
     ...(item.presumed && { presumed: true, waitingDays: item.waitingDays }) }));
 }
 
 export function recordBallot(actor, state, offer, trace) {
-  const permitted = ballotOffers(actor, state).some(b => b.mootId === offer.mootId && b.proposalKey === offer.proposalKey && b.choice === offer.choice);
+  const permitted = ballotOffers(actor, state).some(b => b.mootId === offer.mootId && b.proposalKey === offer.proposalKey &&
+    b.choice === offer.choice && b.doorstep === offer.doorstep && b.messenger === offer.messenger && b.site === offer.site);
   if (!permitted || !trace) return null;
   const ballot = { actorId: actor.id, mootId: offer.mootId, proposalKey: offer.proposalKey,
-    choice: offer.choice, minute: state.world.minute, trace: jsonCopy(trace) };
-  state.world.moot.ballots.push(ballot);
+    choice: offer.choice, minute: state.world.minute, trace: jsonCopy(trace),
+    ...(offer.messenger && { via: 'messenger', messenger: offer.messenger, site: offer.site }) };
+  (offer.messenger ? state.world.ballotRound : state.world.moot).ballots.push(ballot);
   return ballot;
 }
 
@@ -303,12 +314,38 @@ function localBallot(actor, proposal, agenda) {
   return otherPriority ? 'abstain' : 'support';
 }
 
+export function collectBallots(state, externalBallots) {
+  const r = state.world.ballotRound;
+  if (!r) return;
+  visitVoters(state, (actor, messenger, visit) => {
+    for (const p of r.agenda) {
+      if (!awaitingBallot(state.world, r, p, actor.id)) continue;
+      witnessProposal(actor, p, state, { place: visit.site, messenger: messenger.name });
+      if (externalBallots) continue;
+      const choice = localBallot(actor, p, r.agenda);
+      const option = ballotOffers(actor, state).find(o => o.proposalKey === p.key && o.choice === choice);
+      if (option) recordBallot(actor, state, option,
+        { source: 'local', position: p.positions?.[actor.id]?.position || null, backedProposal: p.supporters.includes(actor.id) });
+    }
+  });
+}
+
 function enroll(state, externalBallots, emit) {
   const { world, actors } = state, moot = world.moot;
   for (const actor of actors) {
     if (moot.attendees.includes(actor.id) || actor.action.kind !== 'meeting' || actor.action.target !== 'hall' || actor.action.phase !== 'working') continue;
     moot.attendees.push(actor.id);
     signRoll(actor, moot.id, world.minute, emit);
+    const plan = actor.agency?.mootPlan;
+    const intended = commitmentsOn(world) && plan?.status === 'planned' && plan.at === moot.at &&
+      moot.agenda.find(p => editionOf(p) === plan.edition);
+    if (intended) {
+      plan.status = 'kept';
+      const text = actor.name + ' kept the plan to attend the moot about ' + intended.title + '.';
+      noteCommitment(actor, world, intended.key, 'attended', text);
+      emit('civic', text, [actor.id], { civic: 'keptIntention', proposalKey: intended.key,
+        mootId: moot.id, traceId: plan.trace }, 'hall');
+    }
     for (const p of moot.agenda) {
       witnessProposal(actor, p, state, { place: 'hall' });
       if (externalBallots) continue;
@@ -321,14 +358,18 @@ function enroll(state, externalBallots, emit) {
 
 function settleItem(p, state, moot, emit, random) {
   const { world } = state, votes = moot.ballots.filter(b => b.proposalKey === p.key);
+  const collected = votes.filter(b => b.via === 'messenger');
+  const voters = [...new Set([...moot.attendees, ...collected.map(b => b.actorId)])];
   const count = choice => votes.filter(b => b.choice === choice).length;
   const item = { key: p.key, kind: p.kind, title: p.title, by: p.by, status: 'postponed',
     ...(p.presumed && { presumed: true, waitingDays: p.waitingDays }),
-    support: count('support'), oppose: count('oppose'), abstain: count('abstain'), missing: moot.attendees.length - votes.length };
-  if (moot.attendees.length < moot.quorum) item.reason = 'too few attended';
+    ...(moot.messengers && { collected: collected.length, participants: voters.length }),
+    support: count('support'), oppose: count('oppose'), abstain: count('abstain'), missing: voters.length - votes.length };
+  if (withdrawn(world, p)) item.reason = 'motion withdrawn';
+  else if (voters.length < moot.quorum) item.reason = 'too few attended';
   else if (item.missing) item.reason = 'ballots outstanding';
-  else if (item.oppose * 2 > moot.attendees.length) item.status = 'rejected';
-  else if (!p.presumed && item.support * 2 <= moot.attendees.length) item.reason = 'no majority';
+  else if (item.oppose * 2 > voters.length) item.status = 'rejected';
+  else if (!p.presumed && item.support * 2 <= voters.length) item.reason = 'no majority';
   else if (p.kind === 'fair') {
     if (p.key !== fairMotion(world)?.key) item.reason='the stall was no longer available';
     else {
@@ -358,37 +399,69 @@ function settleItem(p, state, moot, emit, random) {
   }
   if (item.status !== 'postponed') world.proposals = world.proposals.filter(other => other.key !== p.key || other.since !== p.since);
   if (item.status === 'rejected') world.cooldown[p.key] = world.minute + 2880;
-  if (item.status === 'postponed' && moot.attendees.length >= moot.quorum) {
+  if (item.status === 'postponed' && voters.length >= moot.quorum && item.reason !== 'motion withdrawn') {
     world.cooldown[p.key] = world.minute + (p.key === SPARE_COTTAGE ? 6 : 1) * dayLength;
   }
   const positions = Object.entries(p.positions || {}).map(([actorId, entry]) =>
     ({ actorId, name: state.actors.find(a => a.id === actorId)?.name || actorId, position: entry.position }));
   const tally = item.support + ' in support, ' + item.oppose + ' opposed and ' + item.abstain + ' abstained';
   const verb = item.status === 'agreed' || item.status === 'enacted' ? 'agreed to ' : item.status === 'rejected' ? 'rejected ' : 'postponed ';
+  if (commitmentsOn(world)) for (const vote of votes) {
+    const actor = state.actors.find(a => a.id === vote.actorId);
+    if (!actor) continue;
+    const how = { support: 'Voted for ', oppose: 'Voted against ', abstain: 'Abstained on ' }[vote.choice];
+    noteCommitment(actor, world, p.key, item.status, how + p.title + '. The moot ' +
+      (item.status === 'postponed' ? 'postponed it (' + item.reason + ').' : item.status === 'rejected' ? 'rejected it.' : 'agreed to it.'), p);
+  }
   emit('civic', 'The moot ' + verb + p.title + ' (' + tally + (item.missing ? ', ' + item.missing + ' unreturned' : '') + ')'
     + (item.presumed && item.status === 'agreed' ? ' under the custom of housing lodgers unless a majority objects' : '')
-    + (item.reason ? ' — ' + item.reason : '') + '.', moot.attendees.slice(),
+    + (collected.length ? ', including ' + collected.length + ' ballots collected in the morning' : '')
+    + (item.reason ? ' — ' + item.reason : '') + '.', voters,
     { civic: 'resolution', mootId: moot.id, at: moot.at, proposalKey: p.key, ...item, positions,
       attendees: moot.attendees.slice(), quorum: moot.quorum, ballots: votes }, 'hall');
   return item;
 }
 
 function closeMoot(state, emit, random) {
-  const { world, actors } = state, moot = world.moot, ids = moot.attendees;
+  const { world, actors } = state, moot = world.ballotRound ?? world.moot, ids = moot.attendees;
+  if (!world.ballotRound) {
+    if (commitmentsOn(world)) for (const actor of actors) {
+      const plan = actor.agency?.mootPlan;
+      if (plan?.status !== 'planned' || plan.at !== moot.at) continue;
+      const listed = moot.agenda.some(p => editionOf(p) === plan.edition);
+      plan.status = listed ? 'missed' : 'lapsed';
+      const text = listed ? actor.name + ' missed the moot about ' + plan.title + '.' :
+        'The motion for ' + plan.title + ' did not reach the agenda.';
+      noteCommitment(actor, world, plan.key, plan.status, text);
+    }
+    for (const a of actors.filter(a => ids.includes(a.id))) {
+      if (a.action.kind === 'meeting') a.action.remaining = 1;
+      a.needs.loneliness = clamp(a.needs.loneliness - 22, 0, 100);
+      remember(a, world.minute, a.name + ' attended the moot at the hall.', [a.id], 'social', { place: 'hall', mootId: moot.id });
+    }
+    if (adjournForMorning(state, moot, emit)) return;
+  }
+  const collected = moot.ballots.filter(b => b.via === 'messenger').length;
+  if (world.ballotRound) {
+    const names = moot.messengers.map(m => m.name);
+    const message = names.length ? names.join(' and ') + ' collected ' + collected +
+      (collected === 1 ? ' ballot' : ' ballots') + ' for the moot.' : 'No messengers could make the morning round.';
+    emit('civic', message, moot.messengers.map(m => m.id),
+      { civic: 'round', mootId: moot.id, collected, visited: Object.keys(moot.visits).length }, 'hall');
+  }
   const items = moot.agenda.map(p => settleItem(p, state, moot, emit, random));
+  const short = items.length ? items.some(i => i.reason === 'too few attended') : ids.length < moot.quorum;
   (world.mootHistory ??= []).push({ id: moot.id, at: moot.at, closedAt: world.minute, attendees: ids,
-    quorum: moot.quorum, status: ids.length < moot.quorum || (items.length && items.every(i => i.status === 'postponed')) ? 'postponed' : 'resolved',
+    ...(moot.messengers && { collected, messengers: moot.messengers.map(m => m.id) }),
+    quorum: moot.quorum, status: (items.length ? items.every(i => i.status === 'postponed') : short) ? 'postponed' : 'resolved',
     ballots: moot.ballots, items });
   if (world.mootHistory.length > 10) world.mootHistory.splice(0, world.mootHistory.length - 10);
-  for (const a of actors.filter(a => ids.includes(a.id))) {
-    if (a.action.kind === 'meeting') a.action.remaining = 1;
-    a.needs.loneliness = clamp(a.needs.loneliness - 22, 0, 100);
-    remember(a, world.minute, a.name + ' attended the moot at the hall.', [a.id], 'social', { place: 'hall', mootId: moot.id });
-  }
+  delete world.ballotRound;
   world.moot = null;
-  if (ids.length < moot.quorum && !moot.tries) {
+  if (short && !moot.tries) {
     world.moot = { at: eveningMoot(world, moot.at + dayLength), tries: 1 };
-    emit('civic', 'Only ' + ids.length + ' came to the hall. The moot will meet again ' + mootDate(world.moot.at, world.minute) + '.', ids,
+    emit('civic', (moot.messengers ? 'The morning round still left business short of a quorum.' : 'Only ' + ids.length + ' came to the hall.') +
+      ' The moot will meet again ' + mootDate(world.moot.at, world.minute) + '.', ids,
       { mootId: moot.id, civic: 'closing', status: 'postponed', quorum: moot.quorum }, 'hall');
   } else if (!items.length) emit('civic', 'The moot met at the hall but found nothing left to settle.', ids,
     { mootId: moot.id, civic: 'closing', status: ids.length < moot.quorum ? 'postponed' : 'resolved', quorum: moot.quorum }, 'hall');
@@ -396,14 +469,19 @@ function closeMoot(state, emit, random) {
 
 // What is being built and debated, in words, for whoever shows the village to a visitor.
 export function affairs(state) {
-  const { world, actors, map } = state;
+  const { world, actors, map } = state, round = world.ballotRound;
   const title = proposal => {
     const words = agendaTitle(proposal, state);
     return words[0].toUpperCase() + words.slice(1);
   };
   return {
     moot: world.moot ? world.moot.at : null,
-    mootHistory: (world.mootHistory || []).slice(-10),
+    ...(round && { round: { id: round.id, start: round.start, end: round.end, attended: round.attendees.length,
+      quorum: round.quorum, messengers: round.messengers.map(m => m.name),
+      collected: round.ballots.filter(b => b.via === 'messenger').length } }),
+    mootHistory: (world.mootHistory || []).slice(-10).map(m => ({ ...m,
+      ballots: (m.ballots ?? []).map(({ actorId, proposalKey, choice, via }) =>
+        ({ actorId, proposalKey, choice, ...(via && { via }) })) })),
     bylaws: world.bylaws || {},
     works: (world.projects || []).map(p => {
       const site = place(map, p.id);
@@ -438,6 +516,10 @@ function lodgeRequests(state, emit) {
 // Called once a simulated minute.
 export function tick(state, emit, random, onMootInterruption, { externalBallots = false } = {}) {
   const { world, actors } = state, minute = world.minute;
+  if (world.ballotRound) {
+    if (minute >= world.ballotRound.end || !roundsOn(world)) closeMoot(state, emit, random);
+    return;
+  }
   if (minute % dayLength === 17 * 60) lodgeRequests(state, emit);
   if (minute % 20 === 0 && !world.moot) {
     world.proposals = world.proposals.filter(p => p.kind === 'cottage'
@@ -590,6 +672,10 @@ export function labour(actor, state, emit) {
   const site = place(map, project.id);
   const stage = project.done >= project.need ? 2 : project.done >= project.need * 0.35 ? 1 : 0;
   remember(actor, world.minute, actor.name + ' put in a shift on ' + (project.for === actor.id ? 'their own cottage' : describe(project, state)) + '.', [actor.id], 'work');
+  if (commitmentsOn(world) && project.backers.includes(actor.id) &&
+      !actor.agency?.commitments?.some(e => e.key === project.key && e.phase === 'helped' && e.minute >= project.since)) {
+    noteCommitment(actor, world, project.key, 'helped', 'Worked on ' + describe(project, state) + ' after voting for it.');
+  }
   if (project.saltWork || project.upgrade && !project.upgrade.foundation) {
     if (stage === 2) complete(project,state,emit);
     return;

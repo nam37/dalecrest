@@ -9,6 +9,7 @@ import { duringWorkHours } from './workday.mjs';
 import { lowStamina, lowMorale, wellbeingOf } from './wellbeing.mjs';
 import { agencyLevel } from './agency-mode.mjs';
 import { hasOutlook } from './personal-recall.mjs';
+import { plannedMeeting } from './commitments.mjs';
 
 const PREPARED_MEAL_RECONSIDER = 360;
 const TIME_FOR_PLAN = 'time for a personal plan';
@@ -129,6 +130,12 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   const routine = candidates.find(r => book[r]);
   const result = fresh => ({ fresh, ended });
   if ([...menu.values()].some(a => a.kind === 'ballot')) return result('casting a ballot at the moot');
+  // Only an explicit, dated instruction can cover this trip. The ballot
+  // itself always goes back to the resident as a fresh decision.
+  const plan = plannedMeeting(actor, world, menu);
+  if (plan?.trace != null && !promiseAtRisk(actor, state, menu, menu.get('meeting:hall'), pilot.lookahead))
+    return { follow: { routine: 'attend', id: 'meeting:hall', action: menu.get('meeting:hall'),
+      instruction: { trace: plan.trace, since: plan.since, uses: 0 } }, ended };
   if ([...menu.values()].some(a => a.verb === 'defer')) return result('reconsidering a request for help');
   if (actor.lastRequestNews > (actor.decidedAt ?? -1)) return result('learned more about an open request');
   if (actor.lastLowCount?.minute > (actor.decidedAt ?? -1)) return result('found the ' + actor.lastLowCount.item + ' reserve low');

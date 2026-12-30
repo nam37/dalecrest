@@ -1,5 +1,7 @@
 # Stage 7G · Personal Agency
 
+The next stage, [Commitment](commitment.md), follows the people who turn a private interest into a public question. The measurements below describe the original 7G pilot.
+
 **What does a resident want to do when the village can get by without them for a while?** The first trial follows people who go out because they are curious about a particular place. They can change their minds, turn back, tell a friend or keep the experience to themselves.
 
 [Roadmap](roadmap.md#7g-personal-agency) · [How to trace a choice](decision-tracing.md#follow-a-personal-pursuit) · [Village Welfare](admin-control-panel.md#village-welfare) · [Trial runner](../tools/agency-trials.mjs)

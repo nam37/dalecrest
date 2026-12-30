@@ -57,7 +57,7 @@ const map = createMap($('map'), choose, {
   moot: mootCard,
   canOpenBuilding: isCardBuilding,
   building: (site, people, room) => buildingCard(site, { world: state.world, name: state.locations[site.id]?.name,
-    people, actors: state.actors, room, lastMoot: state.affairs?.mootHistory?.at(-1) }),
+    people, actors: state.actors, room, lastMoot: state.affairs?.mootHistory?.at(-1), round: state.affairs?.round }),
   steered: () => watch(false),
 });
 const residentHeat = createResidentHeat($('detail'));
@@ -377,6 +377,8 @@ function renderProfile(actor) {
     link(date(event.minute)+' · '+time(event.minute),eventLink(event),'goal')));
   if (actor.pursuit) detail.append(block('Exploration', ...pursuitRows(actor.pursuit,
     at => el('small', 'reason', date(at) + ' · ' + time(at)), 2)));
+  if (actor.commitments) detail.append(block('Commitments', ...pursuitRows(actor.commitments,
+    at => el('small', 'reason', date(at) + ' · ' + time(at)), 2)));
   if (actor.interests?.length) detail.append(block('Interests & habits', ...actor.interests.map(({ name, detail }) => {
     const row = el('p', 'goal');
     row.append(el('strong', '', name), el('br'), el('span', 'reason', detail));
@@ -489,7 +491,7 @@ function renderAffairs() {
   const orders = Object.values(state.world.helpRequests ?? {}).filter(r => ['jug', 'jar', 'blanket'].includes(r.item));
   const sitting = state.world.moot;
   const panel = $('affairs'), last = affairs.mootHistory?.at(-1);
-  const signature = JSON.stringify([affairs.moot, sitting?.attendees?.length, sitting?.ballots?.length,
+  const signature = JSON.stringify([affairs.moot, affairs.round, sitting?.attendees?.length, sitting?.ballots?.length,
     affairs.works, affairs.talk, last?.id, affairs.bylaws, state.world.landmarks, state.world.customs, orders, crafts]);
   if (panel.dataset.signature === signature) return;
   panel.dataset.signature = signature;
@@ -500,6 +502,14 @@ function renderAffairs() {
     current.append(link('The moot', mootLink(sitting.id ?? 'moot-' + sitting.at)), ' is sitting at the hall. '+sitting.attendees.length+
       ' present, '+sitting.quorum+' needed. '+votes+' of '+expected+' ballots returned.');
     rows.push(current);
+  } else if (affairs.round) {
+    const { id, attended, quorum, messengers, collected, end } = affairs.round;
+    const notice = el('p', 'affair-note');
+    notice.append(link('The moot', mootLink(id)), ' adjourned with ' + attended + ' at the hall and ' + quorum +
+      ' needed. Ballots are due by noon on ' + date(end) + '.');
+    if (messengers.length) notice.append(' ' + messengers.join(' and ') + ' · ' + collected +
+      (collected === 1 ? ' ballot collected.' : ' ballots collected.'));
+    rows.push(notice);
   } else if (affairs.moot != null) {
     const scheduled = el('p','affair-note');
     scheduled.append(link('The moot', mootLink('moot-' + affairs.moot)), ' meets at the hall, '+date(affairs.moot)+' at '+time(affairs.moot)+'.');
@@ -585,23 +595,25 @@ function renderAffairs() {
     const heading = el('h3', 'moot-heading');
     heading.append(link('Last moot · '+date(last.at), mootLink(last.id ?? 'moot-' + last.at)));
     rows.push(heading);
-    rows.push(el('p', 'reason', last.attendees.length+' attended. Quorum was '+last.quorum+'.'));
+    rows.push(el('p', 'reason', last.attendees.length+' at the hall. Quorum was '+last.quorum+'.'));
     for (const item of last.items) {
       const result = item.status[0].toUpperCase()+item.status.slice(1);
       rows.push(el('p','goal',item.title[0].toUpperCase()+item.title.slice(1)+' · '+result+(item.reason?' ('+item.reason+')':'')));
       if (item.presumed) rows.push(el('p','reason','Lodgers have a claim to a cottage unless a majority objects.'));
       rows.push(el('p','reason',item.support+' for, '+item.oppose+' against, '+item.abstain+' abstained'+(item.missing?', '+item.missing+' unreturned':'')+'.'));
-      if (last.attendees.length) {
+      const byMessenger = last.ballots.filter(b => b.proposalKey === item.key && b.via === 'messenger').map(b => b.actorId);
+      if (byMessenger.length) rows.push(el('p', 'reason', byMessenger.length + ' by messenger · ' + item.participants + ' in all.'));
+      if (last.attendees.length || byMessenger.length) {
         const roll = el('details','moot-roll');
         roll.dataset.motion = last.id + '/' + item.key;
         roll.open = opened.has(roll.dataset.motion);
         roll.append(el('summary','','Roll call'));
-        for (const id of last.attendees) {
+        for (const id of [...last.attendees, ...byMessenger.filter(id => !last.attendees.includes(id))]) {
           const vote = last.ballots.find(b => b.actorId === id && b.proposalKey === item.key);
           const resident = state.actors.find(a => a.id === id);
           const name = resident?.name || id;
           const wording = vote ? { support:'For', oppose:'Against', abstain:'Abstained' }[vote.choice] : 'Unreturned';
-          roll.append(el('p','reason',name+' · '+wording));
+          roll.append(el('p','reason',name+' · '+wording+(vote?.via === 'messenger' ? ' · By messenger' : '')));
         }
         rows.push(roll);
       }

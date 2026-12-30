@@ -6,6 +6,8 @@ import { quirk } from './happenings.mjs';
 import { remember } from './memory.mjs';
 import { storehouseOf } from './storehouse.mjs';
 import { useMaterials } from './crafts.mjs';
+import { currentFood } from './arrival-food.mjs';
+import { commitmentsOn, noteDiscovery, noteCommitment, saltPurpose } from './commitments.mjs';
 
 const DAY=1440;
 const works={
@@ -13,7 +15,15 @@ const works={
   mine:{site:SEAM,title:'a timber-supported salt mine',name:'Salt mine'},
   tools:{site:SEAM,title:'better picks and carts for the salt mine',name:'Salt mine and cart shed'}
 };
-const fed=({world:w,actors})=>w.supplies.bread+w.supplies.preserved>=actors.length*w.saltPlan.minFood;
+// An existing setting of one meal buys half a day for the current village.
+// Count only food ready to eat. A day's need includes children and the cold.
+export function saltFood(state) {
+  const { readyDays, hallDays, storehouseDays, larderDays } = currentFood(state);
+  const minimum = (state.world.saltPlan?.minFood ?? 0) / 2;
+  return { readyDays, sharedDays: hallDays + storehouseDays, larderDays, minimum,
+    enough: !minimum || readyDays >= minimum };
+}
+const fed = state => !state.world.saltPlan.minFood || saltFood(state).enough;
 const today=w=>Math.floor(w.minute/DAY);
 const atSite=(a,site)=>site&&dist([a.position.x,a.position.y],site.at)<0.05;
 
@@ -45,6 +55,7 @@ export function checkSaltLoads({world:w,actors},emit){
 function report(a,w,emit,task,site,words,extra={},stockDelta={}){
   const text=a.name+' '+words+'.';
   remember(a,w.minute,text,[a.id],'work',{place:site,importance:extra.found?7:3});
+  if(extra.found)noteDiscovery(a,w,task==='scout'?'spring':'seam',text);
   emit(extra.found?'observation':'work',text,[a.id],{workerId:a.id,actionTraceId:a.action.decisionTraceId??null,
     salt:{task,site,...extra},...(extra.found&&{notable:6}),stockDelta,status:'completed'},site);
 }
@@ -85,8 +96,38 @@ export function noticeBrine(a,state,emit){
   const {world:w}=state;
   if(!w.saltPlan?.enabled||!w.saltPlan.foragers||a.action.target!==FELL||a.child||a.illness)return;
   if(w.salt.spring&&!w.salt.built.house&&atSite(a,place(state.map,FELL))){
-    (a.observations??={}).spring??={minute:w.minute,site:SPRING};
+    if(!a.observations?.spring){
+      (a.observations??={}).spring={minute:w.minute,site:SPRING};
+      if(commitmentsOn(w)){
+        const text=a.name+' saw the brine spring while picking bilberries.';
+        remember(a,w.minute,text,[a.id],'work',{place:FELL,importance:6});
+        noteDiscovery(a,w,'spring',text);
+      }
+    }
   }else search(a,state,emit,'scout','foraging');
+}
+
+// Act on directions only after an actual discovery and a conversation.
+// No one can infer a destination from an undiscovered site.
+export function recentSpringReport(a, w) {
+  const heard = a.agency?.heardFind?.spring;
+  return heard && commitmentsOn(w) && w.saltPlan?.enabled && w.salt?.spring && !w.salt.built.house &&
+    !a.observations?.spring && heard.minute >= w.salt.spring.minute && heard.minute <= w.minute &&
+    w.minute - heard.minute <= 7 * DAY ? heard : undefined;
+}
+
+// Directions can be checked on a completed visit. Keep the original
+// finder and the number of searches intact.
+export function confirmReportedSpring(a, state, emit) {
+  const { world: w, map } = state, heard = recentSpringReport(a, w);
+  if (!heard || a.child || a.action.kind !== 'pastime' || a.action.pastime !== 'explore' ||
+      !Number.isInteger(a.action.arrived) || heard.minute >= a.action.arrived || a.action.target !== FELL ||
+      a.action.phase !== 'working' || a.action.remaining !== 0 || !atSite(a, place(map, FELL))) return;
+  (a.observations ??= {}).spring = { minute: w.minute, site: SPRING };
+  const text = a.name + ' saw the brine spring a neighbour had described.';
+  remember(a,w.minute,text,[a.id],'work',{place:FELL,importance:6});
+  noteDiscovery(a,w,'spring',text);
+  emit('observation',text,[a.id],{ civic:'verified', proposalKey:'salt:house', actionTraceId:a.action.decisionTraceId ?? null },FELL);
 }
 
 // A walk can only reserve the search that a scout could have started at the same
@@ -108,13 +149,14 @@ function ready(s,p,key){
 }
 export function saltMotions(a,state,add){
   const {world:w}=state,p=w.saltPlan,s=w.salt;
-  if(!p?.enabled||!s||a.child||!fed(state))return;
+  if(!p?.enabled||!s||a.child||!s.spring)return;
   for(const [key,{title,site}] of Object.entries(works)){
     if(!ready(s,p,key))continue;
     // A find remains private until its witness raises it. A later visitor
     // who actually saw the same site can also bring the case to the moot.
     if(key!=='tools'&&!a.observations?.[key==='house'?'spring':'seam'])continue;
     if(key==='tools'&&!a.saltDigs)continue;
+    if(!fed(state))return;
     const saltWork={key,title,site,need:p[key+'Shifts'],wood:p[key+'Wood'],crew:p.builders,minutes:p.buildMinutes};
     add('salt',p[key+'Score'],'salt:'+key,{saltWork});
   }
@@ -176,11 +218,14 @@ export function saltChoices(a,state,add){
     const minutes=p[task+'Minutes'],walk=route(map,[a.position.x,a.position.y],target),back=route(map,site.at,survey?a.home:store.id);
     if(!walk||!back||time+minutes+Math.ceil((walk.length+back.length)/walkingSpeed(a))>=Math.min(p.end*60,sun.sunset))continue;
     const interested=survey?a.traits.includes('restless'):a.trade==='mend'||a.trade==='cut';
-    const score=p[task+'Score']+(interested?5:0);
+    const work=task==='dig'?'mine':'house';
+    const linked=commitmentsOn(w)&&!survey&&s.built[work]?.by===a.id;
+    const score=p[task+'Score']+(interested?5:0)+(linked?8:0);
     const revision=w.saltRevision??0;
     const label=task==='scout'&&Number.isInteger(a.outings?.hunt)?'Following game trails for signs of a salt lick on the lower fell':labels[task];
     add('salt:'+task+':'+revision,{kind:'salt',saltTask:task,saltRevision:revision,target,remaining:minutes,
-      label,describe:label+(wood?' using '+wood+' wood':'')+(survey?'':' and bringing any salt to the storehouse')},
+      label,describe:label+(wood?' using '+wood+' wood':'')+(survey?'':' and bringing any salt to the storehouse')
+        +(linked?'. I proposed this work. '+saltPurpose(work,w):'')},
       score+6*(quirk(a,'salt:'+task)-0.5),'There may be useful salt for preserving the catch.');
   }
 }
@@ -201,6 +246,11 @@ export function finishSalt(a,state,emit){
     w.supplies.salt+=amount;
     delete action.saltLoad;
     report(a,w,emit,'delivery','storehouse','delivered '+amount+' measures of salt to the storehouse',{amount},{salt:amount});
+    if(commitmentsOn(w)&&!a.agency?.firstSaltDelivery){
+      (a.agency??={}).firstSaltDelivery=w.minute;
+      noteCommitment(a, w, task === 'dig' ? 'salt:mine' : 'salt:house', 'delivery',
+        'Brought the first salt from my own work to the storehouse.');
+    }
     return;
   }
   if(a.child||a.illness||action.target!==targets[task]||!available(w,task)||!fed(state))return;

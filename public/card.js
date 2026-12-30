@@ -73,6 +73,7 @@ export function choiceExplanation(activity, names = {}) {
 export function doing(actor, names = {}) {
   const activity = actor.action, at = names[activity.target]?.name || activity.target;
   if (activity.kind === 'waiting') return 'Deciding what to do next';
+  if (activity.kind === 'messenger' && activity.phase === 'travelling') return 'Carrying moot ballots to ' + at;
   if (activity.pastime === 'explore' && activity.phase === 'travelling') return 'Walking to ' + placeReference({ name: activity.destination ?? at });
   return activity.phase === 'travelling' ? 'Walking to ' + at : activityLabel(activity);
 }
@@ -101,10 +102,10 @@ export function pursuitRows(pursuit, dated, limit = Infinity) {
 }
 
 // Most activity labels already begin with a participle. Requests and ballots are worded as menu commands.
-const participles = { Ask: 'asking', Tell: 'telling', Promise: 'promising', Keep: 'keeping', Set: 'setting',
+const participles = { Ask: 'asking', Tell: 'telling', Plan: 'planning', Make: 'making', Promise: 'promising', Keep: 'keeping', Set: 'setting',
   Support: 'supporting', Oppose: 'opposing', Abstain: 'abstaining', Share: 'sharing', Let: 'letting', Show: 'showing' };
 function activityLabel(a) {
-  if (!['tellWalk', 'askWalk', 'answerWalk', 'passWalk'].includes(a.verb)) return a.label;
+  if (!['tellWalk', 'askWalk', 'answerWalk', 'passWalk', 'appeal', 'tellFind', 'planAttendance', 'cancelAttendance'].includes(a.verb)) return a.label;
   const phrase = activityPhrase(a.label);
   return phrase ? phrase[0].toUpperCase() + phrase.slice(1) : a.label;
 }
@@ -191,8 +192,10 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
     say(whyText(a.why, a.blockedVisit, names));
     if (Number.isFinite(a.since)) say('Since ' + when(a.since, minute));
   } else if (a.basis?.kind === 'standing') {
-    context.append(chip('standing', 'Routine'));
-    say('Following the choice made ' + when(a.basis.since, minute) + '.');
+    const planned = a.basis.routine === 'attend';
+    context.append(chip('standing', planned ? 'Moot plan' : 'Routine'));
+    if (planned) say(a.reason);
+    say((planned ? 'Planned ' : 'Following the choice made ') + when(a.basis.since, minute) + '.');
   } else {
     if (a.basis?.kind === 'fresh') {
       context.append(chip('fresh', 'Fresh choice'));
@@ -289,7 +292,7 @@ function roomDetails(card, room) {
   }
 }
 
-export function buildingCard(site, { world, name, people, actors, room, lastMoot }) {
+export function buildingCard(site, { world, name, people, actors, room, lastMoot, round }) {
   const card = document.createDocumentFragment(), head = el('div', 'map-card-head'), title = el('div');
   if (site.kind === 'landmark') {
     title.append(el('h3', '', site.name), el('p', 'role', formatDate(site.minute) + ' · ' + formatTime(site.minute)));
@@ -362,6 +365,8 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
     const moot = world.moot;
     if (moot) rows.unshift(moot.agenda ? ['Moot in session', moot.attendees.length + ' attended · ' + moot.quorum + ' needed']
       : ['Next moot', when(moot.at, world.minute)]);
+    else if (round) rows.unshift(['Morning ballot round', round.attended + ' at the hall · ' + round.collected +
+      ' by messenger · Due by noon on ' + formatDate(round.end, 'short')]);
     else if (lastMoot) {
       const record = el('p', 'map-card-part');
       record.append(Object.assign(el('a', 'where', 'Last moot · ' + formatDate(lastMoot.at, 'short')), { href: mootLink(lastMoot.id) }),
@@ -415,7 +420,8 @@ export function buildingCard(site, { world, name, people, actors, room, lastMoot
     stores.append(el('summary', '', 'Food at the hall'), statsList(stocks));
     card.append(stores);
   }
-  const mootId = site.kind === 'hall' && world.moot ? world.moot.id ?? 'moot-' + world.moot.at
+  const mootId = site.kind === 'hall' && round ? round.id
+    : site.kind === 'hall' && world.moot ? world.moot.id ?? 'moot-' + world.moot.at
     : site.kind === 'alehouse' && trial?.site === site.id ? trial.mootId : null;
   if (mootId) {
     const record = el('p', 'map-card-part');

@@ -9,6 +9,7 @@ import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
 import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
 import { agencyLevel } from './engine/agency-mode.mjs';
+import { commitmentContext } from './engine/commitments.mjs';
 import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs';
 import { activeGoals, goalContext } from './engine/goals.mjs';
 import { forageJobs, preferredOuting, processing } from './engine/foraging.mjs';
@@ -118,6 +119,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const trial = world.alehouseTrial;
   const keepingEvening = trial?.keeper === actor.id && [...menu.values()].some(action => Object.hasOwn(alehouseJobs, action.job));
   const civic = civicContext(actor, world, menu);
+  const commitments = commitmentContext(actor, world, menu, audit);
   const songwriting = songwritingContext(actor, world);
   const songLead = songLeadContext(actor, world, names);
   const dog = [...menu.values()].some(action => action.job === 'fetchBread') && dogNeedingScraps(world, actor);
@@ -133,11 +135,13 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...(preparedMealNearby && { preparedMealNearby }),
     ...menuContext,
     ...civic,
+    ...(commitments && { commitments }),
     ...((ballot || civic.civicNews || [...menu.values()].some(action => action.kind === 'civic')) &&
       { home: names[actor.home]?.name || actor.home }),
     ...(ballot && { ballot: { moot: ballot.mootId, motion: ballot.title, proposalKey: ballot.proposalKey,
+      ...(ballot.messenger && { delivery: 'A child has brought last night’s motion. Give your own answer here.' }),
       ...(ballot.presumed && { daysInLodgings: ballot.waitingDays,
-        rule: 'With a quorum and all ballots returned, this cottage goes ahead unless more than half of those present oppose it.' }) } }),
+        rule: 'With a quorum and all ballots returned, this cottage goes ahead unless more than half of the participants oppose it.' }) } }),
     ...(lastAlehouseVisit && { lastAlehouseVisit: { place: names[lastAlehouseVisit.site]?.name, at: villageTime(lastAlehouseVisit.minute) } }),
     ...(keepingEvening && { alehouseTrial: { place: names[trial.site]?.name, nextEvening: villageTime(trial.nextAt),
       volunteered: true, ...(trial.batch && { aleReady: villageTime(trial.batch.readyAt) }) } }),
@@ -178,9 +182,11 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options,
       instructions: ballot
-        ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
+        ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.' +
+          (commitments ? ' Weigh your earlier position. You can change your mind.' : '')
         : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' +
           (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + resupply + review + lead +
+          (commitments ? ' Consider following through on what matters to you. You may defer or reconsider.' : '') +
           (outlook && agencyLevel(world) === 3 ? ' Consider what you want from today. Weigh your interests against duties and rest. Use stamina for effort and morale for ambition. You may leave time open.' : '') }]
   });
 }

@@ -83,7 +83,8 @@ export function validateBuildingPlan(plan, world) {
         'Keep the ID, type and parent of '+id+' in the completed path to '+level.name+'.');
     }
   }
-  for(const item of [...Object.values(world.improvements??{}),...(world.projects??[]),...(world.proposals??[]),...(world.moot?.agenda??[])]) {
+  for(const item of [...Object.values(world.improvements??{}),...(world.projects??[]),...(world.proposals??[]),
+    ...(world.moot?.agenda??[]),...(world.ballotRound?.agenda??[])]) {
     const fixed=item.upgrade?.level ?? item.level;
     if(!fixed?.id) continue;
     const next=ids.get(fixed.id);

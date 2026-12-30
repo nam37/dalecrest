@@ -4,7 +4,8 @@ import { generateMap, raiseFell, spreadWood } from './engine/worldgen.mjs';
 import { r2 } from './engine/geom.mjs';
 import { place, placesOf, route, walkingSegment } from './engine/roads.mjs';
 import * as civic from './engine/civic.mjs';
-import { civicChoices, enactCivicChoice, normalizeCivicNews } from './engine/civic-news.mjs';
+import { appealChoice, civicChoices, enactCivicChoice, finishAppeal, normalizeCivicNews } from './engine/civic-news.mjs';
+import { commitmentsOn, editionOf } from './engine/commitments.mjs';
 import { improvedJob } from './engine/building-upgrades.mjs';
 import { grownChild, newcomer, newcomerPlan } from './engine/people.mjs';
 import { recordArrivalFood } from './engine/arrival-food.mjs';
@@ -457,7 +458,12 @@ function choose(actor, state, menu, diagnostics) {
     build.reason, { job: 'build', ...(build.project.saltWork&&{saltProject:build.project.key}) });
   if (civic.canAttendMoot(actor, state)) {
     const backs = world.proposals.some(p => p.supporters.includes(actor.id));
-    offer('meeting', 'Attending the moot', 'hall', 75, 82 + (backs ? 10 : 0), 'The moot meets at the hall this evening to settle what the village should build.');
+    const plan = actor.agency?.mootPlan;
+    const business = commitmentsOn(world) && civic.mootBusiness(state)
+      .filter(p => p.positions?.[actor.id] && actor.observations?.civic?.[editionOf(p)]).map(editionOf);
+    const intended = plan?.status === 'planned' && plan.at === world.moot.at && business && business.includes(plan.edition);
+    offer('meeting', 'Attending the moot', 'hall', 75, 82 + (backs ? 10 : 0), 'The moot meets at the hall this evening to settle what the village should build.',
+      { ...(business?.length && { business }), ...(intended && { plannedFor: plan.edition }) });
   }
   const oven = world.improvements && actor.trade === 'bake'
     ? place(map,workSite(actor,'bake',state)) : nearest(actor, map, 'oven');
@@ -627,6 +633,7 @@ function choose(actor, state, menu, diagnostics) {
     happenings.matterChoices(actor, state, add);
     pastimes = pastimeChoices(actor, state, add, scout);
     walkStoryChoices(actor, state, add);
+    appealChoice(actor, state, add);
     skillChoices(actor, state, add);
     skillWorkChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
@@ -703,8 +710,9 @@ export function availableActions(actor, state, diagnostics) {
   const menu = new Map();
   for (const ballot of civic.ballotOffers(actor, state)) {
     const verb = { support: 'Support', oppose: 'Oppose', abstain: 'Abstain on' }[ballot.choice];
-    menu.set(['ballot', ballot.mootId, ballot.proposalKey, ballot.choice].join(':'), {
-      ...ballot, kind: 'ballot', label: verb + ' ' + ballot.title, target: 'hall', onSpot: true, remaining: 1,
+    const delivery = ballot.messenger ? [ballot.messenger, ballot.doorstep] : [];
+    menu.set(['ballot', ballot.mootId, ballot.proposalKey, ...delivery, ballot.choice].join(':'), {
+      ...ballot, kind: 'ballot', label: verb + ' ' + ballot.title, target: ballot.site ?? 'hall', onSpot: true, remaining: 1,
     });
   }
   if (menu.size) return menu;
@@ -774,13 +782,22 @@ function atBoundary(actor, state, records, pilot) {
   instruction.uses++;
   actor.action = { ...action, phase: 'travelling', choiceId: id,
     basis: { kind: 'standing', routine, trace: instruction.trace, since: instruction.since, ...(waited ? { waited } : {}) },
-    reason: 'Following a choice made earlier for this routine.' };
+    reason: routine === 'attend' ? 'Keeping my plan to attend the moot about ' + actor.agency.mootPlan.title + '.' :
+      'Following a choice made earlier for this routine.' };
+  if (routine === 'attend') actor.mootWeighed = state.world.moot.at;
   records?.push({ actorId: actor.id, minute, basis: 'standing', routine, traceId: instruction.trace, waited, action: brief(actor.action) });
 }
 
 // Starts an action the Decisions API chose, if the engine still offers it, and keeps the choice as
 // the standing instruction for the routine it answers. Returns null when it can no longer start.
 export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
+  // An answer handed to a messenger is a decision, not a change of activity.
+  // Rebuild the offer to check both people are still at the same door.
+  if (state.world.ballotRound && id.startsWith('ballot:')) {
+    const action = availableActions(actor, state).get(id);
+    const ballot = action?.messenger && civic.recordBallot(actor, state, action, { source: 'decisions', traceId: trace.id });
+    return ballot ? { action, waited: state.world.minute - action.doorstep, ballot } : null;
+  }
   if (actor.action.kind !== 'waiting') return null;
   const diagnostics = {};
   const menu = availableActions(actor, state, diagnostics), action = menu.get(id);
@@ -1413,6 +1430,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
       finishSongLead(actor, state, emit);
     } else if (action.kind === 'conversation') {
       if (action.walkStory) finishWalkStory(actor, state, emit);
+      else if (action.appeal) finishAppeal(actor, state, emit);
       else if (lifeVerbs.has(action.verb)) finishLifeConversation(actor, state, emit, missedConversation);
       else finishConversation(actor, state, emit);
     } else if (action.kind === 'inspect') {
@@ -1569,6 +1587,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     maybeCourt(actor, other, state, emit);
   }
   tickChildren(state, sky, emit);
+  if (world.ballotRound) civic.collectBallots(state, externalActions);
   lightHall(state, place(map, 'hall'), emit);
   rememberHall(world, place(map, 'hall'), actors);
   // Goals the record now settles are settled, and anything consequential calls for a review.

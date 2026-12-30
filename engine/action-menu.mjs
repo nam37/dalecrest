@@ -19,6 +19,7 @@ import { busyForVisits, companyVenue } from './visits.mjs';
 import { familiarSeat } from './customs.mjs';
 import { breakfastStillShort } from './households.mjs';
 import { ownTimeOffer } from './own-time.mjs';
+import { commitmentsOn } from './commitments.mjs';
 
 const TARGET_SIZE = 12;
 const VISIT_LIMIT = 4;
@@ -146,11 +147,15 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const protectedChoices = new Map();
   const protect = (id, reason) => { if (id && !protectedChoices.has(id)) protectedChoices.set(id, reason); };
   protect(rows.find(([, action]) => action.kind === 'civic' && action.verb === 'raise')?.[0], 'proposal');
+  const committed = commitmentsOn(state.world);
   for (const [id, action] of rows) {
     if (omitted.has(id)) continue;
     if (action.proposalKind === ALEHOUSE_MOTION || Object.hasOwn(alehouseJobs, action.job) || action.alehouseEvening) protect(id, 'alehouse_trial');
     if (action.job === shoePickupJob) protect(id, 'shoe_pickup');
     if (action.kind === 'civic' && action.verb === 'position') protect(id, 'position');
+    if (committed && (action.appeal || action.verb === 'planAttendance' || action.verb === 'cancelAttendance' ||
+        action.proposalKind === 'salt' || action.saltProject && state.world.projects.some(p =>
+          p.key === action.saltProject && p.backers?.includes(actor.id)))) protect(id, 'commitment');
     if (action.kind === 'ballot') protect(id, 'ballot');
     if (action.kind === 'review' || action.requestId || action.commitmentId || action.verb === 'ask' ||
         (action.verb === 'share' && action.fact?.kept && action.fact?.requestId)) protect(id, 'request');

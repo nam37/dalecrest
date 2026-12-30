@@ -39,6 +39,7 @@ function housingReport(state) {
     const days = daysWaiting(a, minute), delay = world.cooldown?.['cottage:' + a.id];
     const plan = work ? 'Under construction' : !uncovered.has(a) ? 'Vacancy or spare build available'
       : delay > minute ? 'Reconsider on ' + formatDate(delay, 'short')
+      : world.ballotRound?.agenda.some(matches) ? 'Ballots due by noon'
       : moot?.agenda?.some(matches) ? 'On the moot agenda'
       : !proposal ? 'Waiting for a proposal'
       : projects.length >= slots(actors) ? 'All crews committed'

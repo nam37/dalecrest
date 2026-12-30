@@ -73,6 +73,18 @@ test('resident aliases and references lead to the correct lifetime, with useful 
   assert.equal((await visit('/promises/missing', 'requests')).status, 404);
 });
 
+test('a morning round has a readable record with distinct rolls before the browser starts', async () => {
+  const row = { actors: [{ id: 'agnes', name: 'Agnes Reed' }, { id: 'mabel', name: 'Mabel Green' }],
+    minute: 2080, places: [], mootEvents: [], ballotRound: { id: 'moot-1140', at: 1140, end: 2160,
+      attendees: ['agnes'], quorum: 4, agenda: [{ key: 'well', title: 'a village well' }],
+      ballots: [{ actorId: 'mabel', proposalKey: 'well', via: 'messenger', choice: 'oppose', trace: { traceId: 'hidden-vote-detail' } }] } };
+  const { body } = await visit('/moots/moot-1140', 'record', [row]);
+  assert.match(body, /Collecting ballots until noon/);
+  assert.match(body, /<h2>At the hall<\/h2><p><a [^>]+>Agnes Reed<\/a><\/p>/);
+  assert.match(body, /<h2>By messenger<\/h2><p><a [^>]+>Mabel Green<\/a><\/p>/);
+  assert.ok(!body.includes('hidden-vote-detail'));
+});
+
 test('permanent directory, day and newspaper links are discoverable without running the app', async () => {
   const row = { living: [{ id: 'agnes', name: 'Agnes Reed' }], departed: [{ id: 'john', name: 'John Tree', minute: 100 }] };
   const directory = await visit('/residents', 'directory', [row]);

@@ -18,7 +18,7 @@ export const saltSettings = {
   },
   'Work and supplies': {
     start:['Earliest start (hour)',7,5,18],end:['Return by (hour)',19,9,22],
-    minFood:['Ready portions per adult before new work',1,0,10],
+    minFood:['Half-days of ready food before new work (0 disables)',1,0,10],
     woodFloor:['Firewood to leave untouched',10,0,200],
     capacity:['Salt storage (measures)',80,1,10000],
     target:['Stop gathering at this stock',48,1,10000],
