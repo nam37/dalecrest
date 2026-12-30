@@ -2,7 +2,8 @@ import { remember } from './civic.mjs';
 import { villageTime } from './calendar.mjs';
 import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen, reviewUpdate } from './request-review.mjs';
 import { agencyLevel } from './agency-mode.mjs';
-import { knownStores } from './observations.mjs';
+import { woodShortage } from './firewood.mjs';
+import { knownStores, knownWood } from './observations.mjs';
 import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
 import { BREAD_LOW, storeFact } from './storehouse.mjs';
@@ -14,7 +15,7 @@ import { craftAt, craftCustomer, craftItem, craftRequest, isCraftOrder, noteCraf
 import { breadCommodities, breadJobs, breadQuantity } from './commodities.mjs';
 
 const supplies = {
-  wood: { job: 'cut', terms: () => 'stack three bundles of firewood', low: breadCommodities.wood.low, units: 3 },
+  wood: { job: 'cut', terms: () => 'put in a shift stacking firewood', low: breadCommodities.wood.low, units: 2 },
   flour: { job: 'mill', terms: quantity => 'grind ' + breadQuantity('flour', quantity), low: breadCommodities.flour.low },
   grain: { job: 'harvest', terms: quantity => 'bring in ' + breadQuantity('grain', quantity), low: breadCommodities.grain.low },
   water: { job: 'draw', terms: () => 'fill four buckets at the well', low: 8, units: 4 },
@@ -235,9 +236,17 @@ export function conversationChoices(actor, state, menu) {
     Object.values(actor.told ?? {}).some(t => t[f.topic] === f.id)).map(f => f.id));
   // Yesterday's low count can be old news by now. A fresh request needs
   // evidence from the last day. Keep reports, replies and promises intact.
-  const shortages = facts.filter(fact => world.minute - fact.minute <= 1440).flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
+  const wood = knownWood(actor), plan = world.woodPlan;
+  const recruiting = actor.trade === 'cut' && plan && woodShortage(plan);
+  // Cutting records a personal tally. Asking for help can cite it, but a
+  // work story passed from neighbour to neighbour only reports the load.
+  const stack = actor.observations?.woodStack;
+  const evidence = recruiting && stack ? [...facts,
+    firsthand(actor, 'work', stack.minute, '', { stock: { wood: stack.wood } })] : facts;
+  const shortages = evidence.filter(fact => world.minute - fact.minute <= 1440).flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
     (spec.job !== 'mill' || world.supplies.grain >= breadJobs.mill.takes.grain) &&
-    (fact.topic === 'oven' ? fact[item] : fact.stock?.[item]) < spec.low).map(([item, spec]) => ({ fact, item, spec })));
+    (item !== 'wood' || ((wood?.minute ?? -1) <= fact.minute && (!plan || plan.minute <= fact.minute || woodShortage(plan)))) &&
+    (fact.topic === 'oven' ? fact[item] : fact.stock?.[item]) < (item === 'wood' && recruiting ? plan.kitchen * 2 : spec.low)).map(([item, spec]) => ({ fact, item, spec })));
   const requests = Object.values(actor.helpBook || {}).filter(r => world.minute <= r.due);
   for (const other of actors) {
     if (other.id === actor.id) continue;
@@ -274,7 +283,8 @@ export function conversationChoices(actor, state, menu) {
     if (receipt) offer('share', 'Tell ' + other.name + ' I completed the promised work to ' + receipt.terms,
       { fact: receipt.proof }, receipt.proof.id);
     for (const { fact, item, spec } of shortages) {
-      if ((!nearby && other.trade !== spec.job) || (tradeOnly.has(spec.job) && other.trade !== spec.job)) continue;
+      if (!(item === 'wood' && recruiting && nearby) &&
+          ((!nearby && other.trade !== spec.job) || (tradeOnly.has(spec.job) && other.trade !== spec.job))) continue;
       if (quiet && ((tradeOnly.has(spec.job) && actor.trade === spec.job && obstacle(actor, spec, world)) ||
           recentlyAsked(actor, item, fact, world.minute))) continue;
       if (requests.some(r => r.askerId === actor.id && r.item === item && requestIsOpen(r)) ||

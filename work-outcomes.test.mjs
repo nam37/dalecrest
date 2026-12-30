@@ -26,9 +26,9 @@ test('a helper remains attached to the actual wood shift across a saved village'
   const events = stepVillage(resumed, { externalActions: true, minutes: 4 });
   assert.deepEqual(events.filter(e => e.outcome).map(e => e.outcome), [{
     job: 'cut', site: 'wood', workerId: 'oswin', helperIds: ['edith'], status: 'completed',
-    stockDelta: { wood: 3 }, basis: 'standing', traceId: '18'
+    stockDelta: { wood: 6 }, basis: 'standing', traceId: '18'
   }]);
-  assert.equal(resumed.world.supplies.wood, 23);
+  assert.equal(resumed.world.supplies.wood, 26);
 });
 
 test('blocked and interrupted shifts record a factual cause once and consume nothing', () => {

@@ -53,6 +53,12 @@
 .welfare-grid { grid-template-columns: minmax(0, 1.26fr) minmax(0, 1fr); gap: 1rem; }
 .welfare-grid .card { min-width: 0; font-size: .91rem; }
 .welfare-grid .heading { align-items: center; }
+.welfare-wood { grid-column: 1 / -1; }
+.wood-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.wood-stats strong { display: block; color: var(--green); font: 600 1.45rem Georgia, serif; margin: .3rem 0; }
+.wood-stats p { color: var(--muted); font-size: .84rem; }
+.wood-week { margin-top: .85rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+.wood-low { margin-top: .8rem; color: #784d0d; }
 #welfare-views { display: flex; flex-wrap: wrap; gap: .28rem; margin-bottom: .35rem; }
 #welfare-views button { font-size: .84rem; font-weight: 600; background: transparent; border: none; padding: .43rem .62rem; color: var(--muted); }
 #welfare-views button:hover { background: #e4ede4; }
@@ -91,6 +97,7 @@
 }
 @media (max-width: 54rem) {
   .welfare-grid { grid-template-columns: minmax(0, 1fr); }
+  .wood-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #welfare-notices { flex-wrap: wrap; }
 }
 @media (max-width: 41rem) {
@@ -101,6 +108,8 @@
   .welfare-stats .card:first-child strong { grid-area: 2 / 1; margin: 0; }
   .welfare-stats .card:first-child p { text-align: right; }
   .welfare-grid .card { padding: .85rem; }
+  .wood-stats { gap: .85rem .55rem; }
+  .wood-stats strong { font-size: 1.22rem; }
   #welfare-views button { padding: .4rem .48rem; }
   #welfare-trials th, #welfare-trials td { white-space: normal; font-size: .8rem; overflow-wrap: normal; }
   .gate-row { grid-template-columns: 1fr 1fr auto; font-size: .82rem; }

@@ -209,7 +209,7 @@ test('only a chosen shift for the promise earns credit, and the requester can le
   assert.equal(o.action.basis.kind, 'fresh');
   assert.equal(Object.values(o.instructions || {}).some(i => i.trace === '5'), false);
   const events = complete(v, o), shift = events.find(e => e.outcome?.commitmentId);
-  assert.deepEqual(shift.outcome.stockDelta, { wood: 3 });
+  assert.deepEqual(shift.outcome.stockDelta, { wood: 6 });
   assert.equal(shift.outcome.traceId, '5');
   assert.equal(o.helpBook[request].status, 'kept');
   assert.equal(m.helpBook[request].status, 'accepted');
@@ -259,14 +259,14 @@ test('an ordinary shift leaves the request alone until a new count, then the req
   choose(v, o, 'work:cut:', '3');
   o.instructions = {};
   const cut = complete(v, o).find(e => e.outcome?.stockDelta?.wood);
-  assert.equal(cut.outcome.stockDelta.wood, 3);
+  assert.equal(cut.outcome.stockDelta.wood, 6);
   assert.equal(cut.outcome.commitmentId, undefined);
   assert.equal(m.helpBook[id].status, 'asked');
   assert.equal(body(v, m).input[0].content[0].data.helpRequests[0].reasonToReconsider, undefined);
   assert.ok(!options(v, m).some(k => k.startsWith('release:')));
   inspect(v);
   const news = body(v, m).input[0].content[0].data.helpRequests[0].reasonToReconsider;
-  assert.deepEqual([news.originalCount, news.observedReserve, news.witnessedBy], [0, 3, m.name]);
+  assert.deepEqual([news.originalCount, news.observedReserve, news.witnessedBy], [0, 6, m.name]);
   assert.equal(news.quantityAdded, undefined);
   assert.ok(!JSON.stringify(news).includes('Oswin'));
   const key = options(v, m).find(k => k.startsWith('release:oswin:'));
@@ -276,7 +276,7 @@ test('an ordinary shift leaves the request alone until a new count, then the req
   const keep = complete(v, m).find(e => e.outcome?.verb === 'retain');
   assert.deepEqual(keep.actorIds, ['mabel']);
   assert.equal(keep.outcome.traceId, '4');
-  assert.equal(keep.outcome.evidence.count, 3);
+  assert.equal(keep.outcome.evidence.count, 6);
   assert.equal(v.world.helpRequests[id].status, 'asked');
   assert.equal(o.helpBook[id].reviewedFact, undefined);
   assert.equal(body(v, m).input[0].content[0].data.helpRequests[0].reasonToReconsider.keptOpenOnThisEvidence, true);
@@ -306,7 +306,7 @@ test('retelling a work outcome preserves who stacked wood and gives no secret re
   choose(v, o, 'share:mabel:work-', '5');
   complete(v, o);
   const r = m.helpBook[id];
-  assert.deepEqual([r.update.observer, r.update.toldBy, r.update.added, r.update.learnedTrace], [edith.name, o.name, 3, '5']);
+  assert.deepEqual([r.update.observer, r.update.toldBy, r.update.added, r.update.learnedTrace], [edith.name, o.name, 6, '5']);
   assert.equal(r.update.count, undefined);
   assert.equal(m.observations.ovenStores.wood, 0);
   assert.ok(options(v, m).some(k => k.startsWith('retain:')));
@@ -347,6 +347,7 @@ test('deferring restores ordinary activities and an older account cannot reopen 
   complete(v, o);
   // Historical work memories recorded this exact outcome without a structured amount.
   delete o.observations.lastWork.produced;
+  o.observations.lastWork.text = o.name + ' stacked three bundles of dry wood.';
   choose(v, o, 'share:mabel:work-', '4');
   complete(v, o);
   assert.deepEqual(options(v, m).map(k => k.split(':')[0]).sort(), ['defer','release','retain']);

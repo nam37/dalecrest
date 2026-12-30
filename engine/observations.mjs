@@ -24,6 +24,17 @@ export function knownStores(actor) {
   return !own || heard?.minute > own.minute ? heard : own;
 }
 
+// A count at the coppice tells nothing about the flour at the oven.
+export function knownWood(actor) {
+  const oven = knownStores(actor);
+  let latest = oven && { minute: oven.minute, wood: oven.wood };
+  for (const row of [actor.observations?.woodStack, actor.reports?.work?.fact]) {
+    const wood = row?.wood ?? row?.stock?.wood;
+    if (wood != null && (!latest || row.minute >= latest.minute)) latest = { minute: row.minute, wood };
+  }
+  return latest;
+}
+
 export function atOven(actor, site) {
   return site?.kind === 'oven' && site.stage === 2 &&
     Math.hypot(actor.position.x - site.at[0], actor.position.y - site.at[1]) <= 0.05;

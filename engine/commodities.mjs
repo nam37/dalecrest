@@ -6,7 +6,7 @@ export const breadCommodities = {
   grain: { name: 'Barley', unit: 'measures', storage: 'barn', initial: 12, capacity: 160, granaryCapacity: 120, low: 6 },
   flour: { name: 'Flour', unit: 'measures', storage: 'oven', initial: 7, capacity: 34, granaryCapacity: 20, low: 3 },
   bread: { name: 'Bread', unit: 'loaves', storage: 'storehouse', initial: 12, capacity: 32, hungerRelief: 53, low: 6 },
-  wood: { name: 'Firewood', unit: 'bundles', storage: 'oven', initial: 11, capacity: 32, low: 3 }
+  wood: { name: 'Firewood', unit: 'bundles', storage: 'oven', initial: 11, capacity: 64, low: 3 }
 };
 
 // The oven is fired once per shift even when several batches fit.
@@ -105,7 +105,7 @@ export const brewAle = { site: 'alehouse', label: 'Brewing a small batch of ale'
   localOutput: { [aleCommodity.id]: aleCommodity.batchCups }, indoors: true };
 
 export const materialJobs = {
-  cut: { at: 'wood', label: 'Stacking firewood', duration: 78, makes: { wood: 3 }, result: 'stacked three bundles of dry wood' },
+  cut: { at: 'wood', label: 'Stacking firewood', duration: 78, makes: { wood: 6 }, variableOutput: true, result: 'stacked six bundles of dry wood' },
   weave: { at: 'home', label: 'Weaving linen', duration: 99, makes: { cloth: 1 }, result: 'finished a length of linen for the village' },
   mend: { at: 'hall', label: 'Mending the hall', duration: 84, makes: { repair: 2 }, result: 'repaired another section of the hall' },
   draw: { at: 'well', label: 'Drawing water', duration: 39, makes: { water: 4 }, result: 'filled four buckets at the well' },
@@ -117,7 +117,9 @@ export const materialJobs = {
 };
 
 export const householdSupplyJobs = {
-  fetchWood: { site: 'wood', label: 'Carrying firewood home', task: 'carrying firewood', duration: 26, takes: { wood: 3 }, makes: {} },
+  fetchWood: { site: 'wood', label: 'Carrying firewood home', task: 'carrying firewood', duration: 26, takes: { wood: 3 }, makes: {}, variableInputs: true },
+  deliverWood: { site: 'wood', label: 'Taking firewood to a neighbour', task: 'delivering firewood', duration: 26,
+    takes: { wood: 3 }, makes: {}, variableInputs: true },
   fetchBread: { site: 'storehouse', label: 'Drawing the household’s bread', task: 'drawing bread', duration: 12,
     takes: {}, makes: {}, reportInputs: { bread: 1 }, variableInputs: true },
   fetchPreserved: { site: 'storehouse', label: 'Bringing preserved food home', task: 'bringing food home', duration: 12,

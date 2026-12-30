@@ -12,7 +12,7 @@ export const SHOWN_MEMORIES = 4;
 export const SHOWN_GOALS = 2;
 const SETTLED = new Set(['met', 'missed', 'overtaken']);
 const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories', 'shoeWorn', 'songLeads', 'interestHistory', 'agency'];
-const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodHistory', 'foodRecovery', 'haps', 'nextHappeningId', 'gatherings', 'skillDefinitions', 'buildingPlan', 'fairPlan', 'fairSeasonPlan'];
+const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodHistory', 'woodPlan', 'foodRecovery', 'haps', 'nextHappeningId', 'gatherings', 'skillDefinitions', 'buildingPlan', 'fairPlan', 'fairSeasonPlan'];
 
 export function publicResident(actor, world) {
   const shown = { ...actor };

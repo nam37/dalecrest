@@ -1,7 +1,7 @@
 import { dateOf } from './calendar.mjs';
 import { craftCommodities, craftJobs } from './commodities.mjs';
 import { atBuilding } from './hall.mjs';
-import { knownStores } from './observations.mjs';
+import { knownWood } from './observations.mjs';
 import { place, route, walkingSpeed } from './roads.mjs';
 import { daylight } from './seasons.mjs';
 import { feastOf, repairLoss, tradeOpen } from './workday.mjs';
@@ -22,7 +22,7 @@ const record = (actor, at) => ({ id: actor.id, name: actor.name, at });
 // Residents cannot see the common woodpile remotely. Their latest count
 // guides an offer. Before spending the wood, check the real reserve.
 function supplied(actor, world, job, atWork = false) {
-  const wood = atWork ? world.supplies.wood : knownStores(actor)?.wood;
+  const wood = atWork ? world.supplies.wood : knownWood(actor)?.wood;
   return Object.entries(craftJobs[job].takes ?? {}).every(([key, n]) => key === 'wood'
     ? (wood == null && !atWork) || wood >= n + 6 : world.supplies[key] >= n);
 }

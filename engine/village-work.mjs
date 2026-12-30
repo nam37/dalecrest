@@ -144,7 +144,7 @@ export function ownWorkChoices(actor, state, offer, weary) {
   basketChoices(actor, state, offer, sky, weary);
   farmChoices(actor, state, offer, weary, daylight);
   craftChoices(actor, state, offer, sky, weary, daylight);
-  householdChoices(actor, { world, map }, offer, weary, world.hearthRate || 0);
+  householdChoices(actor, state, offer, weary);
   visitorChoices(actor, { world, map }, offer, weary);
   alehouseWorkChoices(actor, state, offer, weary);
 }

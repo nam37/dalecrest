@@ -315,6 +315,7 @@ export function finishAppeal(actor, state, emit) {
   const ids = [actor.id, friend.id], site = siteOf(actor, state.map);
   const reason = { well: 'Another well would bring water closer to home.', field: 'Another strip of barley could feed more households.',
     oven: 'A second oven could shorten the wait for bread.', granary: 'A granary would keep grain dry through winter.',
+    woodshed: 'Another covered stack would let us lay in an extra day of firewood before a frost.',
     cottage: 'Another roof would give a household a home.', allowance: 'Households could draw more bread each morning.' };
   const argument = position.position === 'support' ? news.claim.benefit || reason[p.kind] || 'They discussed the terms of the motion.' :
     news.claim.wood ? 'The timber might be needed elsewhere.' : 'The village has other needs to weigh.';
@@ -354,6 +355,7 @@ export function civicChoices(actor, state, menu) {
       localScore: p.localScore, reason: p.kind === ALEHOUSE_MOTION
         ? 'I have spent time at the alehouse and can volunteer to host. ' + termsText(terms({ ...p, by: actor.id })) + '.'
         : p.kind==='fair' ? 'We could agree to '+termsText(terms(p))+'.'
+        : p.kind === 'woodshed' ? 'I stacked wood beyond the shelter. Another day of winter cover would take ' + termsText(terms(p)) + '.'
         : p.clearing ? p.estimate + ' Clearing would take ' + termsText(terms(p)) + '.'
         : p.upgrade || p.saltWork ? 'The proposal calls for ' + termsText(terms(p)) + '.'
         : p.workshop ? 'I can ask the village for ' + termsText(terms(p)) + ' to build it.'

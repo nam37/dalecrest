@@ -143,6 +143,26 @@ test('the tally distinguishes opposition, abstention, an absent voter and an unr
   assert.deepEqual(state.world.moot, { at: 1440 + 19 * 60, tries: 1 });
 });
 
+test('a woodshed extension needs a vote, timber and labour without closing the coppice', () => {
+  const state = meeting('woodshed'), { world, actors, map } = state;
+  actors.slice(0, 4).forEach((_, i) => cast(state, i, 'support'));
+  const item = close(state).items[0];
+  assert.equal(item.status, 'agreed');
+  assert.equal(item.projectId, 'wood');
+  const site = place(map, item.projectId);
+  actors[0].action = { job: 'build', target: site.id, phase: 'working' };
+  world.supplies.wood = 8;
+  for (let shift = 0; shift < 8; shift++) {
+    assert.equal(world.woodshed, undefined);
+    labour(actors[0], state, () => {});
+    assert.equal(site.stage, 2);
+  }
+  assert.equal(world.supplies.wood, 4);
+  assert.equal(world.projects.length, 0);
+  assert.equal(world.woodshed.built, world.minute);
+  assert.equal(world.woodPlan.covered, 64 + world.woodPlan.severe);
+});
+
 test('an agreed well still costs wood, one bundle per shift, and increases capacity only when finished', () => {
   const state = meeting('well'), { world, actors } = state;
   actors.slice(0, 4).forEach((_, i) => cast(state, i, 'support'));

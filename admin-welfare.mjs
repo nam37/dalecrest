@@ -6,6 +6,9 @@ import { slots } from './engine/civic.mjs';
 import { VILLAGE_DAY_MINUTES as DAY, commodities, breadJobs, craftJobs, farmJobs, householdSupplyJobs, provisionJobs, wildFoodJobs } from './engine/commodities.mjs';
 import { customFoods } from './engine/custom-commodities.mjs';
 import { isFamilyCottage } from './engine/families.mjs';
+import { forecastHeating, hearths, reservePlan, WINTER_DAYS, WOODPILE_HOLDS, woodTrip } from './engine/firewood.mjs';
+import { dayTemp, fuelPerHearth } from './engine/seasons.mjs';
+import { restDay } from './engine/workday.mjs';
 import { householdHead, vacantCottages, waitingLodgers } from './engine/households.mjs';
 import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './engine/housing.mjs';
 import { hasHousingPlan, HOUSING_PATIENCE } from './engine/lives.mjs';
@@ -208,6 +211,55 @@ function historyReport(state, events, starts) {
     wait: mean([...settled.values()]), discouraged };
 }
 
+// The reserve asks how many whole severe days the existing stock could
+// cover, assuming someone carries fuel to a cottage before its pile runs out.
+// No private fuel can be sent back to the common oven or another household.
+function firewoodReport({ world, actors, map }, events) {
+  const plan = reservePlan(world, actors), homes = hearths(world, actors);
+  const shared = world.supplies.wood, cottages = homes.filter(h => h.cottage);
+  const piles = cottages.map(h => h.cottage.woodpile ?? 0);
+  const demand = days => days * plan.severe - piles.reduce((sum, n) => sum + Math.min(days, n), 0);
+  let days = 0;
+  while (days < WOODPILE_HOLDS && demand(days + 1) <= shared) days++;
+  if (days === WOODPILE_HOLDS) days += Math.floor((shared - demand(days)) / plan.severe);
+  const today = dayOf(world.minute), first = Math.max(0, today - 14);
+  const recent = { days: today - first, dawns: 0, cold: 0, cut: 0, gathered: 0, blocked: 0,
+    carried: 0, helped: 0, failed: 0 };
+  for (const { at, kind, outcome: o } of events) {
+    if (!o || at < first * DAY || at >= today * DAY) continue;
+    if (o.foodReserve) recent.dawns++;
+    if (o.hearths != null && o.lit != null) recent.cold += o.hearths - o.lit;
+    if (kind !== 'work') continue;
+    if (o.job === 'cut') {
+      if (o.status === 'blocked') recent.blocked++;
+      if (o.status === 'completed') {
+        recent.cut++;
+        recent.gathered += o.stockDelta?.wood ?? 0;
+      }
+    } else if (woodTrip(o.job)) {
+      if (o.status === 'blocked') recent.failed++;
+      if (o.status === 'completed') recent[o.job === 'deliverWood' ? 'helped' : 'carried']++;
+    }
+  }
+  const next = { private: 0, shared: 0, cooking: WINTER_DAYS * plan.kitchen, workdays: 0 };
+  const burn = forecastHeating(world, actors);
+  const dawn = today * DAY + 360 + (world.minute % DAY >= 360 ? DAY : 0);
+  for (let i = 0; i < WINTER_DAYS; i++) {
+    const minute = dawn + i * DAY;
+    const heat = burn(fuelPerHearth(dayTemp(minute, map.seed)));
+    next.private += heat.private;
+    next.shared += heat.shared;
+    if (!restDay(minute)) next.workdays++;
+  }
+  const low = cottages.filter(h => h.cottage.woodpile < 2).map(h => ({
+    name: h.residents[0].name, pile: h.cottage.woodpile,
+  }));
+  return { shared, covered: plan.covered, target: plan.target, private: plan.privateWood, homes: cottages.length,
+    ready: piles.filter(pile => pile >= WINTER_DAYS).length, low, calls: plan.calls.length,
+    days, goal: WINTER_DAYS, gap: Math.max(0, demand(WINTER_DAYS) - shared), severe: plan.severe,
+    kitchen: plan.kitchen, next, recent };
+}
+
 export function villageWelfare(state, events = [], starts = []) {
   const { actors, world } = state, { minute } = world;
   const history = historyReport(state, events, starts), housing = housingReport(state);
@@ -237,7 +289,7 @@ export function villageWelfare(state, events = [], starts = []) {
   return { minute, date: villageTime(minute), day: dateOf(minute).villageDay, adults: actors.length,
     children: Object.values(world.cottages ?? {}).reduce((n, c) => n + (c.children?.length ?? 0), 0),
     cold: world.coldHearths?.length ?? 0, stamina: average(actors, 'stamina'), morale: average(actors, 'morale'),
-    housing, food, arrival, history, watch };
+    housing, food, firewood: firewoodReport(state, events), arrival, history, watch };
 }
 
 export async function readWelfare(db) {
@@ -248,8 +300,8 @@ export async function readWelfare(db) {
   const minute = state.world.minute, from = firstDay(minute) * DAY;
   const { rows: events } = await db.query(`SELECT minute::int AS at, kind, actor_ids AS ids, outcome
     FROM dalecrest.events WHERE minute BETWEEN $1 AND $2 AND
-    (kind='arrival' OR (kind='work' AND outcome ? 'stockDelta') OR
-      outcome ?| ARRAY['foodReserve','meal','spoiled','larderSpoiled','housing','exploration','interruptedWalk']
+    (kind='arrival' OR (kind='work' AND (outcome ? 'stockDelta' OR outcome->>'job' IN ('cut','fetchWood','deliverWood'))) OR
+      outcome ?| ARRAY['hearths','foodReserve','meal','spoiled','larderSpoiled','housing','exploration','interruptedWalk']
       OR outcome->>'verb'='broken' OR outcome->>'life'='moved')
     ORDER BY minute,id`, [from, minute]);
   // Select only the last fresh decision's two readings per resident per day.

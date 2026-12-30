@@ -124,7 +124,9 @@ test('Hugh can make four different choices in the same afternoon while urgent ne
   const tryDay = (stamina, morale, needs) => {
     const village = structuredClone(base), hugh = village.actors.find(a => a.id === 'hugh');
     Object.assign(hugh, { stamina, morale });
-    Object.assign(hugh.needs, { hunger: 25, fatigue: 24, cold: 0, loneliness: 20, tedium: 30 }, needs);
+    // Leave a clear incentive to rest when depleted even without an
+    // extra summer wood errand in the afternoon's choices.
+    Object.assign(hugh.needs, { hunger: 25, fatigue: 30, cold: 0, loneliness: 20, tedium: 30 }, needs);
     stepVillage(village, { minutes: 1 });
     return hugh.action;
   };

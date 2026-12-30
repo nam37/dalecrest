@@ -1,6 +1,7 @@
 // A traveller eats from the day they arrive. Count only meals that can reach the
 // table in time, without changing the stock counts residents use for other decisions.
-import { BATCHES_PER_SHIFT, VILLAGE_DAY_MINUTES as DAY, breadJobs, leatherJobs, materialJobs, provisionJobs, wildFoodCommodities } from './commodities.mjs';
+import { BATCHES_PER_SHIFT, VILLAGE_DAY_MINUTES as DAY, breadJobs, leatherJobs, provisionJobs, wildFoodCommodities } from './commodities.mjs';
+import { forecastHeating, woodYield } from './firewood.mjs';
 import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute } from './nutrition.mjs';
 import { tooIll } from './lives.mjs';
 import { placesOf } from './roads.mjs';
@@ -47,6 +48,7 @@ export function recordArrivalFood(world, events) {
     if (type !== 'work' || outcome.status !== 'completed') continue;
     if (outcome.job === 'fish' && !outcome.salmonNet) add(row, 'casts', 1);
     for (const [item, amount] of Object.entries(outcome.stockDelta ?? {})) {
+      if (item === 'wood' && outcome.job !== 'cut') continue; // A returned load is not fresh fuel.
       if (amount > 0 && inputs.includes(item)) add(row, item === 'fish' && outcome.salmonNet ? 'salmon' : item, amount);
     }
   }
@@ -62,11 +64,17 @@ function recentFood(world) {
   const average = key => enough ? CREDIT * total(key) / count : 0;
   // Past spoilage remains in the journal. It no longer predicts lost deliveries.
   const rates = Object.fromEntries(inputs.map(item => [item, average(item)]));
+  // Cutting stops on days of rest. Apply the safety discount once, to the
+  // actual workday rate, including working days when nobody cut anything.
+  const workdays = complete.filter(row => !restDay(row.day * DAY));
+  const wood = enough && workdays.length
+    ? workdays.reduce((n, row) => n + (row.wood ?? 0), 0) / workdays.length : null;
+  rates.wood = CREDIT * (wood ?? 0);
   rates.salmon = average('salmon');
   // Count empty trips in the denominator for an ordinary cast.
   const casts = total('casts');
   const perCast = casts >= MIN_HISTORY ? Math.min(CREDIT * fish.makes.fish, rates.fish * count / casts) : 0;
-  return { count, rates, perCast, complete,
+  return { count, rates, perCast, wood,
     shortage: rows.some(row => row.day >= day - 2 && row.shortage) };
 }
 
@@ -101,10 +109,8 @@ function forecast(state, recent, reserve, { traveller = true, fishing = 1, salmo
   const hall = sites('hall').length > 0, wood = sites('wood').length > 0, bank = sites('fishing').length > 0;
   const garden = sites('garden').length > 0, orchard = sites('orchard').length > 0;
   const patches = placesOf(map, 'wildPatch').filter(site => wildFoods.includes(site.crop));
-  const homes = new Set(actors.map(a => a.home));
-  if (traveller) homes.add('hall');
-  const hearths = homes.size;
   const dailyAdults = temp => (actors.length + Number(traveller)) * DAY * hungerPerMinute(chill(temp));
+  const heat = forecastHeating(world, actors, traveller);
   const children = reserve.dailyNeed - dailyAdults(dayTemp(minute, map.seed));
   const days = farm?.days ?? daysToHarvest(minute) + MARGIN;
   const { rates } = recent;
@@ -130,7 +136,10 @@ function forecast(state, recent, reserve, { traveller = true, fishing = 1, salmo
       picked[item] += amount;
       produce += amount * HUNGER[item];
     }
-    return { need: children + dailyAdults(temp), fuel: hearths * fuelPerHearth(temp), work: !restDay(when),
+    // Today's dawn may already have charged the households.
+    const dawn = !farm && minute % DAY >= 360 ? when + DAY : when;
+    const fuel = heat(fuelPerHearth(dayTemp(dawn, map.seed) - cooling)).shared;
+    return { need: children + dailyAdults(temp), fuel, load: woodYield(sky), work: !restDay(when),
       grain: farm ? ripeningOn(when, map.seed, sky) : Math.min(rates.grain, fields * ripeningOn(when, map.seed, sky)),
       produce: farm ? produce * farm.yield + farm.pick(when) : produce,
       fishing: bank && sky.snow < 0.55, salmon: salmon && salmonSeason(when) ? rates.salmon : 0 };
@@ -149,9 +158,13 @@ function forecast(state, recent, reserve, { traveller = true, fishing = 1, salmo
       const extra = job => i > 0 && job === trade ? CREDIT : 0;
       if (farm) grain += farm.reap(i + 1, day, capacity.grain - grain);
       if (day.work) {
-        if (wood) fuel = Math.min(capacity.wood, fuel + (farm
-          ? farm.cutters * 4 * materialJobs.cut.makes.wood : Math.min(rates.wood, able.length * materialJobs.cut.makes.wood))
-          + extra('cut') * materialJobs.cut.makes.wood);
+        if (wood) {
+          const gathered = (farm ? farm.cutters * 4 * day.load : Math.min(rates.wood, able.length * day.load))
+            + extra('cut') * day.load;
+          // Do not discard an existing outdoor stack. No speculative gathering
+          // beyond the planned space once it is stocked.
+          fuel += Math.min(nonNegative(capacity.wood - fuel), gathered);
+        }
         if (!farm) grain = Math.min(capacity.grain, grain + Math.min(day.grain, able.length * breadJobs.harvest.maximumOutput.grain));
         const ground = batches(mills, millers + extra('mill'), mill.makes.flour,
           Math.floor(Math.min(grain / mill.takes.grain, (capacity.flour - flour) / mill.makes.flour)));
@@ -234,13 +247,7 @@ export function currentFood(state, extraAdults = 0) {
 export function foodOutlook(state) {
   const recent = recentFood(state.world);
   const current = currentFood(state), enlarged = currentFood(state, 1);
-  // Only Welfare varies the wood assumption. The entry check keeps the same
-  // half credit for all deliveries and estimates no cutting on days of rest.
-  const workdays = recent.complete.filter(row => !restDay(row.day * DAY));
-  const firewood = recent.count >= MIN_HISTORY && workdays.length ? {
-    cautious: recent.rates.wood,
-    observed: workdays.reduce((sum, row) => sum + (row.wood ?? 0), 0) / workdays.length,
-  } : null;
+  const firewood = recent.wood == null ? null : { cautious: recent.rates.wood, observed: recent.wood };
   const trial = (options = {}, history = recent) => forecast(state, history, options.traveller ? enlarged : current,
     { outlook: true, traveller: false, ...options })();
   return {

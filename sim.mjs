@@ -25,7 +25,8 @@ import * as standing from './engine/standing.mjs';
 import { agencyLevel, configureAgency } from './engine/agency-mode.mjs';
 import { hasOutlook, outlookDay, rememberMoment } from './engine/personal-recall.mjs';
 import { recordHunger } from './engine/own-time.mjs';
-import { atOven, BATCH_COUNT, inspectOven, observeGrain } from './engine/observations.mjs';
+import { atOven, BATCH_COUNT, inspectOven, knownWood, observeGrain } from './engine/observations.mjs';
+import { cuttingOffer, postWoodPlan, reservePlan, stackWood, WOODPILE_HOLDS, woodTrip, woodYield } from './engine/firewood.mjs';
 import { requestIsOpen } from './engine/request-review.mjs';
 import { appointReporter, reportingGoal, offerReporting, takeFieldNotes } from './engine/reporting.mjs';
 import { finishSongSession, offerSongwriting, prepareSongwriter, songwritingWindow } from './engine/songwriting.mjs';
@@ -196,6 +197,8 @@ function normalize({ world, actors, map }) {
   normalizeAllowance({ world, actors });
   normalizeBuildings({ world, map });
   prepareChildren({ world, actors, map });
+  if (!world.woodPlan) world.capacity.wood = Math.max(world.capacity.wood ?? 0,
+    world.supplies.wood, reservePlan(world, actors).covered);
   syncCobblerBench({ actors, map });
 }
 
@@ -273,6 +276,7 @@ function stockObstacle(world, job, allowUnknown = false) {
     if (!(world.supplies[item] >= quantity)) return 'there was too little ' + item + ' in store';
   }
   for (const [item, quantity] of Object.entries(job.makes)) {
+    if (item === 'wood') continue; // A finished load can be stacked outside.
     if (allowUnknown && world.supplies[item] == null) continue;
     if (!(world.supplies[item] <= world.capacity[item] - quantity)) return 'there was too little room in store for ' + item;
   }
@@ -342,6 +346,11 @@ function jobCandidate(actor, key, state, perceived, daylight) {
       (!atOven(actor, place(state.map, site)) && perceived.minute - counted.minute >= BAKE_FROM_COUNT))) {
     return { status: 'oven_check', note: 'I need to go to the oven and check its flour and firewood before I can bake.' };
   }
+  if (key === 'cut') {
+    const plan = cuttingOffer(actor, state, knownWood(actor));
+    if (!plan) return { status: 'stocks', note: 'The planned firewood is stacked or being cut.' };
+    return { status: 'available', site, plan };
+  }
   return { status: 'available', site };
 }
 
@@ -357,6 +366,10 @@ function jobOptions(actor, state, perceived, allFeasible, diagnostics) {
     const candidate = jobCandidate(actor, key, state, perceived, light);
     if (diagnostics && key === actor.trade) diagnostics.ownTrade = candidate;
     if (candidate.status !== 'available') continue;
+    if (candidate.plan) {
+      options.push({ key, site: candidate.site, ...candidate.plan });
+      continue;
+    }
     const material = Object.keys(job.makes)[0];
     const amount = perceived.supplies[material];
     const shortage = amount == null ? 0.5 : 1 - amount / perceived.capacity[material];
@@ -390,6 +403,7 @@ function choose(actor, state, menu, diagnostics) {
       const id = [kind, extra.job || extra.friendId || extra.meal || extra.songTask || (extra.feast && 'feast') ||
         (extra.alehouseEvening && 'hostedEvening') || (extra.company && 'company'), target,
         extra.job === cobblerJob || Object.hasOwn(craftJobs, extra.job) ? extra.commitmentId : extra.commodity,
+        extra.woodHome,
         extra.farm && [extra.catalogTask, extra.farm.key, 'r' + extra.farm.revision].join(':'),
         extra.salmonNet && 'net', extra.largeCure && 'four'].filter(Boolean).join(':');
       menu.set(id, { kind, label, target, remaining: duration, ...extra });
@@ -405,8 +419,9 @@ function choose(actor, state, menu, diagnostics) {
   }
   const seen = actor.observations?.ovenStores, hearth = actor.observations?.hearth;
   const known = knownStores(actor);
-  const bare = hearth && !hearth.lit && !world.cottages?.[actor.home] && hearth.minute > (known?.minute ?? -1);
-  const perceived = { ...world, supplies: { ...world.supplies, flour: known?.flour, wood: bare ? 0 : known?.wood } };
+  const wood = knownWood(actor);
+  const bare = hearth && !hearth.lit && !world.cottages?.[actor.home] && hearth.minute > (wood?.minute ?? -1);
+  const perceived = { ...world, supplies: { ...world.supplies, flour: known?.flour, wood: bare ? 0 : wood?.wood } };
   const jobsHere = jobOptions(actor, state, perceived, Boolean(menu), diagnostics);
   const duty = actor.traits.includes('steadfast') ? 5 : 0;
   const weary = (night ? 48 : 0) + Math.max(0, fatigue - 65);
@@ -419,13 +434,16 @@ function choose(actor, state, menu, diagnostics) {
     const material = Object.keys(spec.makes)[0];
     const reason = perceived.supplies[material] == null ? 'I can put in a shift at the ' + spec.at + '.'
       : 'The last known reserve of ' + material + ' was ' + perceived.supplies[material] + ' units.';
-    offer('work', spec.label, job.site, spec.duration, job.score + duty - weary, reason, { job: job.key });
+    offer('work', job.label ?? spec.label, job.site, spec.duration, job.score + duty - weary, reason,
+      { job: job.key, ...(job.short && { urgentWood: true }) });
   }
   if (!ill) {
     const offerWork = (job, target, score, reason, extra = {}) => {
       const spec = shiftSpec(actor, world, { job, ...extra });
       if (extra.catalogTask === 'preserveCatalogFood' && world.supplies[extra.commodity] - cropReserve(world,extra.commodity) < 2) return;
-      if (menu ? stockObstacle(perceived, spec, true) : stockObstacle(world, spec)) return;
+      // The posted round already accounts for hand loads. A stale oven count
+      // must not keep a household from answering it.
+      if (!woodTrip(job) && (menu ? stockObstacle(perceived, spec, true) : stockObstacle(world, spec))) return;
       if ((job === 'trade' || extra.catalogTask) && spec.makes.preserved && shelfReservations(world) &&
           spec.makes.preserved > preservedRoom(state, true)) return;
       const { label = spec.label, duration = spec.duration, ...details } = extra;
@@ -921,21 +939,33 @@ function fuelHearths({ world, actors, map }) {
   return { taken, cold: world.coldHearths, hearths: homes.length, lit };
 }
 
-// Snow makes poor woodcutting: what lies under it is wet, and less comes home dry enough to burn.
-const snowedWood = [null,
-  { makes: { wood: 1 }, result: 'dug one bundle of dry wood out from under the snow' },
-  { makes: { wood: 2 }, result: 'stacked two bundles of wood, the rest too wet with snow to burn' }];
+// Dry yield is measured when the shift finishes, even across a weather change.
+const snowedWood = {
+  2: { makes: { wood: 2 }, result: 'dug two bundles of dry wood out from under the snow' },
+  4: { makes: { wood: 4 }, result: 'stacked four bundles of wood, the rest too wet with snow to burn' },
+};
 
 function finishShift(actor, state, emit, sky) {
   const { world } = state;
   if (actor.action.carrying) return deliver(actor, state, emit);
   const { job: key, target } = actor.action;
-  const minute = world.minute, dry = key !== 'cut' ? 3 : sky.lying > 0.5 ? 1 : sky.snow || sky.lying > 0.1 ? 2 : 3;
+  const minute = world.minute, dry = key === 'cut' ? woodYield(sky) : null;
   const item = catalogWork(world, actor.action);
   let spec = shiftSpec(actor, world, actor.action);
   if (!spec) return endShiftEarly(actor, state, emit, 'blocked', 'the work was no longer available');
   // A bread draw takes what is due to the household, settled now.
   if (key === 'fetchBread') spec = { ...spec, takes: breadDraw(actor, world) };
+  if (woodTrip(key)) {
+    const home = actor.action.woodHome ?? actor.home, c = world.cottages[home];
+    const room = c && !c.lodging ? WOODPILE_HOLDS - c.woodpile : 0;
+    const n = Math.min(room, actor.action.woodLoad ?? spec.takes.wood, world.supplies.wood);
+    if (n <= 0 || !state.actors.some(a => a.home === home)) {
+      postWoodPlan(state);
+      return endShiftEarly(actor, state, emit, 'blocked', !world.supplies.wood
+        ? 'there was too little wood in store' : 'the cottage no longer needed the load');
+    }
+    spec = { ...spec, takes: { wood: n } };
+  }
   const drawnFood = drawnItem(actor.action);
   if (drawnFood) spec = { ...spec, takes: { [drawnFood]: foodDraw(actor, world, drawnFood) } };
   // On heating days a second batch can use the hall fire while it is hot.
@@ -952,7 +982,7 @@ function finishShift(actor, state, emit, sky) {
     spec = { ...spec, takes: { ...spec.takes, juniper: juniperSeasoning.quantity }, result: spec.result + ' and seasoned it with juniper' };
   }
   const changes = key === wildForageJob && !item && !actor.action.farm ? finishWildForage(actor, state, emit)
-    : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
+    : snowedWood[dry] ?? outingResult(actor, state, sky);
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
   if(key===wildForageJob&&world.saltPlan?.enabled)noticeBrine(actor,state,emit);
   if (!feastBake) job = fillShift(key, job, state, target);
@@ -996,7 +1026,8 @@ function finishShift(actor, state, emit, sky) {
   for (const [item, quantity] of Object.entries(job.makes)) {
     if (store?.stage === 2 && (job.delivery || STORED.includes(item)) && quantity > 0) carried[item] = quantity;
     else {
-      addStock(world, item, quantity, origins);
+      if (item === 'wood') stackWood(world, quantity);
+      else addStock(world, item, quantity, origins);
       stockDelta[item] = (stockDelta[item] || 0) + quantity;
     }
   }
@@ -1006,9 +1037,22 @@ function finishShift(actor, state, emit, sky) {
   if (actor.action.farm) finishPlot(state,actor.action);
   actor.lastJob = minute;
   if (actor.lastWorkDay !== Math.floor(minute / 1440)) { actor.daysWorked++; actor.lastWorkDay = Math.floor(minute / 1440); }
+  if (key === 'cut' || woodTrip(key)) {
+    (actor.observations ??= {}).woodStack = { minute, wood: world.supplies.wood };
+    if (key === 'deliverWood') {
+      const load = { wood: job.takes.wood };
+      recordWork(actor, minute, emit, actor.name + ' collected firewood for a neighbour.', 'produced', stockDelta);
+      Object.assign(actor.action, { phase: 'travelling', workedAt: target, target: actor.action.woodHome,
+        carrying: load, remaining: 1 });
+      delete actor.action.path;
+      postWoodPlan(state);
+      return;
+    }
+  }
   let result = key === 'keep' ? keepShelves(actor, world, state.actors)
     : Object.hasOwn(breadJobs, key) ? breadWorkResult(key, job)
       : finishVillageWork(actor, state, job) || finishForageShift(actor, world, job.result);
+  if (key === 'cut' || key === 'fetchWood') postWoodPlan(state);
   if (drawnFood && drawnFood !== 'preserved') cottage.lastLarderFill = minute;
   if (jar) {
     cottage.jar.last = minute;
@@ -1068,12 +1112,13 @@ function settleShift(actor, state, emit, text, stockDelta, key, delivery, basket
   observeGrain(actor, state, key);
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
-  if (key !== 'keep') noteWork(actor, world, text, stockDelta);
+  // A neighbour returning spare wood has moved it, not gathered it afresh.
+  if (key !== 'keep') noteWork(actor, world, text, key === 'deliverWood' ? {} : stockDelta);
   if (actor.action.commitmentId) settleHelp(actor, state, stockDelta, emit);
   if (key === shoeJob || key === shoePickupJob) settleShoeWork(actor, state, emit);
 }
 
-const GOODS = { cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
+const GOODS = { wood: ['bundle of firewood', 'bundles of firewood'], cloth: ['length of linen', 'lengths of linen'], preserved: ['portion', 'portions'], leather: ['piece of leather', 'pieces of leather'],
   willow: ['bundle of willow rods', 'bundles of willow rods'],
   fleece: ['bundle of fleece', 'bundles of fleece'], yarn: ['skein of yarn', 'skeins of yarn'],
   clay: ['lump of clay', 'lumps of clay'], candles: ['candle', 'candles'], wax: ['cake of beeswax', 'cakes of beeswax'],
@@ -1089,7 +1134,13 @@ function failDelivery(actor, state, emit, reason) {
   const { action } = actor;
   const delivery = { site: action.target, undelivered: action.carrying };
   const text = actor.name + ' could not deliver ' + (action.parcel ? 'the ' + action.parcel : goodsWords(action.carrying)) + ' because ' + reason + '.';
-  recordWork(actor, state.world.minute, emit, text, 'blocked', {}, { reason, delivery });
+  const returned = {};
+  if (action.job === 'deliverWood') {
+    returned.wood = action.carrying.wood;
+    stackWood(state.world, returned.wood);
+    postWoodPlan(state);
+  }
+  recordWork(actor, state.world.minute, emit, text, 'blocked', returned, { reason, delivery });
   delete action.carrying;
   delete action.foodOrigins;
   action.remaining = 0;
@@ -1104,6 +1155,22 @@ function deliver(actor, state, emit) {
     action.remaining = 1;
     delete action.path;
     return;
+  }
+  if (action.job === 'deliverWood') {
+    const c = world.cottages?.[at.id], resident = state.actors.find(a => a.home === at.id);
+    if (!c || c.lodging || !resident) return failDelivery(actor, state, emit, 'the household had moved');
+    const n = Math.max(0, Math.min(action.carrying.wood, WOODPILE_HOLDS - c.woodpile));
+    if (!n) return failDelivery(actor, state, emit, 'the cottage already had enough wood');
+    const spare = action.carrying.wood - n;
+    if (spare) stackWood(world, spare);
+    c.woodpile += n;
+    delete action.carrying;
+    action.remaining = 0;
+    postWoodPlan(state);
+    const text = actor.name + ' brought ' + goodsWords({ wood: n }) + ' to ' + resident.name + '’s cottage.';
+    memory(resident, world.minute, text, [resident.id, actor.id], 'social');
+    warm(resident, actor.id, 2, world.minute, text);
+    return settleShift(actor, state, emit, text, spare ? { wood: spare } : {}, action.job, { site: at.id, wood: n });
   }
   if (action.parcel) {
     const delivered = deliverCraft(actor, state);
@@ -1236,6 +1303,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
   if ((world.happeningsUntil != null && minute >= world.happeningsUntil && world.happenings) ||
       (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
+  if (!world.woodPlan) postWoodPlan(state);
   refillRecoveredFood(state);
   tickSalmon(world, emit);
   if(world.salt?.inTransit)checkSaltLoads(state,emit);
@@ -1261,6 +1329,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     dawnPets(state, emit);
     feedOxen(world);
     const burned = fuelHearths(state);
+    postWoodPlan(state);
     issueAllowance(state);
     const commonUsed = Object.fromEntries(Object.entries(before).filter(([id, amount]) => amount > world.supplies[id])
       .map(([id, amount]) => [id, amount - world.supplies[id]]));
@@ -1588,6 +1657,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
   }
   // Each minute's entries are judged as they happen, so the record is the same however the clock is stepped.
   const recent = events.slice(first);
+  if (recent.some(event => event.outcome?.chore === 'kindling')) postWoodPlan(state);
   recordArrivalFood(world, recent);
   noteExperiences(actors, minute, recent);
   if (agencyLevel(world) >= 2 && recent.length) for (const a of actors) rememberMoment(a, minute);

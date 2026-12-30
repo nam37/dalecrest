@@ -9,12 +9,11 @@ import { cropReserve } from './agriculture.mjs';
 import { place } from './roads.mjs';
 import { ageOf, dateOf } from './calendar.mjs';
 import { catalogFor, skillsOn } from './skills.mjs';
-import { growing } from './stores.mjs';
-import { restDay } from './workday.mjs';
+import { offerWood, WOODPILE_HOLDS, woodTrip } from './firewood.mjs';
 import { commodities, householdSupplyJobs, wildFoodJobs } from './commodities.mjs';
 
 export { LARDER_HOLDS };
-export const WOODPILE_HOLDS = 9;
+export { WOODPILE_HOLDS };
 
 export function sweepCottage(cottage, minute) {
   cottage.sweepDue = minute + 3 * 1440;
@@ -28,7 +27,6 @@ export const householdJobs = {
   fetchHazelnuts: wildFoodJobs.fetchHazelnuts,
 };
 export const foodDrawJobs = { fetchPreserved: 'preserved', fetchPeas: 'peas', fetchApples: 'apples', fetchBilberries: 'bilberries', fetchHazelnuts: 'hazelnuts' };
-const woodDraw = householdJobs.fetchWood.takes.wood;
 // The loaves a bread draw would take now.
 export const breadDraw = (actor, world) => ({ bread: Math.max(1, drawable(actor, world)) });
 
@@ -120,22 +118,11 @@ export function waitingLodgers(state) {
 // Days a woodpile lasts at a day's burn. A pile in mild weather lasts as long as it likes.
 export const pileDays = (cottage, rate) => rate > 0 ? cottage.woodpile / rate : Infinity;
 
-// What a resident can do for their own household. `rate` is what a hearth burns today.
-export function householdChoices(actor, { world, map }, offer, weary, rate) {
+export function householdChoices(actor, state, offer, weary) {
+  const { world, map } = state;
+  offerWood(actor, state, offer, weary);
   const cottage = world.cottages?.[actor.home];
   if (!cottage) return;
-  const days = pileDays(cottage, rate);
-  // Whether the village woodpile or the oven has enough is the caller's to judge, by what this resident knows.
-  // Winter hearths often use their third bundle on the very same dawn.
-  // On days the coppice is closed, leave the common pile for cooking.
-  // A family with less than a load at home can still make the trip.
-  const topUp = cottage.woodpile < woodDraw || growing(world.minute) || !restDay(world.minute);
-  if (topUp && !cottage.lodging && cottage.woodpile <= WOODPILE_HOLDS - woodDraw) {
-    const want = rate > 0 ? (days < 1 ? 62 : days < 3 ? 46 : 24) : 12;
-    offer('fetchWood', 'wood', want - weary,
-      rate > 0 ? 'The woodpile at home holds ' + count(cottage.woodpile) + ', about ' + Math.floor(days) + ' days at this cold.'
-        : 'The woodpile at home holds ' + count(cottage.woodpile) + '. A pile laid in now will see the house into the cold.');
-  }
   // A household with children lays in their bread before morning. Anyone else draws it when they eat.
   const kids = eatingChildren(cottage, world.minute);
   if (map && storehouseOf(map) && cottage.larder < kids + 1 && drawable(actor, world) >= 1) {
@@ -168,12 +155,10 @@ export function householdChoices(actor, { world, map }, offer, weary, rate) {
   }
 }
 
-const count = n => n === 1 ? 'one bundle' : (Math.floor(n * 10) / 10) + ' bundles';
-
 export function householdObstacle(actor, world) {
-  const { job } = actor.action, cottage = world.cottages?.[actor.home];
+  const { job, woodHome } = actor.action, cottage = world.cottages?.[woodHome ?? actor.home];
   if (!cottage) return 'there was no house of their own to carry it to';
-  if (job === 'fetchWood' && cottage.woodpile > WOODPILE_HOLDS - woodDraw) return 'the woodpile at home was already full';
+  if (woodTrip(job) && (cottage.lodging || cottage.woodpile >= WOODPILE_HOLDS)) return 'there was no longer a need for wood at the cottage';
   if (job === 'fetchBread') {
     if (cottage.larder >= LARDER_HOLDS) return 'the larder at home was already full';
     if (drawable(actor, world) < 1) return world.supplies.bread < 1 ? 'the shelves at the storehouse were bare' : 'nothing more was due to the household today';
@@ -192,7 +177,7 @@ export function finishHousehold(actor, world, taken) {
   const { job } = actor.action, cottage = world.cottages[actor.home];
   if (job === 'fetchWood') {
     cottage.woodpile += taken.wood;
-    return 'carried three bundles of firewood home from the village woodpile';
+    return 'carried ' + taken.wood + (taken.wood === 1 ? ' bundle' : ' bundles') + ' of firewood home from the village woodpile';
   }
   if (job === 'fetchBread') {
     // The loaves left the shelves with the shift's stock change. They go into the larder here.

@@ -3,6 +3,7 @@
 // storm strips a roof or flattens standing barley. A neighbour's cattle stray into a ripe field and
 // eat it until someone drives them out. All of it is decided at dawn by the village's own seeded
 // random state, so a stored village meets the same weather and the same visitors on replay.
+import { stackWood } from './firewood.mjs';
 import { dateOf } from './calendar.mjs';
 import { place, placesOf } from './roads.mjs';
 import { buildingName } from './workday.mjs';
@@ -65,12 +66,8 @@ function storm(state, emit, roll) {
     world.fields[f.id] -= lost;
     parts.push('laid flat ' + lost + ' measures of standing barley in ' + f.name);
   }
-  const windfall = Math.min(3, (world.capacity.wood || 0) - world.supplies.wood);
-  if (windfall > 0) {
-    world.supplies.wood += windfall;
-    parts.push('brought down enough deadwood in the coppice for ' + windfall + ' bundles');
-  }
-  if (!parts.length) return;
+  stackWood(world, 3);
+  parts.push('brought down enough deadwood in the coppice for 3 bundles');
   emit('storm', 'A storm in the night ' + parts.join(', ') .replace(/, ([^,]*)$/, ', and $1') + '.', [], { struck: struck?.id ?? null }, struck?.id || 'green');
 }
 

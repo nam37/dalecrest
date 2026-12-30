@@ -68,7 +68,7 @@ export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
   const note = action.leadNote ? 'Field note “' + action.leadNote + '” ' : '';
-  if (action.verb === 'raise' && (action.clearing || [ALEHOUSE_MOTION, 'cottage', 'workshop', 'upgrade', 'fair', 'salt'].includes(action.proposalKind))) return action.label + '. ' + action.reason;
+  if (action.verb === 'raise' && (action.clearing || [ALEHOUSE_MOTION, 'cottage', 'woodshed', 'workshop', 'upgrade', 'fair', 'salt'].includes(action.proposalKind))) return action.label + '. ' + action.reason;
   if (action.farm) {
     const { spec, crop, quantity } = action.farm;
     const cost = Object.entries(spec.takes).map(([item,n]) => n + ' ' + item);
@@ -153,6 +153,11 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     ...(weather && { weather }), ...(restDay(world.minute) && { dayOfRest: restDay(world.minute) }),
     ...visitorContext(actor, world, names), ...happeningsContext(actor, world, audit), ...(pastimes && pastimeContext(actor, world, menu)), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
     ...(hearth && world.minute - hearth.minute < 1440 && !hearth.lit && { ownHearth: world.cottages?.[actor.home] ? 'Cold since this morning: the woodpile at home ran out.' : 'Cold since this morning: there was no firewood left in the common store for the hall.' }),
+    ...(actor.trade === 'cut' && world.woodPlan && [...menu.values()].some(a => a.job === 'cut' || a.job === 'deliverWood') && {
+      coppice: { lastTally: world.woodPlan.shared, minutesAgo: world.minute - world.woodPlan.minute,
+        aim: world.woodPlan.target, winter: world.woodPlan.stocking, tomorrowClosed: world.woodPlan.beforeRest,
+        householdsAsking: world.woodPlan.calls.length },
+    }),
     lastOvenCheck: recalledOvenStores(actor, world.minute), recentMemories: (recalled ?? recalledFor(actor, world, [], audit)).map(m => villageTime(m.minute) + ': ' + m.text)
   };
   const p = activePursuit(actor, world);

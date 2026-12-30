@@ -29,7 +29,7 @@ const SUPPER = ['cookFish', 'cookMeat', 'cookMutton', 'dressGame'];
 const BREAKFAST = ['fetchPreserved', 'cureFish', 'smokeMeat', 'smokeMutton'];
 const OUTINGS = ['fish', 'hunt', 'mendPole'];
 const FULL_MEALS = new Set(['draw', 'larder', 'homePreserved', 'cooked', 'preserved', 'travel']);
-const FOOD_WORK = new Set([...SUPPER, ...BREAKFAST, ...OUTINGS, 'cut', 'fetchWood', 'harvest', 'draw']);
+const FOOD_WORK = new Set([...SUPPER, ...BREAKFAST, ...OUTINGS, 'cut', 'fetchWood', 'deliverWood', 'harvest', 'draw']);
 
 export function restockingPreference(actor, world, feasible) {
   const goals = activeGoals(actor);
@@ -174,6 +174,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     if (action.preparedMealNearby) protect(id, 'nearby_prepared_meal');
     if (action.job === 'fetchPreserved' || action.householdBreakfast) protect(id, 'household_breakfast');
     if (action.seasonalFood) protect(id, 'seasonal_food');
+    if (action.urgentWood) protect(id, 'winter_hearth');
     if (action.wildForage || action.scoutingFishing || action.salmonNet) protect(id, 'foraging_outing');
     if (action.largeCure) protect(id, 'winter_supplies');
     if (action.kind === 'rest' && (isNight(minute) || tooIll(actor) ||

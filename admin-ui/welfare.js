@@ -94,7 +94,7 @@ function forecast({ food }) {
   trials.replaceChildren(table('Food reserve scenarios', ['Scenario', 'Low', 'Low date', 'Below 1 day'], values));
   if (food.firewood) {
     const { cautious, observed } = food.firewood;
-    trials.append(el('p', 'The cautious forecast uses half the average daily deliveries. Recent firewood changes only the wood supply, from '
+    trials.append(el('p', 'The cautious forecast counts half the wood gathered per workday. Recent firewood changes only this rate, from '
       + decimal(cautious) + ' to ' + decimal(observed) + ' bundles per workday.', 'welfare-note'));
   }
   if (food.barn) {
@@ -129,6 +129,52 @@ function forecast({ food }) {
 
 const trades = { harvest: 'Field hand', mill: 'Miller', bake: 'Baker', cut: 'Woodcutter', weave: 'Weaver',
   mend: 'Carpenter', draw: 'Water carrier', fish: 'Fisher' };
+function firewood({ firewood: w, cold, food }) {
+  const root = byId('firewood');
+  root.replaceChildren();
+  if (!w) return;
+  const { next, recent } = w;
+  const stats = el('div', null, 'wood-stats');
+  for (const [label, value, detail] of [
+    ['Severe weather cover', count(w.days, 'day'), w.gap ? count(w.gap, 'more bundle') + ' for ' + w.goal + ' days' : 'Winter goal met'],
+    ['Common pile', count(w.shared, 'bundle'), 'Today’s target ' + w.target + ' · Covered space ' + w.covered],
+    ['At home', count(w.private, 'bundle'), w.ready + ' of ' + w.homes + ' cottages have a week’s fuel'],
+    ['Cold at dawn', count(cold, 'hearth'), count(w.low.length, 'cottage') + ' below two bundles · ' + count(w.calls, 'call') + ' for help'],
+  ]) {
+    const stat = el('div');
+    stat.append(el('h3', label), el('strong', value), el('p', detail));
+    stats.append(stat);
+  }
+  root.append(stats);
+  if (w.low.length) root.append(el('p', 'Low piles at ' +
+    w.low.map(h => h.name + '’s (' + h.pile + ')').join(', ') + '.', 'wood-low'));
+  const needed = next.shared + next.cooking, shortage = Math.max(0, needed - w.shared);
+  root.append(el('p', 'Over the next ' + w.goal + ' mornings, heating should use ' + next.private + ' bundles at home and '
+    + next.shared + ' from the common pile. Allowing ' + next.cooking + ' more for cooking, '
+    + (shortage ? 'the village needs about ' + count(shortage, 'new bundle') + ' over ' + count(next.workdays, 'workday') + '.'
+      : 'the common pile can cover both.'), 'wood-week'));
+  const details = el('details');
+  details.append(el('summary', 'Cutting, deliveries and reserve estimates'));
+  if (recent.dawns) {
+    const history = el('div', null, 'table-scroll');
+    history.append(table('Firewood work', ['Work', 'Completed', 'Blocked'], [
+      ['Cutting', count(recent.cut, 'shift') + ' · ' + count(recent.gathered, 'bundle'), recent.blocked],
+      ['Carrying', recent.carried + ' home · ' + recent.helped + ' to neighbours', recent.failed],
+    ]));
+    details.append(el('p', 'Previous ' + count(recent.days, 'full day') + ' · ' + count(recent.cold, 'cold hearth') + ' across '
+      + count(recent.dawns, 'recorded dawn') + (recent.dawns < recent.days ? ' · Partial records' : '')), history);
+  } else details.append(el('p', 'No complete dawn records yet.'));
+  if (food.firewood) {
+    const { observed, cautious } = food.firewood;
+    details.append(el('p', 'Over ' + count(next.workdays, 'workday') + ' the recent cutting rate would bring in about '
+      + Math.floor(observed * next.workdays) + ' bundles, or ' + Math.floor(cautious * next.workdays) + ' at half that rate. Workers can stop earlier once stocked.'));
+  }
+  details.append(el('p', 'Severe weather cover assumes no further cutting, one bundle per occupied hearth each day and '
+    + w.kitchen + ' for cooking. Each pile serves only its own home. Residents still need to carry common wood to low hearths. '
+    + 'The weekly estimate uses the forecast weather and excludes building and craft work. Extra bundles can be stacked outside.'));
+  root.append(details);
+}
+
 function arrivals({ arrival: a, adults, food, watch }) {
   const f = food.entry, healthy = !food.recentShortage && !watch.some(person => person.hungry);
   const ordinarySafe = food.scenarios.traveller?.shortDate === null;
@@ -307,6 +353,7 @@ export function welfarePanel(api, signOut) {
         overview(data);
         weeklyComparison(data.history.weeks);
         forecast(data);
+        firewood(data);
         housing(data);
         arrivals(data);
         byId('content').hidden = false;
@@ -333,7 +380,7 @@ export function welfarePanel(api, signOut) {
       byId('content').hidden = true;
       byId('content').querySelectorAll('details').forEach(item => { item.open = false; });
       for (const id of ['date', 'updated', 'message', 'stats', 'notices', 'chart', 'data', 'weeks', 'period', 'note',
-        'horizon', 'forecast', 'trials', 'inputs', 'hall', 'housing', 'gate', 'checks', 'trade']) byId(id).replaceChildren();
+        'horizon', 'forecast', 'trials', 'inputs', 'firewood', 'hall', 'housing', 'gate', 'checks', 'trade']) byId(id).replaceChildren();
     },
   };
 }

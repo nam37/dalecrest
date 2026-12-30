@@ -21,6 +21,7 @@ import { approvals, farmOutlook, roomForField } from './farm-outlook.mjs';
 import { familyCottageNeeded, isFamilyCottage, lodgingFamilyOf, lodgingName, moveFamilyIn } from './families.mjs';
 import { daysWaiting, moveLodgersIn, needsSpare, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { ALEHOUSE_MOTION, enactAlehouseTrial, viableAlehouseMotion } from './alehouse.mjs';
+import { postWoodPlan, stackWood } from './firewood.mjs';
 
 // Shifts of labour and bundles of wood each kind of work needs.
 export const WORKS = {
@@ -30,6 +31,7 @@ export const WORKS = {
   cottage: { need: 22, wood: 10, crew: 3, a: 'a cottage', the: 'the cottage' },
   field: { need: 16, wood: 0, crew: 4, a: 'a new field', the: 'the new field' },
   granary: { need: 30, wood: 12, crew: 4, a: 'a granary', the: 'the granary' },
+  woodshed: { need: 8, wood: 4, crew: 2, a: 'an extra covered stack at the coppice', the: 'the woodshed extension' },
   well: { need: 14, wood: 4, crew: 2, a: 'another well', the: 'the new well' },
   oven: { need: 18, wood: 5, crew: 3, a: 'a bakehouse', the: 'the bakehouse' },
   alehouse: { need: 34, wood: 14, crew: 4, a: 'an alehouse', the: 'the alehouse' },
@@ -118,6 +120,14 @@ export function concerns(actor, state) {
       world.arrivalFoodHistory?.days.some(row => row.grain > 0 && row.day <= day && day - row.day < 7)) {
     add('granary', farms ? 56 : 28, 'that the harvest is filling the barn and we need room for our share of winter bread');
   }
+  // A woodworker who has personally stacked wood outside the shelter
+  // can ask for space to lay in one more hard day's reserve.
+  const count = actor.observations?.woodStack;
+  if (actor.trade === 'cut' && !actor.illness && !world.woodshed && world.woodPlan?.stocking &&
+      count?.wood > world.woodPlan.covered && world.minute - count.minute < 7 * DAY &&
+      place(map, 'wood')?.stage === 2) {
+    add('woodshed', 58, 'that the covered stack has overflowed and another day of dry firewood would help');
+  }
   if (world.strain.water >= 2 || world.capacity.water < pop * 2) add('well', actor.trade === 'draw' ? 66 : 32, 'that one well cannot water ' + pop + ' residents');
   if (world.strain.bread >= 2 || world.capacity.bread < pop * 2) add('oven', actor.trade === 'bake' ? 64 : 32, 'that the oven cannot keep ' + pop + ' people in bread');
   if (pop >= 11 && !map.places.some(p => p.kind === 'alehouse')) {
@@ -156,6 +166,14 @@ function siteScore(kind, state, owner, random) {
 // Chooses ground for an agreed work and stakes it out. Returns the new project, or null if no ground suits.
 function begin(state, proposal, random, emit) {
   const { world, actors, map } = state, kind = proposal.upgrade?.foundation ? 'workshop' : proposal.kind, green = place(map, 'green');
+  if (kind === 'woodshed') {
+    if (world.woodshed || place(map, 'wood')?.stage !== 2 || world.projects.some(p => p.id === 'wood')) return null;
+    const { need, wood, crew } = WORKS.woodshed;
+    const project = { key: proposal.key, kind, id: 'wood', need, wood, crew, done: 0, used: 0,
+      since: world.minute, by: proposal.by, backers: proposal.supporters.slice() };
+    world.projects.push(project);
+    return project;
+  }
   if(proposal.saltWork){
     const {site:id,need,wood,crew}=proposal.saltWork;
     if(!saltWorkOpen(world,proposal.saltWork)||!place(map,id)||world.projects.some(p=>p.id===id))return null;
@@ -619,6 +637,12 @@ function complete(project, state, emit) {
     emit('build', text, [...ids, ...helpers.map(a => a.id)], { housing: { movedIn: ids } }, site.id);
   };
   world.projects = world.projects.filter(p => p !== project);
+  if (project.kind === 'woodshed') {
+    world.woodshed = { built: world.minute, by: project.by };
+    postWoodPlan(state);
+    tell('The extra stack at the coppice is roofed. There is cover for ' + world.woodPlan.covered + ' bundles of firewood.');
+    return;
+  }
   if(project.saltWork)return finishSaltWork(state,project,site,emit);
   if (project.upgrade) {
     if (project.upgrade.foundation) site.built = world.minute;
@@ -645,7 +669,7 @@ function complete(project, state, emit) {
   } else if (project.kind === 'field') {
     world.fields[site.id] = 0;
     world.strain.grain = 0;
-    if (site.felled) world.supplies.wood = Math.min(world.capacity.wood, world.supplies.wood + Math.min(4, site.felled));
+    if (site.felled) stackWood(world, Math.min(4, site.felled));
     tell(site.name + ' is cleared and ploughed. Dalecrest now works ' + placesOf(map, 'field').length + ' fields.');
   } else if (project.kind === 'granary') {
     world.capacity.grain += GRANARY.grain; world.capacity.flour += GRANARY.flour;
@@ -681,7 +705,7 @@ export function labour(actor, state, emit) {
       !actor.agency?.commitments?.some(e => e.key === project.key && e.phase === 'helped' && e.minute >= project.since)) {
     noteCommitment(actor, world, project.key, 'helped', 'Worked on ' + describe(project, state) + ' after voting for it.');
   }
-  if (project.saltWork || project.upgrade && !project.upgrade.foundation) {
+  if (project.kind === 'woodshed' || project.saltWork || project.upgrade && !project.upgrade.foundation) {
     if (stage === 2) complete(project,state,emit);
     return;
   }

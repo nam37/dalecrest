@@ -55,12 +55,44 @@ test('the firewood comparison uses working days, keeps quiet days and cannot cha
   work[0].wood = 42;
   const entry = assessArrivalFood(state);
   const { food } = villageWelfare(state);
-  assert.deepEqual(food.firewood, { cautious: 1.5, observed: 42 / work.length });
+  assert.deepEqual(food.firewood, { cautious: 21 / work.length, observed: 42 / work.length });
   assert.deepEqual(assessArrivalFood(state), entry);
   history.days = history.days.slice(-6);
   const partial = villageWelfare(state).food;
   assert.equal(partial.firewood, null);
   assert.equal(partial.scenarios.recentWood, undefined);
+});
+
+test('firewood coverage separates private supplies, the shared oven, lodging and recorded work', () => {
+  const state = village(), { world, actors } = state;
+  for (const c of Object.values(world.cottages)) c.woodpile = 9;
+  const [a, b] = actors;
+  b.home = a.home; // One empty cottage and one two-person hearth.
+  actors[2].home = 'hall';
+  world.cottages[a.home].woodpile = 0;
+  world.supplies.wood = 25;
+  const prev = world.minute - DAY;
+  const work = (job, status, wood, at = prev) => ({ at, kind: 'work', ids: [], outcome: { job, status, stockDelta: { wood } } });
+  const events = [
+    work('cut', 'completed', 6), work('cut', 'blocked', 0), work('cut', 'completed', 6, world.minute),
+    work('cut', 'completed', 6, prev - 14 * DAY), work('fetchWood', 'blocked', 0),
+    work('deliverWood', 'produced', -3), work('deliverWood', 'completed', 1),
+    { at: prev, kind: 'village', outcome: { hearths: 7, lit: 5 } },
+    { at: prev, kind: 'village', outcome: { foodReserve: { readyDays: 3, hallDays: 1, storehouseDays: 1, larderDays: 1 } } },
+  ];
+  const before = structuredClone(state);
+  const w = villageWelfare(state, events).firewood;
+  assert.deepEqual(state, before);
+  assert.equal(w.homes, 6);
+  assert.equal(w.private, 45);
+  assert.equal(w.ready, 5);
+  assert.equal(w.days, 6, 'four common bundles per severe day for two low hearths and the oven');
+  assert.equal(w.gap, 3);
+  assert.deepEqual(w.low, [{ name: a.name, pile: 0 }]);
+  assert.deepEqual(w.recent, { days: 14, dawns: 1, cold: 2, cut: 1, gathered: 6, blocked: 1, carried: 0, helped: 1, failed: 1 });
+  assert.equal(w.next.cooking, 14);
+  assert.equal(w.next.shared * 5, w.next.private * 2);
+  assert.equal(villageWelfare(state).firewood.recent.dawns, 0);
 });
 
 test('a shortage today takes precedence over future catches and alerts identify the affected adults', () => {
@@ -156,7 +188,8 @@ test('the panel reads an isolated PostgreSQL snapshot without disclosing prompts
     await db.initialize();
     const client = await db.pool.connect();
     try {
-      const { rows: [{ minute }] } = await client.query("SELECT (state->>'minute')::int AS minute FROM dalecrest.world WHERE id=1");
+      const { rows: [{ minute, wood }] } = await client.query(`SELECT (state->>'minute')::int AS minute,
+        (state #>> '{supplies,wood}')::int AS wood FROM dalecrest.world WHERE id=1`);
       const prompt = JSON.stringify({ input: [{ content: [{ data: { wellbeing: { stamina: 71, morale: 52 }, goal: 'private sample' } }] }] });
       await client.query(`WITH sample AS (
         INSERT INTO dalecrest.decision_traces(actor_id,model,endpoint,request_body,observed_minute)
@@ -167,6 +200,8 @@ test('the panel reads an isolated PostgreSQL snapshot without disclosing prompts
         VALUES (403,'meal','{robin}','test','{"meal":{"portions":1}}')`);
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const report = await runCatalogCommand(client, 'welfare', {});
+      assert.equal(report.firewood.shared, wood);
+      assert.equal(report.firewood.recent.dawns, 0);
       assert.equal(report.history.days.at(-1).morale, 52);
       assert.equal(report.history.days.at(-1).eaten, 1);
       assert.equal(report.history.days.at(-1).time.social, 19);

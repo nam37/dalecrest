@@ -163,30 +163,26 @@ test('snow makes poor woodcutting', () => {
   village.world.supplies.wood = 5;
   const events = stepVillage(village, { minutes: 1 });
   const shift = events.find(e => e.type === 'work' && e.actorIds.includes('oswin'));
-  assert.match(shift.text, /one bundle of dry wood out from under the snow/);
-  assert.deepEqual(shift.outcome.stockDelta, { wood: 1 });
-  assert.equal(village.world.supplies.wood, 6);
+  assert.match(shift.text, /two bundles of dry wood out from under the snow/);
+  assert.deepEqual(shift.outcome.stockDelta, { wood: 2 });
+  assert.equal(village.world.supplies.wood, 7);
 });
 
-test('a first winter under local rules brings a morning with flour and no firewood, unscripted', () => {
-  // Seed 26113 from its founding to the middle of February. Nothing is staged.
+test('the first winter keeps the oven and cottage hearths supplied under local rules', () => {
+  // Founding to mid-February, including a full autumn of preparation.
   const village = createVillage(26113);
-  let mornings = 0, coldDays = 0, found = 0;
+  let coldHomes = 0, winterStockouts = 0, blockedCuts = 0;
   for (let day = 0; day < 200; day++) {
-    let bare = false;
-    for (let step = 0; step < 48; step++) {
-      for (const e of stepVillage(village, { minutes: 30 })) {
-        if (/firewood ran out/.test(e.text)) coldDays++;
-        // A resident learns of it by going to the oven and counting.
-        if (e.type === 'observation' && e.outcome.flour >= 2 && e.outcome.wood === 0) found++;
-      }
-      const t = village.world.minute % DAY, s = village.world.supplies;
-      if (t >= 360 && t <= 720 && s.flour >= 2 && s.wood < 1) bare = true;
-    }
-    if (bare) mornings++;
+    const events = stepVillage(village, { minutes: DAY, observe: () => {
+      const { minute, supplies, coldHearths } = village.world;
+      if (minute % DAY === 360) coldHomes += coldHearths.length;
+      if (minute >= 92 * DAY && minute % DAY >= 360 && minute % DAY <= 720 &&
+          supplies.flour >= 2 && supplies.wood < 1) winterStockouts++;
+    } });
+    blockedCuts += events.filter(e => e.outcome?.job === 'cut' && e.outcome.status === 'blocked').length;
   }
-  assert.ok(mornings >= 1, mornings + ' mornings with flour and no wood');
-  assert.ok(coldDays >= 1, coldDays + ' days with cold hearths');
-  assert.ok(found >= 1, found + ' counts at the oven that found flour and no wood');
+  assert.equal(coldHomes, 0, 'cold homes at dawn');
+  assert.equal(winterStockouts, 0, 'winter morning minutes with flour but no wood');
+  assert.equal(blockedCuts, 0, 'lost cutting shifts');
   assert.ok(village.actors.every(a => a.needs.hunger < 100), 'nobody starved');
 });

@@ -4,6 +4,7 @@ import { createVillage, availableActions, stepVillage } from './sim.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { conversationChoices, finishConversation } from './engine/exchanges.mjs';
 import { HUNGER } from './engine/nutrition.mjs';
+import { postWoodPlan } from './engine/firewood.mjs';
 import { BREAD_LOW } from './engine/storehouse.mjs';
 import { restDay } from './engine/workday.mjs';
 import { addStock } from './engine/fresh-food.mjs';
@@ -63,7 +64,10 @@ test('a cold fire or a summer batch cannot pay for a later supper', () => {
 test('well-stocked cottages leave firewood for cooking when the winter coppice is shut', () => {
   const state = createVillage(), { world, actors: [actor] } = state;
   const home = world.cottages[actor.home];
-  const canFetch = () => availableActions(actor, state).has('work:fetchWood:wood');
+  const canFetch = () => {
+    postWoodPlan(state);
+    return availableActions(actor, state).has('work:fetchWood:wood');
+  };
   world.minute = christmas;
   assert.equal(restDay(world.minute), 'Christmas');
   home.woodpile = 6;
@@ -77,7 +81,9 @@ test('well-stocked cottages leave firewood for cooking when the winter coppice i
   assert.equal(canFetch(), false, 'the Sunday before Christmas also needs fuel for cooking');
   world.minute = 5 * day + 720;
   assert.equal(restDay(world.minute), 'Sunday');
-  assert.equal(canFetch(), true, 'summer wood gathering stays available');
+  assert.equal(canFetch(), false, 'a stocked home needs no extra trip in summer');
+  home.woodpile = 1;
+  assert.equal(canFetch(), true, 'a low summer pile can still be topped up');
 });
 
 test('winter meals conserve whole portions without dropping lighter food or invalidating a choice', () => {
