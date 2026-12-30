@@ -18,7 +18,7 @@ const numeric = ['capacity', 'firstMonth', 'lastMonth', 'harvest', 'regrowDays',
 
 function cropSummary(food) {
   return food.name + ' · Managed in Agriculture · ' + (food.active ? 'Open to planting' : 'Closed to new plantings')
-    + ' · Hall capacity ' + food.capacity + ' · Keeps ' + food.shelfDays + ' days';
+    + ' · Hall capacity ' + food.capacity + ' · Freshness period ' + food.shelfDays + ' days';
 }
 
 export function commodityTools(api, onPublish) {
@@ -123,7 +123,7 @@ export function commodityTools(api, onPublish) {
         const timing = months[food.firstMonth - 1] + ' through ' + months[food.lastMonth - 1];
         return text('li', food.name + ' · ' + worker + ' at ' + site + ' · ' + timing + ' · ' + food.harvest
           + ' portions per harvest in ' + food.duration + ' minutes, every ' + food.regrowDays + ' village days when in season'
-          + ' · Hall capacity ' + food.capacity + ' · keeps ' + food.shelfDays + ' days · relieves ' + food.hungerRelief + ' hunger'
+          + ' · Hall capacity ' + food.capacity + ' · freshness period ' + food.shelfDays + ' days · relieves ' + food.hungerRelief + ' hunger'
           + (food.preserve ? ' · Preservation recipe included.' : '.'));
       }));
       $('catalog-preview').hidden = false;

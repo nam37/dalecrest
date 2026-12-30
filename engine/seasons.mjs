@@ -121,7 +121,8 @@ export function weatherAt(minute, seed) {
 }
 
 // How hard the cold presses on someone without a fire: nothing in mild air, 1 at about a degree of frost.
-export const chill = temp => clamp((9 - temp) / 10, 0, 1.3);
+export const MAX_CHILL = 1.3;
+export const chill = temp => clamp((9 - temp) / 10, 0, MAX_CHILL);
 
 // Bundles of firewood one hearth burns in a day whose mean temperature is temp. Nothing in mild
 // weather, half a bundle on an ordinary winter's day and a whole one in a hard frost.

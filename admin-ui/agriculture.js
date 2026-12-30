@@ -17,9 +17,9 @@ const cropFields = [
   ['tended', 'Tended portions', 1, 128], ['sensitivity', 'Weather sensitivity (%)', 0, 100],
 ];
 const foodFields = [
-  ['capacity', 'Hall capacity', 1, 256], ['shelfDays', 'Shelf life (days)', 1, 365],
+  ['capacity', 'Hall capacity', 1, 256], ['shelfDays', 'Freshness period (days)', 1, 365],
   ['hungerRelief', 'Hunger relief', 15, 55], ['reserve', 'Hold back (portions)', 0, 256],
-  ['urgentHunger', 'Release for hunger at', 1, 85], ['releaseHours', 'Release hours before spoilage', 0, 168],
+  ['urgentHunger', 'Release for hunger at', 1, 85], ['releaseHours', 'Hours before freshness period ends', 0, 168],
 ];
 const trialFields = [
   ['deaths', 'Deaths'], ['departures', 'Departures'], ['missedBreakfasts', 'Missed child breakfasts'],
@@ -112,7 +112,7 @@ function cropEditor(row, data, remove) {
     field(row, 'skill', 'Skill to sow', {}, optional(data.skills)),
     field(row, 'tool', 'Tool to sow', {}, optional(data.tools)),
   );
-  const food = group('Hall storage', 'Urgent meals and approaching expiry can release held portions early.');
+  const food = group('Hall storage', 'Urgent meals and older batches can release held portions early. Stored food keeps indefinitely.');
   const stock = numbers(row, foodFields);
   stock.append(field(row, 'releaseMonth', 'Release in', {}, monthOptions));
   food.append(stock, field(row, 'cottages', 'Allow cottage collection', { type: 'checkbox' }),

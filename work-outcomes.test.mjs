@@ -68,8 +68,8 @@ test('PostgreSQL commits competing oven shifts and stock together, including aft
     await db.initialize();
     const { pool } = db;
     const initial = await db.snapshot();
-    const stocks = { ...initial.world.supplies, flour: 8, wood: 1, bread: 0 };
-    await pool.query("UPDATE dalecrest.world SET state=jsonb_set(state,'{supplies}',$1), next_tick=now()", [{ ...stocks, flour: 8, wood: 2 }]);
+    const stocks = { ...initial.world.supplies, flour: 10, wood: 1, bread: 0 };
+    await pool.query("UPDATE dalecrest.world SET state=jsonb_set(state,'{supplies}',$1), next_tick=now()", [{ ...stocks, flour: 10, wood: 2 }]);
     await pool.query("UPDATE dalecrest.actors SET state=jsonb_set(state,'{action,remaining}','100') WHERE id <> 'mabel'");
     const waiting = { kind: 'waiting', phase: 'waiting', label: 'Choosing the next activity', target: 'oven',
       remaining: 0, since: initial.world.minute, why: 'no instruction applies', previous: { kind: 'idle', label: 'Starting the day', target: 'oven' } };
@@ -97,7 +97,7 @@ test('PostgreSQL commits competing oven shifts and stock together, including aft
     await pool.query("UPDATE dalecrest.world SET state=jsonb_set(state,'{supplies}',$1), next_tick=now()", [stocks]);
     const ticket = await choose('work:bake:oven');
     const recalled = JSON.parse(ticket.body).input[0].content[0].data.lastOvenCheck;
-    assert.deepEqual([recalled.flour, recalled.wood, recalled.minute], [8, 2, seen.minute]);
+    assert.deepEqual([recalled.flour, recalled.wood, recalled.minute], [10, 2, seen.minute]);
     await pool.query("UPDATE dalecrest.actors SET state=jsonb_set(state,'{action,remaining}','1') WHERE id='mabel'");
     await pool.query("UPDATE dalecrest.actors SET state=jsonb_set(state,'{action}',$1) WHERE id='robin'", [shift('bake')]);
 
@@ -128,15 +128,15 @@ test('PostgreSQL commits competing oven shifts and stock together, including aft
     assert.equal(baked.site, 'oven');
     assert.equal(baked.traceId, ticket.id);
     assert.equal(baked.basis, 'fresh');
-    assert.deepEqual(used.stockDelta, { flour: -6, wood: -1 });
-    assert.deepEqual(baked.stockDelta, { bread: 15 });
+    assert.deepEqual(used.stockDelta, { flour: -8, wood: -1 });
+    assert.deepEqual(baked.stockDelta, { bread: 20 });
     const linked = await pool.query(`SELECT s.trace_id FROM dalecrest.decision_steps s
       JOIN dalecrest.events e ON e.id=s.event_id WHERE e.outcome->>'workerId'='mabel'`);
     assert.deepEqual(linked.rows, [{ trace_id: ticket.id }, { trace_id: ticket.id }]);
     assert.equal(blocked.status, 'blocked');
     assert.match(blocked.reason, /too little wood/);
     assert.deepEqual(blocked.stockDelta, {});
-    assert.deepEqual((await db.snapshot()).world.supplies, { ...stocks, flour: 2, wood: 0, bread: 15 });
+    assert.deepEqual((await db.snapshot()).world.supplies, { ...stocks, flour: 2, wood: 0, bread: 20 });
   } finally {
     if (db) await db.pool.end();
     if (created) await admin.query('DROP DATABASE ' + name);

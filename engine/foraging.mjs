@@ -264,7 +264,7 @@ export function offerForaging(actor, state, offer, sky, daylight, weary) {
     // Count only fish that other cooks have not already claimed.
     if (job === 'cureFish' && world.lastSalmonDay === dayOf(world.minute) &&
         unclaimed.fish >= salmonCure.takes.fish && room >= salmonCure.makes.preserved) {
-      offer(job, 'hall', 62 - weary, 'I can salt the catch before it spoils.',
+      offer(job, 'hall', 62 - weary, 'I can salt a larger batch while the salmon are running.',
         { largeCure: true, label: salmonCure.label, duration: salmonCure.duration });
       continue;
     }

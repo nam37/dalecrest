@@ -54,8 +54,8 @@ test('optional draws move only unheld crops, retaining age, nutrition and meals 
   assert.equal(meal.outcome.commonUsed, undefined);
   const home = saved.world.cottages[adult.home];
   home.produce[id][0].expires = saved.world.minute + 1;
-  assert.equal(step(saved, 1).find(e => e.outcome?.larderSpoiled)?.outcome.larderSpoiled[id], 1);
-  assert.deepEqual(larderFoodStock(home), {});
+  assert.ok(!step(saved, 1).some(e => e.outcome?.larderSpoiled));
+  assert.deepEqual(larderFoodStock(home), { [id]: 1 });
   assert.equal(saved.world.supplies[id], 2);
 });
 

@@ -44,13 +44,13 @@ test('weeding and watering change the saved strip and its next barley growth', (
   tick(resumed);
   // A weeded, watered strip ripens half again as fast as the season and the year would give it.
   const grown = ripeningOn(1800, resumed.map.seed, weatherAt(1800, resumed.map.seed)) * 1.5;
-  assert.ok(grown > 3);
+  assert.ok(grown >= 6);
   assert.equal(resumed.world.fields[site], grown);
   resumed.world.minute = 2160;
   const reaping = choose(resumed, resumed.actors[0], 'work:harvest:');
   assert.equal(reaping.target, site);
-  assert.ok(tick(resumed, 110).some(event => event.actorIds.includes(agnes.id) && /brought three measures of barley/.test(event.text)));
-  assert.equal(resumed.world.fields[site], grown - 3);
+  assert.ok(tick(resumed, 110).some(event => event.actorIds.includes(agnes.id) && /brought six measures of barley/.test(event.text)));
+  assert.equal(resumed.world.fields[site], grown - 6);
 
   const rainy = createVillage();
   let rain = 540;
@@ -227,7 +227,7 @@ test('the east fishing bank is off the roads and must be found or heard about', 
   assert.equal(shapeActionMenu(listener, restored, choices).audit.protected[option], 'preferred_outing');
 });
 
-test('game and fish become meals, leather and preserves, while cooked stock spoils at dawn', () => {
+test('game and fish become meals, leather and preserves, and cooked stock survives dawn', () => {
   const village = createVillage();
   const oswin = village.actors.find(actor => actor.id === 'oswin'), { world } = village;
   world.minute = 600; // Finish both deliveries before the evening call to the keeper’s housing moot.
@@ -258,18 +258,18 @@ test('game and fish become meals, leather and preserves, while cooked stock spoi
   world.minute = 1799;
   tick(village);
   assert.equal(world.supplies.fish, 0);
-  assert.equal(world.supplies.cooked, 2);
+  assert.equal(world.supplies.cooked, 5);
   assert.equal(world.supplies.preserved, 10);
   oswin.needs.hunger = 80;
   choose(village, oswin, 'food:cooked:');
   let ate = false;
   for (let i = 0; i < 120 && !ate; i++) ate = tick(village).some(event => event.type === 'meal' && /cooked meal/.test(event.text));
   assert.ok(ate);
-  assert.equal(world.supplies.cooked, 1);
+  assert.equal(world.supplies.cooked, 4);
   assert.ok(oswin.needs.hunger < 25);
 });
 
-test('legacy raw food survives one dawn, then expires once across a saved game', () => {
+test('legacy raw food survives dawn and a freshness date across a saved game', () => {
   const village = createVillage(), { world } = village;
   world.minute = 1799;
   world.supplies.game = 1;
@@ -282,10 +282,10 @@ test('legacy raw food survives one dawn, then expires once across a saved game',
   assert.equal(world.supplies.fish, 1);
   const resumed = JSON.parse(JSON.stringify(village));
   resumed.world.minute = expires - 1;
-  const spoiled = tick(resumed).find(e => e.outcome?.spoiled);
-  assert.deepEqual(spoiled.outcome.spoiled, { fish: 1, game: 1 });
-  assert.equal(resumed.world.supplies.game, 0);
-  assert.equal(resumed.world.supplies.fish, 0);
+  assert.ok(!tick(resumed).some(e => e.outcome?.spoiled));
+  assert.equal(resumed.world.supplies.game, 1);
+  assert.equal(resumed.world.supplies.fish, 1);
+  assert.deepEqual(resumed.world.freshFood.game, [{ quantity: 1, expires }]);
   assert.ok(!tick(resumed).some(e => e.outcome?.spoiled));
 });
 
@@ -358,7 +358,7 @@ test('one catch can be claimed for curing, carried to the storehouse and counted
   const prompt = decision();
   assert.equal(prompt.audit.protected['work:cureFish:hall'], 'restocking');
   assert.equal(prompt.restockingOpportunity.choice, 'work:cureFish:hall');
-  assert.match(prompt.processingOptions.find(option => option.choice === 'work:cureFish:hall').oldestIngredientSpoilsAt, /August 1312 at/);
+  assert.equal(prompt.processingOptions.find(option => option.choice === 'work:cureFish:hall').oldestIngredientSpoilsAt, undefined);
   const cure = choose(village, fisher, 'work:cureFish:');
   assert.ok(!availableActions(cook, village).has('work:cookFish:hall'));
   const doneAtHall = tick(village, cure.remaining);
@@ -376,7 +376,7 @@ test('one catch can be claimed for curing, carried to the storehouse and counted
   assert.deepEqual(resumed.world.freshFood.preserved, [{ quantity: 4, origins: { fish: 1 } }]);
 });
 
-test('processing takes the oldest fish and a new catch keeps its own expiry', () => {
+test('processing takes the oldest fish and a new catch keeps its own freshness date', () => {
   const village = createVillage(), { world, actors: [cook] } = village;
   world.minute = 720;
   world.supplies.fish = 2;

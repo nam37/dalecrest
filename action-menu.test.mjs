@@ -218,6 +218,12 @@ test('a trade that needs a first-hand oven count says so without disclosing the 
   village.world.supplies.flour = 0;
   assert.deepEqual(freshMenu(actor, village).context, context);
   assert.deepEqual([...freshMenu(actor, village).menu.keys()], [...menu.keys()]);
+  for (const grain of [0, 1, 2]) {
+    village.world.supplies.grain = grain;
+    const check = freshMenu(actor, village);
+    assert.equal(check.audit.protected['inspect:oven'], grain === 2 ? 'oven_check' : undefined);
+    assert.ok(check.feasible.has('inspect:oven'), 'inspection remains a choice');
+  }
   village.world.minute = 5 * 1440 + 720;
   assert.equal(freshMenu(actor, village).audit.ownTrade.status, 'rest_day');
 });

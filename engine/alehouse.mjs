@@ -69,7 +69,7 @@ function surplus(state) {
   const { world } = state, takes = alehouseJobs.brewAle.takes;
   if (Object.entries(takes).some(([item, amount]) => !(world.supplies[item] >= amount))) return false;
   const supplies = { ...world.supplies, grain: world.supplies.grain - takes.grain };
-  return foodDays({ supplies }, mouths(state)) >= MIN_ALEHOUSE_FOOD_DAYS;
+  return foodDays({ supplies, foodRecovery: world.foodRecovery }, mouths(state)) >= MIN_ALEHOUSE_FOOD_DAYS;
 }
 
 function canReachIn(actor, map, site, minutes) {

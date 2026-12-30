@@ -10,13 +10,16 @@ export const breadCommodities = {
 };
 
 // The oven is fired once per shift even when several batches fit.
-export const BATCHES_PER_SHIFT = 3;
+export const BATCHES_PER_SHIFT = 4;
+export const HARVEST_LOADS = 2;
 export const breadJobs = {
   harvest: { at: 'field', label: 'Gathering barley', duration: 80, makes: { grain: 3 } },
   mill: { at: 'mill', label: 'Grinding barley', duration: 69, takes: { grain: 2 }, makes: { flour: 3 } },
   bake: { at: 'oven', label: 'Baking bread', duration: 58, takes: { flour: 2, wood: 1 }, makes: { bread: 5 } }
 };
 
+breadJobs.harvest.maximumOutput = { grain: HARVEST_LOADS * breadJobs.harvest.makes.grain };
+breadJobs.harvest.variableOutput = true;
 for (const job of [breadJobs.mill, breadJobs.bake]) {
   job.variableInputs = true;
   job.maximumOutput = Object.fromEntries(Object.entries(job.makes).map(([key, count]) => [key, count * BATCHES_PER_SHIFT]));
@@ -77,7 +80,7 @@ export const basketryJobs = {
 export const provisionCommodities = {
   fish: { name: 'Fresh fish', unit: 'fish', storage: 'hall', initial: 0, capacity: 12, freshMinutes: FRESH_LIFE },
   cooked: { name: 'Prepared portions', unit: 'portions', storage: 'hall', initial: 0, capacity: 16,
-    hungerRelief: 58, loafEquivalent: 1.1, dawnSpoilage: 0.5 },
+    hungerRelief: 58, loafEquivalent: 1.1 },
   preserved: { name: 'Preserved food', unit: 'portions', storage: 'storehouse', initial: 0, capacity: 20, hungerRelief: 48, loafEquivalent: 0.9 },
 };
 
@@ -211,7 +214,8 @@ export const commodities = { ...breadCommodities, ...leatherCommodities, ...wild
 export const commodityJobs = { ...breadJobs, ...leatherJobs, ...wildFoodJobs, ...basketryJobs,
   ...provisionJobs, ...farmJobs, ...materialJobs, ...householdSupplyJobs, ...craftJobs, trade: peddlerTrade, brewAle };
 
-const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+const numberNames = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
+  'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 export const numberWords = quantity => numberNames[quantity] ?? String(quantity);
 
 export function breadQuantity(item, quantity) {

@@ -1,7 +1,7 @@
 import { dateOf } from './calendar.mjs';
 import { catalogFor, progress, skillsOn } from './skills.mjs';
 import { catalogSource, customFood, customFoods } from './custom-commodities.mjs';
-import { nextFreshExpiry } from './fresh-food.mjs';
+import { nextFreshnessDate } from './fresh-food.mjs';
 import { harvestYear } from './stores.mjs';
 import { commodityJobs } from './commodities.mjs';
 
@@ -109,11 +109,11 @@ export function applyAgriculture(state, config) {
 }
 
 // Reserve against routine consumption only. The release is tied to a harvest, not an annual
-// reset that could lock up leftovers again. Urgent meals and near-expiry batches take priority.
+// reset that could lock up leftovers again. Urgent meals and older batches take priority.
 export function cropReserve(world,id,hunger = 0) {
   const hold = world.cropHolds?.[id];
   if (!hold || !world.agriculture?.enabled || hunger >= (hold.urgentHunger ?? 85) || world.minute >= hold.until ||
-      nextFreshExpiry(world,id) <= world.minute + (hold.releaseHours ?? 48)*60) return 0;
+      nextFreshnessDate(world,id) <= world.minute + (hold.releaseHours ?? 48)*60) return 0;
   return Math.min(world.supplies[id],hold.portions);
 }
 function holdHarvest(world,c) {

@@ -5,6 +5,7 @@ import { FIELD_HOLDS, growing, ripeningOn } from './stores.mjs';
 import { finishVisitor, visitorChoices, visitorJobs, visitorObstacle } from './visitors.mjs';
 import { finishHousehold, householdChoices, householdContext, householdJobs, householdObstacle, prepareHousehold, sweepCottage } from './households.mjs';
 import { normalizeFreshFood } from './fresh-food.mjs';
+import { HUNGER, winterDailyNeed } from './nutrition.mjs';
 import { canStartShoeRepair, cobblerJob, cobblerJobs, cobblerOf, shoeCustomer, shoeJob, shoePickupJob, shoeRepair, wornShoes } from './footwear.mjs';
 import { tradeOpen } from './workday.mjs';
 import { seeShelves, storehouseOf } from './storehouse.mjs';
@@ -50,13 +51,18 @@ export function prepareCottage(world, owner, site) {
 const addedStocks = ['game', 'meat', 'hide', 'fish', 'cooked', 'preserved', 'leather',
   ...Object.keys(farmCommodities), ...Object.keys(wildFoodCommodities), ...Object.keys(basketryCommodities), ...Object.keys(craftCommodities)];
 
-export function expandPreservedShelves(world, actors) {
-  // Add racks as the village grows. Never shrink a shelf under a delivery.
-  world.capacity.preserved = Math.max(world.capacity.preserved ?? commodities.preserved.capacity, 4 * actors.length);
+// Allow a fortnight of preserved meals in the Storehouse and a day of
+// prepared meals in the hall, even on the coldest days. Keep improvements.
+export function expandFoodShelves(world, actors) {
+  const demand = winterDailyNeed(world, actors);
+  for (const [item, days, batch] of [['preserved', 14, 4], ['cooked', 1, 5]]) {
+    const needed = batch * Math.ceil(days * demand / (batch * HUNGER[item]));
+    world.capacity[item] = Math.max(world.capacity[item] ?? commodities[item].capacity, needed);
+  }
 }
 
 export function normalizeVillageWork({ world, actors, map }) {
-  expandPreservedShelves(world, actors);
+  expandFoodShelves(world, actors);
   for (const item of addedStocks) {
     world.capacity[item] ??= commodities[item].capacity;
     world.supplies[item] ??= commodities[item].initial;

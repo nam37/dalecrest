@@ -76,18 +76,52 @@ function overview(data) {
   if (list.childElementCount) notices.append(list);
 }
 
-const scenarios = { expected: 'Current village', poorFishing: 'Half catch', noSalmon: 'No salmon', harshWinter: '5°C colder', traveller: 'One more traveller' };
+const scenarios = { expected: 'Cautious supply', recentWood: 'Recent firewood', poorFishing: 'Half catch', noSalmon: 'No salmon',
+  harshWinter: '5°C colder', traveller: 'One more traveller' };
 function forecast({ food }) {
-  const expected = food.scenarios.expected;
+  const { expected, recentWood } = food.scenarios;
   text('horizon', expected ? expected.days + ' village days' : '');
-  text('forecast', !expected ? 'No current food demand to project.' : expected.shortDate
-    ? expected.shortOnDay === 0 ? 'Ready food is already below one day.' : 'The reserve could fall below one day on ' + expected.shortDate + '.'
-    : 'The village is projected to keep at least a day in reserve.');
+  const summary = !expected ? 'No current food demand to project.'
+    : expected.shortOnDay === 0 ? 'Ready food is already below one day.'
+    : !expected.shortDate ? 'The cautious estimate keeps at least a day in reserve.'
+    : 'With cautious supplies, ready food could fall below one day on ' + expected.shortDate + '.'
+      + (recentWood && !recentWood.shortDate ? ' At the recent firewood rate, it stays above that threshold.' : '');
+  text('forecast', summary);
   const values = Object.entries(food.scenarios).map(([key, trial]) => [scenarios[key],
     el('span', days(trial.minimum), trial.minimum < 1 ? 'critical' : ''), trial.lowDay ? trial.lowDate : 'Today',
     trial.shortOnDay === 0 ? 'Today' : trial.shortDate ?? 'None']);
-  byId('trials').replaceChildren(table('Food reserve scenarios', ['Scenario', 'Low', 'Low date', 'Below 1 day'], values));
-  const fuel = expected?.fuelDate ? ' Wood first limits heating or food preparation on ' + expected.fuelDate + '.' : '';
+  const trials = byId('trials');
+  trials.replaceChildren(table('Food reserve scenarios', ['Scenario', 'Low', 'Low date', 'Below 1 day'], values));
+  if (food.firewood) {
+    const { cautious, observed } = food.firewood;
+    trials.append(el('p', 'The cautious forecast uses half the average daily deliveries. Recent firewood changes only the wood supply, from '
+      + decimal(cautious) + ' to ' + decimal(observed) + ' bundles per workday.', 'welfare-note'));
+  }
+  if (food.barn) {
+    const { grain, capacity, winterTarget, flour } = food.barn;
+    const stock = el('div', null, 'winter-stock');
+    const barley = el('span'), oven = el('span');
+    barley.append('Barley in barn · ', el('strong', grain + ' of ' + capacity));
+    oven.append('Flour at oven · ', el('strong', flour));
+    stock.append(barley, oven);
+    trials.append(el('h3', 'Winter grain'), stock,
+      el('p', 'The barn needs room for ' + winterTarget + ' measures of barley to supply half the winter diet as bread.', 'welfare-note'));
+  }
+  if (food.recovery?.length) {
+    const details = el('details');
+    details.open = food.recovery.some(row => row.waiting) || Boolean(food.grainDelivery?.waiting);
+    details.append(el('summary', 'Recovered food'),
+      el('p', 'Food moves to the shelves as space opens. Ready meals count immediately. Raw ingredients still need cooking or baking.'),
+      table('Recovered food', ['Food', 'Restored', 'Stocked', 'Waiting'],
+        food.recovery.map(row => [row.name, row.credited, row.credited - row.waiting, row.waiting])));
+    if (food.grainDelivery?.added) {
+      const { added, waiting, target } = food.grainDelivery;
+      details.append(el('p', 'One-time delivery · ' + added + ' extra measures of barley to bring the barn to ' + target
+        + ' after the refund. ' + (waiting ? waiting + ' awaiting space.' : 'Delivery complete.')));
+    }
+    trials.append(details);
+  }
+  const fuel = expected?.fuelDate ? ' In the cautious estimate, wood first limits heating or cooking on ' + expected.fuelDate + '.' : '';
   text('inputs', (food.historyDays < food.minimumHistory
     ? 'Only ' + count(food.historyDays, 'full day') + ' recorded. Future deliveries count after ' + food.minimumHistory + ' complete days.'
     : 'Based on ' + food.historyDays + ' complete days of deliveries.') + fuel);

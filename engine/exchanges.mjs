@@ -236,6 +236,7 @@ export function conversationChoices(actor, state, menu) {
   // Yesterday's low count can be old news by now. A fresh request needs
   // evidence from the last day. Keep reports, replies and promises intact.
   const shortages = facts.filter(fact => world.minute - fact.minute <= 1440).flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
+    (spec.job !== 'mill' || world.supplies.grain >= breadJobs.mill.takes.grain) &&
     (fact.topic === 'oven' ? fact[item] : fact.stock?.[item]) < spec.low).map(([item, spec]) => ({ fact, item, spec })));
   const requests = Object.values(actor.helpBook || {}).filter(r => world.minute <= r.due);
   for (const other of actors) {
@@ -430,6 +431,8 @@ export function finishConversation(actor, state, emit) {
   if (requestId && (!request || request.status !== 'asked' || request.due < minute)) {
     return missedConversation(actor, minute, emit, 'the request had closed');
   }
+  if (verb === 'ask' && item === 'flour' && world.supplies.grain < breadJobs.mill.takes.grain)
+    return missedConversation(actor, minute, emit, 'the last barley was already gone');
   let text, agreement;
   if (fact) {
     receive(other, actor, fact, minute, world);

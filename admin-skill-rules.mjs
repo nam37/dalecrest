@@ -71,11 +71,7 @@ function recipeOptions(b, label, foods) {
   fields(p, ['keep', 'expiresHours', 'lowWood', 'surplus', 'months'], 'recipe policy');
   check(between(p.keep, 0, 7), label + ' must keep 0–7 portions of each ingredient.');
   check('expiresHours' in p || 'lowWood' in p || 'surplus' in p, label + ' needs at least one recipe trigger.');
-  if ('expiresHours' in p) {
-    check(between(p.expiresHours, 1, 72), label + ' needs an expiry window of 1–72 hours.');
-    check('lowWood' in p || 'surplus' in p || p.expiresHours * 60 > b.minutes,
-      label + ' needs time to finish before ingredients expire.');
-  }
+  if ('expiresHours' in p) check(between(p.expiresHours, 1, 72), label + ' needs a freshness window of 1–72 hours.');
   if ('lowWood' in p) check(between(p.lowWood, 0, 32), label + ' needs a wood threshold of 0–32.');
   if ('surplus' in p) check(between(p.surplus, 1, 22), label + ' needs a surplus threshold of 1–22.');
   if ('months' in p) {

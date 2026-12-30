@@ -1,6 +1,6 @@
 import { farmTrial } from './arrival-food.mjs';
 import { dateOf } from './calendar.mjs';
-import { breadJobs, VILLAGE_DAY_MINUTES as DAY } from './commodities.mjs';
+import { breadJobs, HARVEST_LOADS, VILLAGE_DAY_MINUTES as DAY } from './commodities.mjs';
 import { catalogInSeason, customFoods } from './custom-commodities.mjs';
 import { tooIll } from './lives.mjs';
 import { placesOf } from './roads.mjs';
@@ -74,12 +74,12 @@ export function farmOutlook(state, plan = state.world.agriculture?.planning) {
       pick: harvests(state, able, scale),
       reap(day, weather, room) {
         if (expand && day === completionDays + 1) standing.push(0);
-        let shifts = weather.work ? Math.min(hands * 4, Math.floor(room / load)) : 0, taken = 0;
+        let shifts = weather.work ? hands * 4 : 0, taken = 0;
         for (let i = 0; i < standing.length; i++) {
           standing[i] = Math.min(FIELD_HOLDS, standing[i] + weather.grain * scale);
-          const count = Math.min(shifts, Math.floor(standing[i] / load));
+          const count = Math.min(shifts * HARVEST_LOADS, Math.floor(Math.min(standing[i], Math.max(0, room - taken)) / load));
           standing[i] -= count * load;
-          shifts -= count;
+          shifts -= Math.ceil(count / HARVEST_LOADS);
           taken += count * load;
         }
         return taken;

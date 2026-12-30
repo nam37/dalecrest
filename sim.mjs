@@ -32,12 +32,12 @@ import { finishSongSession, offerSongwriting, prepareSongwriter, songwritingWind
 import { finishSongLead, songLeadChoices, songLeadPilot } from './engine/song-leads.mjs';
 import { repairConversationChoices, canContact, conversationChoices, finishConversation, missedConversation, recordPrivateReview, requestReviewMenu, knownStores, noteWork, settleHelp, settleShoeWork, expireHelp } from './engine/exchanges.mjs';
 import { weatherAt, dayTemp, nextOutdoorStart, chill, fuelPerHearth } from './engine/seasons.mjs';
-import { bedJob, expandPreservedShelves, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
+import { bedJob, expandFoodShelves, finishVillageWork, normalizeVillageWork, ownWorkChoices, repairBedSpec, tickBarley, villageJobs, villageWorkObstacle } from './engine/village-work.mjs';
 import { addEastFishingBank, advanceForageShift, finishForageShift, noticeEastFishingBank, outingResult, preservedRoom } from './engine/foraging.mjs';
 import { addWillowStand, addWildPatches, finishWildForage, noticeWoodLanePatch, wildForageJob } from './engine/wild-forage.mjs';
 import { foodDays, mouths, normalizeStores } from './engine/stores.mjs';
 import { BATCHES_PER_SHIFT, breadCapacity, breadJobs, breadQuantity, breadStartingStock, breadWorkResult, commodityJobs, coverCommodityReport,
-  juniperSeasoning, leatherCommodities, materialCommodities, materialJobs, numberWords, provisionCommodities,
+  juniperSeasoning, leatherCommodities, materialCommodities, materialJobs, numberWords,
   craftJobs, remainingCommonCommodities, salmonCure, wildFoodCommodities } from './engine/commodities.mjs';
 import { beforeFeast, craftBatch, craftItem, deliverCraft, isCraftOrder, lightHall, stockMaterials, useMaterials } from './engine/crafts.mjs';
 import { closeCommodityBalance, openCommodityBalance } from './engine/commodity-balances.mjs';
@@ -51,7 +51,7 @@ import { forgetTold, judge } from './engine/chronicle.mjs';
 import { normalizeMemories } from './engine/memory.mjs';
 import { noteShift, normalizeGoals, settleGoals, watchGoals } from './engine/goals.mjs';
 import { familiar, fade, warm } from './engine/bonds.mjs';
-import { addStock, cottageBatches, foodMix, nextFreshExpiry, produceFoods, spoilCottageProduce, spoilFreshFood, takeFoodBatches, takeStock } from './engine/fresh-food.mjs';
+import { addStock, cottageBatches, foodMix, produceFoods, refillRecoveredFood, takeFoodBatches, takeStock } from './engine/fresh-food.mjs';
 import { HUNGER, HUNGRY_AT_DAWN, foodReserve, hungerPerMinute, mealRecord, relieveHunger } from './engine/nutrition.mjs';
 import { dawnSmallholding, farmJobs, farmOutput, normalizeSmallholding } from './engine/smallholding.mjs';
 import { cropReserve, dawnPlots, finishPlot, offerPlots, plotObstacle } from './engine/agriculture.mjs';
@@ -294,8 +294,17 @@ function batchAt(key, job, world, site) {
 
 // Decide the load when work finishes. Keep the last small batch possible
 // and leave space for loaves already on the road to the storehouse.
-function fillShift(key, job, { world, actors }) {
-  if (job.blocked || (key !== 'mill' && key !== 'bake')) return job;
+function fillShift(key, job, { world, actors }, site) {
+  if (job.blocked) return job;
+  if (key === 'harvest') {
+    const ripe = world.fields[site] ?? 0;
+    if (ripe < job.makes.grain) return { ...job, blocked: 'the ripe barley had already been gathered' };
+    const room = world.capacity.grain - world.supplies.grain;
+    if (room < job.makes.grain) return job; // stockObstacle handles a full barn
+    const grain = Math.floor(Math.min(ripe, room, job.maximumOutput.grain) / job.makes.grain) * job.makes.grain;
+    return { ...job, makes: { grain } };
+  }
+  if (key !== 'mill' && key !== 'bake') return job;
   const input = key === 'mill' ? 'grain' : 'flour', output = key === 'mill' ? 'flour' : 'bread';
   const coming = actors.reduce((sum, other) => sum + (other.action.carrying?.[output] || 0), 0);
   const room = world.capacity[output] - world.supplies[output] - coming;
@@ -539,10 +548,8 @@ function choose(actor, state, menu, diagnostics) {
       if (spareFood(cottage, food, world.minute) >= 1) offer('food', 'Eating ' + portion + ' at home', actor.home, 12,
         hunger * 1.35 - (lightMeal ? 8 : 17), 'There is ' + portion + ' in the larder at home.', { meal: food, mealAtHome: true, indoors: true });
       if (world.supplies[food] > 0) {
-        const useSoon = nextFreshExpiry(world, food) - world.minute <= 2 * 1440;
-        offer('food', 'Eating ' + portion + (useSoon ? ' before it spoils' : ''), 'hall', 14,
-          hunger * 1.35 - 18 + (lightMeal ? 9 : 0) + (useSoon ? 12 : 0),
-          'There is ' + portion + ' ready to eat at the hall' + (useSoon ? ' that will spoil soon.' : '.'),
+        offer('food', 'Eating ' + portion, 'hall', 14, hunger * 1.35 - 18 + (lightMeal ? 9 : 0),
+          'There is ' + portion + ' ready to eat at the hall.',
           { meal: food, indoors: true });
       }
     }
@@ -554,10 +561,8 @@ function choose(actor, state, menu, diagnostics) {
           'There is a portion of ' + name + ' in the larder at home.', { meal: food.id, mealAtHome: true, indoors: true });
       }
       if (world.supplies[food.id] <= cropReserve(world,food.id,hunger)) continue;
-      const useSoon = nextFreshExpiry(world, food.id) - world.minute <= 2 * 1440;
-      offer('food', 'Eating ' + name + (useSoon ? ' before it spoils' : ''), 'hall', 14,
-        hunger * 1.35 - 18 + (lightMeal ? 9 : 0) + (useSoon ? 12 : 0),
-        'There is a portion of ' + name + ' at the hall' + (useSoon ? ' that will spoil soon.' : '.'),
+      offer('food', 'Eating ' + name, 'hall', 14, hunger * 1.35 - 18 + (lightMeal ? 9 : 0),
+        'There is a portion of ' + name + ' at the hall.',
         { meal: food.id, indoors: true });
     }
   }
@@ -950,7 +955,7 @@ function finishShift(actor, state, emit, sky) {
     : dry < 3 ? snowedWood[dry] : outingResult(actor, state, sky);
   let job = batchAt(key, changes ? { ...spec, ...changes } : spec, world, target);
   if(key===wildForageJob&&world.saltPlan?.enabled)noticeBrine(actor,state,emit);
-  if (!feastBake) job = fillShift(key, job, state);
+  if (!feastBake) job = fillShift(key, job, state, target);
   const localObstacle = actor.action.farm ? plotObstacle(actor,state) : item ? catalogObstacle(actor, state, item) : villageWorkObstacle(actor, state, sky);
   if (!localObstacle && Object.hasOwn(farmJobs, key)) job = { ...job, makes: farmOutput(world, key, job) };
   if (!localObstacle && Object.hasOwn(craftJobs, key)) job = { ...job, makes: craftBatch(world, key) };
@@ -962,10 +967,7 @@ function finishShift(actor, state, emit, sky) {
     endShiftEarly(actor, state, emit, 'blocked', obstacle);
     return;
   }
-  if (key === 'harvest') {
-    if (!(world.fields[target] >= job.makes.grain)) return;
-    world.fields[target] -= job.makes.grain;
-  }
+  if (key === 'harvest') world.fields[target] -= job.makes.grain;
   const stockDelta = {}, ingredients = {};
   const salt=world.saltPlan;
   if(key==='cureFish'&&salt?.enabled&&salt.cureBonus&&world.supplies.salt>=salt.reserve+salt.cureCost&&
@@ -1010,7 +1012,7 @@ function finishShift(actor, state, emit, sky) {
   if (drawnFood && drawnFood !== 'preserved') cottage.lastLarderFill = minute;
   if (jar) {
     cottage.jar.last = minute;
-    result += --cottage.jar.uses ? ', sealed to keep an extra day' : ', the last filling before the jar cracked';
+    result += --cottage.jar.uses ? ', sealed in a larder jar' : ', the last filling before the jar cracked';
   }
   if (feastBake) {
     actor.action.feastBake = feastBake;
@@ -1147,7 +1149,7 @@ function registerArrival({ world, actors }, resident) {
   resident.desires = inferDesires(resident);
   normalizeGoals(resident, world.minute);
   actors.push(resident);
-  expandPreservedShelves(world, actors);
+  expandFoodShelves(world, actors);
   if (resident.sex === 'f' && resident.name.split(' ')[0] === world.nextFemaleArrivalName) {
     delete world.nextFemaleArrivalName;
   }
@@ -1234,13 +1236,13 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
   if ((world.happeningsUntil != null && minute >= world.happeningsUntil && world.happenings) ||
       (!world.happenings && world.haps)) happenings.clearHappenings(world, actors);
   const emit = (type, text, actorIds = [], outcome, site) => events.push({ type, minute, text, actorIds, ...(outcome && { outcome }), ...spotOf(state, actorIds, site) });
+  refillRecoveredFood(state);
   tickSalmon(world, emit);
   if(world.salt?.inTransit)checkSaltLoads(state,emit);
   tickFestival(state, emit);
   if (world.fairPlan || world.fairSeasonPlan) tickFair(state, emit);
   expireHelp(state, emit);
   const sky = weatherAt(minute, map.seed), bite = chill(sky.temp);
-  const larderSpoiled = spoilCottageProduce(world);
   const dawn = minute % 1440 === 360;
   let hungryAdults, missedBreakfasts;
   if (dawn) {
@@ -1275,9 +1277,6 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
           [actor.id], 'observation', own ? { shortage: 'woodpile' } : { shortage: 'wood' });
       }
     }
-    const spoiled = Math.ceil(world.supplies.cooked * provisionCommodities.cooked.dawnSpoilage);
-    takeStock(world, 'cooked', spoiled);
-    if (spoiled) emit('village', 'Some cooked food spoiled in the hall’s stores overnight.', [], { spoiled: { cooked: spoiled } }, 'hall');
     missedBreakfasts = dawnLives(state, emit, () => random(world), (child, home) => {
       const grown = grownChild(state, child, home, () => random(world));
       startWellbeing(grown);
@@ -1285,22 +1284,11 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
       grown.desires = inferDesires(grown);
       normalizeGoals(grown, minute);
       actors.push(grown);
-      expandPreservedShelves(world, actors);
+      expandFoodShelves(world, actors);
       emit('life', grown.name + ' has come of age and takes up work as a ' + grown.role.toLowerCase() + '.', [grown.id], { life: 'grown' });
     });
     settleLodgingFamilies(state, emit);
     recordFamilyBreakfasts(state);
-  }
-  const spoiled = spoilFreshFood(world);
-  if (Object.keys(spoiled).length) emit('village', 'Some fresh supplies spoiled in the hall’s stores.', [], { spoiled }, 'hall');
-  if (Object.keys(larderSpoiled).length) {
-    const wild = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) => Object.hasOwn(wildFoodCommodities, id)));
-    const garden = Object.fromEntries(Object.entries(larderSpoiled).filter(([id]) =>
-      Object.hasOwn(remainingCommonCommodities, id) || customFood(world, id)?.agriculture));
-    if (Object.keys(wild).length) emit('village', 'Some wild food spoiled in household larders.', [], { larderSpoiled: wild });
-    if (Object.keys(garden).length) emit('village', 'Some garden produce spoiled in household larders.', [], { larderSpoiled: garden });
-  }
-  if (dawn) {
     const reserve = world.foodReserve = foodReserve(state, chill(dayTemp(minute, map.seed)));
     emit('village', 'The dawn food count reckoned what was ready to eat and what still needed preparing.', [],
       { foodReserve: reserve, hungryAdults, missedBreakfasts });

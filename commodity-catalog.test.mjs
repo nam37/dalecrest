@@ -22,7 +22,7 @@ function at(state, actor, site) {
   actor.needs.hunger = 70;
 }
 
-test('a catalog food is gathered, delivered, eaten, preserved and expired with the ordinary stock rules', () => {
+test('a catalog food is gathered, delivered, eaten, preserved and kept past its freshness date', () => {
   let state = createVillage();
   const { world, actors: [agnes] } = state;
   state.actors = [agnes];
@@ -63,9 +63,9 @@ test('a catalog food is gathered, delivered, eaten, preserved and expired with t
   assert.equal(prepared.filter(event => event.outcome?.job === 'preserveCatalogFood' && event.outcome.stockDelta?.[food] === -2).length, 1);
   assert.equal(state.world.supplies.preserved, 2);
   state.world.minute = state.world.freshFood[food][0].expires - 1;
-  const spoiled = stepVillage(state, { minutes: 1, externalActions: true }).find(event => event.outcome?.spoiled?.[food]);
-  assert.equal(spoiled.outcome.spoiled[food], 1);
-  assert.equal(state.world.supplies[food], 0);
+  const events = stepVillage(state, { minutes: 1, externalActions: true });
+  assert.ok(!events.some(event => event.outcome?.spoiled));
+  assert.equal(state.world.supplies[food], 1);
 });
 
 test('stock snapshots use actual counts at midnight and keep partial openings distinct', () => {

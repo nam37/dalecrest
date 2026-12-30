@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { PET_COMPANY, dawnPets, dogOf, normalizePets, petAtHome } from './engine/pets.mjs';
-import { keepStores } from './engine/stores.mjs';
+import { dawn } from './engine/civic.mjs';
 import { availableActions, createVillage } from './sim.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
 import { actionBody } from './decisions.mjs';
@@ -113,10 +113,16 @@ test('a pet at the house is company, and a dog only when its owner is home', () 
   assert.ok(PET_COMPANY > 0 && PET_COMPANY < 1, 'company slows loneliness without ending it');
 });
 
-test('cats keep the mice from the barley', () => {
-  const plain = { supplies: { grain: 300 }, grainLoss: 0 }, guarded = { supplies: { grain: 300 }, grainLoss: 0, pets: [{ kind: 'cat' }, { kind: 'cat' }] };
-  for (let i = 0; i < 30; i++) { keepStores(plain); keepStores(guarded); }
-  assert.ok(guarded.supplies.grain > plain.supplies.grain);
+test('stored barley keeps at dawn with or without cats, including legacy fractional losses', () => {
+  for (const cats of [0, 2]) {
+    const state = createVillage(), { world } = state;
+    world.pets = Array.from({ length: cats }, () => ({ kind: 'cat' }));
+    world.supplies.grain = 300;
+    world.grainLoss = 0.99;
+    world.minute = DAY + 360;
+    dawn(state);
+    assert.equal(world.supplies.grain, 300);
+  }
 });
 
 // The views import with the paths the web server serves: /engine/… from the project and anything

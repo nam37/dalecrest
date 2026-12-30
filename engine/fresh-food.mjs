@@ -1,5 +1,5 @@
 // Stock totals serve the existing stores and menus. Batches keep the origins and age of each portion.
-import { commodities, wildFoodCommodities } from './commodities.mjs';
+import { commodities, commodityJobs, wildFoodCommodities } from './commodities.mjs';
 import { customFood, CUSTOM_PREFIX } from './custom-commodities.mjs';
 
 export { FRESH_LIFE } from './commodities.mjs';
@@ -38,7 +38,9 @@ export function larderFoodWords(item, count) {
   return count + ' ' + measure + (count === 1 ? '' : 's') + ' of ' + (item === 'preserved' ? 'preserved food' : item);
 }
 
-const expiry = (world, item) => {
+// Old saves call the freshness date "expires". It still dates a delivery for
+// preservation choices, crop holds and the salmon basket. It never removes food.
+const freshUntil = (world, item) => {
   const life = LIFE[item] ?? customFood(world, item)?.freshMinutes;
   return life ? world.minute + life : undefined;
 };
@@ -88,14 +90,17 @@ export function takeFoodBatches(batches, quantity, destination, extraLife = 0) {
 export function addStock(world, item, quantity, origins, recipe) {
   world.supplies[item] += quantity;
   const batches = world.freshFood?.[item];
-  if (batches) putFoodBatch(batches, quantity, origins, expiry(world, item), recipe);
+  if (batches) putFoodBatch(batches, quantity, origins, freshUntil(world, item), recipe);
 }
 
 export function takeStock(world, item, quantity, destination, extraLife = 0) {
   world.supplies[item] -= quantity;
   const batches = world.freshFood?.[item];
-  if (batches) return takeFoodBatches(batches, quantity, destination, extraLife);
-  return item === 'bread' ? { bread: quantity } : {};
+  if (!batches) return item === 'bread' ? { bread: quantity } : {};
+  const amounts = takeFoodBatches(batches, quantity, destination, extraLife);
+  // Replace only the space just vacated, even between two children's breakfasts.
+  if (world.foodRecovery?.remaining[item]) refill(world, item, quantity);
+  return amounts;
 }
 
 export function normalizeFreshFood(world) {
@@ -103,50 +108,72 @@ export function normalizeFreshFood(world) {
   for (const item of [...TRACKED, ...Object.keys(world.customCommodities ?? {})]) {
     const batches = food[item] ??= [];
     const difference = world.supplies[item] - batchTotal(batches);
-    // A rollback release can receive a custom delivery without assigning its shelf life.
-    if (customFood(world, item)) for (const batch of batches) batch.expires ??= expiry(world, item);
-    // Existing portions keep their recorded expiry. Only unrecorded raw stock gets a new one.
-    if (difference > 0) putFoodBatch(batches, difference, undefined, expiry(world, item));
+    // A rollback release can receive a custom delivery without assigning its freshness date.
+    if (customFood(world, item)) for (const batch of batches) batch.expires ??= freshUntil(world, item);
+    // Existing portions keep their recorded date. Only unrecorded raw stock gets a new one.
+    if (difference > 0) putFoodBatch(batches, difference, undefined, freshUntil(world, item));
     if (difference < 0) takeFoodBatches(batches, -difference);
   }
 }
 
-export function nextFreshExpiry(world, item) {
+export function nextFreshnessDate(world, item) {
   return world.freshFood?.[item]?.[0]?.expires;
 }
 
-export function spoilFreshFood(world) {
-  const spoiled = {};
-  for (const item of [...Object.keys(LIFE), ...Object.keys(world.customCommodities ?? {})]) {
-    const loss = expireBatches(world.freshFood[item], world.minute);
-    if (loss) {
-      world.supplies[item] -= loss;
-      spoiled[item] = loss;
-    }
-  }
-  return spoiled;
+// The one-off refund belongs to the hall. Only goods on its shelves are
+// available for an action. Planning counts the waiting balance as well.
+export function sharedFood(world) {
+  const remaining = world.foodRecovery?.remaining;
+  if (!remaining) return world.supplies;
+  const totals = { ...world.supplies };
+  for (const [item, n] of Object.entries(remaining)) totals[item] += n;
+  return totals;
 }
 
-function expireBatches(batches, minute) {
-  let loss = 0;
-  for (let i = batches.length - 1; i >= 0; i--) {
-    if (!(batches[i].expires <= minute)) continue;
-    loss += batches[i].quantity;
-    batches.splice(i, 1);
+// The grain delivery goes straight to the barn. Other restored foods
+// share their shelves with the village's continuing work.
+const refillTarget = (world, item) => item === 'grain' ? world.capacity.grain : Math.ceil(world.capacity[item] / 2);
+
+function refill(world, item, room) {
+  const { remaining } = world.foodRecovery;
+  const target = refillTarget(world, item);
+  const n = Math.min(remaining[item], target - world.supplies[item], room);
+  if (!(n > 0)) return;
+  // Historic cooked portions have no ingredient breakdown. Keep those sources
+  // unknown. Raw game meat came from dressing hunted game.
+  const source = Object.hasOwn(wildFoodCommodities, item) ? item :
+    ({ fish: 'fish', meat: 'game', game: 'game', mutton: 'livestock' }[item] ?? 'produce');
+  const origins = item === 'cooked' ? undefined : { [source]: 1 };
+  addStock(world, item, n, origins);
+  const balance = world.commodityBalances?.at(-1);
+  if (balance && balance.day === Math.floor(world.minute / 1440)) {
+    const recovered = balance.recovered ??= {};
+    recovered[item] = (recovered[item] ?? 0) + n;
   }
-  return loss;
+  remaining[item] -= n;
+  if (!remaining[item]) delete remaining[item];
 }
 
-export function spoilCottageProduce(world) {
-  const spoiled = {};
-  for (const cottage of Object.values(world.cottages || {})) {
-    if (!cottage.produce) continue;
-    for (const [item, batches] of Object.entries(cottage.produce)) {
-      const loss = expireBatches(batches, world.minute);
-      if (loss) spoiled[item] = (spoiled[item] || 0) + loss;
-      if (!batches.length) delete cottage.produce[item];
+// Leave space for work already underway when the reserve first arrives.
+// If a delivery is cancelled the next minute can use the released space.
+export function refillRecoveredFood({ world, actors }) {
+  if (!world.foodRecovery) return;
+  for (const item of Object.keys(world.foodRecovery.remaining)) {
+    if (world.supplies[item] >= refillTarget(world, item)) continue;
+    let room = world.capacity[item] - world.supplies[item];
+    for (const { action: a } of actors) {
+      if (a?.carrying) room -= a.carrying[item] ?? 0;
+      else if (a?.remaining > 0) {
+        if (a.kind === 'skillWork' && a.benefit?.output === item) room -= a.benefit.quantity * (a.batches ?? 1);
+        if (a.kind === 'work') {
+          if (item === 'fish' && a.salmonNet) room = 0;
+          else {
+            const job = a.farm?.spec ?? commodityJobs[a.job];
+            room -= job?.maximumOutput?.[item] ?? job?.actualOutput?.[item] ?? job?.makes?.[item] ?? 0;
+          }
+        }
+      }
     }
-    if (!Object.keys(cottage.produce).length) delete cottage.produce;
+    refill(world, item, room);
   }
-  return spoiled;
 }

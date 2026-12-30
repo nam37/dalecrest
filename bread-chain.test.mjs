@@ -41,8 +41,8 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   world.condition.mill = 30;
   work(state, 'hugh', 'mill', 'mill');
   const mill = advance(state, 1).find(event => event.outcome?.job === 'mill');
-  assert.deepEqual(mill.outcome.stockDelta, { grain: -6, flour: 6 });
-  assert.equal(world.supplies.flour, opening.flour + 6);
+  assert.deepEqual(mill.outcome.stockDelta, { grain: -8, flour: 8 });
+  assert.equal(world.supplies.flour, opening.flour + 8);
 
   world.minute = 1438;
   world.supplies.bread = world.capacity.bread - 5;
@@ -53,7 +53,7 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   assert.deepEqual(production.outcome.stockDelta, { flour: -2, wood: -1 });
   assert.equal(baker.action.target, 'storehouse');
   assert.deepEqual(baker.action.carrying, { bread: 5 });
-  assert.equal(world.supplies.flour, opening.flour + 4);
+  assert.equal(world.supplies.flour, opening.flour + 6);
   assert.equal(world.supplies.wood, opening.wood - 1);
 
   state = restore(state);
@@ -81,13 +81,31 @@ test('a stored village keeps its bread chain, and a saved delivery credits only 
   const catalog = commodityStatus(saved);
   assert.equal(catalog.adultBreadAllowance, 1.5);
   assert.deepEqual(catalog.stocks.find(item => item.id === 'flour'),
-    { id: 'flour', name: 'Flour', unit: 'measures', storage: 'oven', amount: opening.flour + 4, capacity: 54 });
+    { id: 'flour', name: 'Flour', unit: 'measures', storage: 'oven', amount: opening.flour + 6, capacity: 54 });
   const recipe = id => catalog.recipes.find(row => row.id === id);
   assert.deepEqual(recipe('bake').takes, { flour: 2, wood: 1 });
   assert.ok(recipe('bake').variableInputs && recipe('bake').maximumOutput);
-  assert.deepEqual(recipe('bake').makes, { bread: 15 });
-  assert.deepEqual(recipe('mill').makes, { flour: 9 });
+  assert.deepEqual(recipe('harvest').makes, { grain: 6 });
+  assert.deepEqual(recipe('bake').makes, { bread: 20 });
+  assert.deepEqual(recipe('mill').makes, { flour: 12 });
   assert.deepEqual(recipe('cureFish').makes, { preserved: 8 });
+});
+
+test('a harvest takes up to two loads, leaving unripe fractions and anything that cannot fit in the barn', () => {
+  for (const [standing, space, expected] of [[9, 20, 6], [5.5, 20, 3], [12, 4, 3], [12, 2, 0], [2.9, 20, 0]]) {
+    const state = createVillage(), { world, map } = state;
+    world.minute = 720;
+    const field = map.places.find(site => site.kind === 'field' && site.stage === 2).id;
+    world.fields[field] = standing;
+    const opening = world.supplies.grain = world.capacity.grain - space;
+    work(state, 'agnes', 'harvest', field);
+    const event = advance(state, 1).find(e => e.outcome?.job === 'harvest');
+    // Only completed harvest shifts write a stock movement.
+    if (expected) assert.equal(event.outcome.status, 'completed');
+    assert.equal(event?.outcome.stockDelta.grain ?? 0, expected);
+    assert.equal(world.supplies.grain, opening + expected);
+    assert.equal(world.fields[field], standing - expected);
+  }
 });
 
 test('a second baker fills only the space left by loaves already on the road', () => {

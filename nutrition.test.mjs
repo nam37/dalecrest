@@ -136,7 +136,7 @@ test('children exhaust the cottage first, then share real portions at the hall b
   home.larder = 1;
   home.ration = 0;
   world.supplies.bread = 1;
-  addStock(world, 'cooked', 2, { game: 1 }); // One portion spoils overnight.
+  addStock(world, 'cooked', 1, { game: 1 });
   addStock(world, 'preserved', 1, { fish: 1 });
   const events = step(village);
   const breakfasts = events.filter(e => e.outcome?.meal?.child);
@@ -151,19 +151,18 @@ test('children exhaust the cottage first, then share real portions at the hall b
   assert.equal(home.children.at(-1).missedBreakfastAt, world.minute);
 });
 
-test('a mixed cooked batch preserves its source shares through spoilage and credits actual relief', () => {
+test('a mixed cooked batch preserves its source shares through dawn and credits actual relief', () => {
   const village = createVillage(), { world, actors: [agnes] } = village;
   world.minute = 720;
   world.supplies.fish = 1;
-  world.supplies.cooked = 1;
   step(village, 0);
   addStock(world, 'fish', 1, { fish: 1 });
   act(village, agnes, 'hall', 'work:cookFish:');
-  assert.equal(world.supplies.cooked, 6);
+  assert.equal(world.supplies.cooked, 5);
   world.minute = 1799;
   step(village);
-  assert.equal(world.supplies.cooked, 3);
-  assert.equal(batchTotal(world.freshFood.cooked), 3);
+  assert.equal(world.supplies.cooked, 5);
+  assert.equal(batchTotal(world.freshFood.cooked), 5);
   agnes.needs.hunger = 32;
   const { outcome: { meal } } = act(village, agnes, 'hall', 'food:cooked:').find(e => e.type === 'meal');
   assert.ok(meal.hungerRelieved >= 32 && meal.hungerRelieved < HUNGER.cooked);

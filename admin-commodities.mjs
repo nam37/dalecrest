@@ -232,7 +232,7 @@ export function readSuppliesReport(db) {
     FROM bounds b CROSS JOIN LATERAL jsonb_each(coalesce(b.state->'customCommodities','{}')) AS food(id, item)
   ), balances AS (
     SELECT entry.* FROM bounds b CROSS JOIN LATERAL jsonb_to_recordset(coalesce(b.state->'commodityBalances','[]'))
-      AS entry(day int, "from" int, opening jsonb, closing jsonb)
+      AS entry(day int, "from" int, opening jsonb, closing jsonb, recovered jsonb)
   ), movements AS (
     SELECT e.minute / $1::int AS day, item.id, e.kind, e.outcome->>'job' AS job, e.outcome->>'status' AS status,
       (e.outcome->'stockDelta'->>item.id)::numeric AS delta,
@@ -258,7 +258,7 @@ export function readSuppliesReport(db) {
     FROM movements GROUP BY day, id
   )
   SELECT ${coveredDayColumns}, d.day::int AS "villageDay", jsonb_agg(jsonb_build_object('id', item.id,
-      'stocked', coalesce(t.stocked,0), 'workUsed', coalesce(t."workUsed",0), 'toLarders', coalesce(t."toLarders",0),
+      'stocked', coalesce(t.stocked,0) + coalesce((balance.recovered->>item.id)::numeric,0), 'workUsed', coalesce(t."workUsed",0), 'toLarders', coalesce(t."toLarders",0),
       'otherUsed', coalesce(t."otherUsed",0), 'spoiled', coalesce(t.spoiled,0), 'larderSpoiled', coalesce(t."larderSpoiled",0),
       'meals', coalesce(t.meals,0), 'undelivered', coalesce(t.undelivered,0),
       'opening', CASE WHEN balance."from"=d.day*$1::int THEN (balance.opening->>item.id)::numeric END,

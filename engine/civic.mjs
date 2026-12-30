@@ -8,8 +8,9 @@ import { fadeFell } from './fell-paths.mjs';
 import { place, placesOf, addNode, addEdge, walkLength, clearWalk, touch, route, walkingSegment } from './roads.mjs';
 import { FIELD_NAMES, addPlace, pickLot, extendLane, fieldSite } from './sites.mjs';
 import { householdHead, isLodger } from './households.mjs';
-import { GRANARY, foodDays, keepStores, mouths, ripen, storeDays } from './stores.mjs';
-import { breadJobs } from './commodities.mjs';
+import { BARLEY_YIELD, GRANARY, NEAR_FULL, foodDays, mouths, ripen } from './stores.mjs';
+import { winterGrainTarget } from './nutrition.mjs';
+import { breadJobs, VILLAGE_DAY_MINUTES as DAY } from './commodities.mjs';
 import { signRoll } from './schooldays.mjs';
 import { witnessProposal } from './civic-news.mjs';
 import { commitmentsOn, editionOf, noteCommitment, roundsOn } from './commitments.mjs';
@@ -70,8 +71,8 @@ function cottageNeeded(p, state) {
 const lane = (map, site) => map.roads[site.road]?.name;
 const whereabouts = (map, site) => lane(map, site) ? ' on ' + lane(map, site) : '';
 
-// A field regrows two measures of barley a day, which is bread for about six people.
-export const fieldsFeed = map => map.places.filter(p => p.kind === 'field').length * 6.5;
+// Long-run land limit. A traveller also needs a safe near-term food outlook.
+export const fieldsFeed = map => map.places.filter(p => p.kind === 'field').length * 6.5 * BARLEY_YIELD;
 
 // What this resident would change about the village, strongest first.
 export function concerns(actor, state) {
@@ -109,9 +110,13 @@ export function concerns(actor, state) {
     else if (fieldsFeed(map) < pop + 1) add('field', farms ? 60 : 28, 'that the strips are stretched to feed ' + pop + ' and could not feed one more');
     else if (world.agriculture?.enabled && farms && world.fieldEstimate?.canPropose) add('field', 60, world.fieldEstimate.summary);
   }
-  // Whatever is in store when the fields stop growing has to last until the next harvest.
-  if (storeDays(world, pop) < 150 && world.supplies.grain >= world.capacity.grain * 0.5) {
-    add('granary', farms ? 62 : 30, 'that the barn and granaries cannot see ' + pop + ' people through a winter');
+  // The village needs evidence of a harvest pressing on its stores. A one-off
+  // delivery in winter and a half-full barn are neither grounds for building.
+  const day = Math.floor(world.minute / DAY);
+  if (world.supplies.grain >= world.capacity.grain * NEAR_FULL &&
+      world.capacity.grain < winterGrainTarget(world, actors) &&
+      world.arrivalFoodHistory?.days.some(row => row.grain > 0 && row.day <= day && day - row.day < 7)) {
+    add('granary', farms ? 56 : 28, 'that the harvest is filling the barn and we need room for our share of winter bread');
   }
   if (world.strain.water >= 2 || world.capacity.water < pop * 2) add('well', actor.trade === 'draw' ? 66 : 32, 'that one well cannot water ' + pop + ' residents');
   if (world.strain.bread >= 2 || world.capacity.bread < pop * 2) add('oven', actor.trade === 'bake' ? 64 : 32, 'that the oven cannot keep ' + pop + ' people in bread');
@@ -692,7 +697,6 @@ export function labour(actor, state, emit) {
 export function dawn(state) {
   const { world, actors, map } = state, pop = actors.length;
   ripen(world, placesOf(map, 'field'), world.minute, world.barleyStrip?.site, map.seed, weatherAt(world.minute, map.seed));
-  keepStores(world);
   if (world.agriculture?.enabled) {
     const plan = world.agriculture.planning;
     const { canPropose, summary } = plan.months.includes(dateOf(world.minute).month) && roomForField(state)

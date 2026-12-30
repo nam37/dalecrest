@@ -496,10 +496,13 @@ test('explaining an empty mill costs no trust, prevents another futile request a
   at(a, s, 'oven'); at(b, s, 'oven');
   inspectOven(a, place(s.map, 'oven'), w, noop);
   const ask = () => requestsFor(a, s).find(o => o.verb === 'ask' && o.item === 'flour' && o.friendId === b.id);
+  assert.equal(ask(), undefined, 'an empty barn gives no reason to request grinding');
+  w.supplies.grain = 2;
   const first = ask();
   assert.ok(first);
   a.action = first;
   finishConversation(a, s, noop);
+  w.supplies.grain = 0; // A different shift took the last batch before the miller answered.
   const before = [a.trust?.[b.id], a.relationships[b.id]];
   const response = requestsFor(b, s).filter(o => o.requestId && o.friendId === a.id);
   assert.deepEqual(response.map(o => o.verb), ['decline']);

@@ -504,7 +504,7 @@ export function skillsPanel(api, onExpired) {
     const p = b.policy;
     if (p) {
       const triggers = [];
-      if (p.expiresHours != null) triggers.push('any ingredient spoils within ' + p.expiresHours + ' h');
+      if (p.expiresHours != null) triggers.push('any ingredient is within ' + p.expiresHours + ' h of its freshness date or older');
       if (p.lowWood != null) triggers.push('wood is at or below ' + p.lowWood);
       if (p.surplus != null) triggers.push('each ingredient has at least ' + p.surplus + ' unclaimed before work' +
         (p.months?.length ? ' (' + p.months.map(m => monthNames[m - 1]).join(', ') + ' only)' : ''));
@@ -621,7 +621,7 @@ export function skillsPanel(api, onExpired) {
     box.append(numeric('Keep per ingredient', p, 'keep', 0, 7),
       note('Always leave this many units of each ingredient unclaimed after work. Choose at least one condition below. Any one can start a shift.'));
     for (const [key, label, unit, min, max, initial] of [
-      ['expiresHours', 'Use food before it spoils', 'Hours left', 1, 72, 12],
+      ['expiresHours', 'Use older ingredients', 'Hours before freshness date', 1, 72, 12],
       ['lowWood', 'Save firewood', 'Wood at or below', 0, 32, 4],
       ['surplus', 'Preserve surplus', 'Minimum per ingredient', 1, 22, 4],
     ]) {
@@ -642,7 +642,7 @@ export function skillsPanel(api, onExpired) {
       box.append(el('p', 'sk-warn', warning));
       box.querySelector('.sk-fields input[type=checkbox]').setCustomValidity(warning);
     }
-    if (Object.hasOwn(p, 'expiresHours')) box.append(note('One ingredient near expiry is enough, in any month.'));
+    if (Object.hasOwn(p, 'expiresHours')) box.append(note('One ingredient near or past its freshness date is enough, in any month.'));
     if (Object.hasOwn(p, 'surplus')) box.append(group('Surplus months',
       note('Count unclaimed units of each ingredient before work. Leave all months unchecked for year-round surplus. Other conditions apply all year.'),
       el('div', 'sk-months', ...monthNames.map((month, i) => check(month, p.months?.includes(i + 1), on => {

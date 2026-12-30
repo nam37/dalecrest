@@ -3,13 +3,13 @@
 import { foodOutlook } from './engine/arrival-food.mjs';
 import { dateOf, formatDate, villageTime } from './engine/calendar.mjs';
 import { slots } from './engine/civic.mjs';
-import { VILLAGE_DAY_MINUTES as DAY, breadJobs, craftJobs, farmJobs, householdSupplyJobs, provisionJobs, wildFoodJobs } from './engine/commodities.mjs';
+import { VILLAGE_DAY_MINUTES as DAY, commodities, breadJobs, craftJobs, farmJobs, householdSupplyJobs, provisionJobs, wildFoodJobs } from './engine/commodities.mjs';
 import { customFoods } from './engine/custom-commodities.mjs';
 import { isFamilyCottage } from './engine/families.mjs';
 import { householdHead, vacantCottages, waitingLodgers } from './engine/households.mjs';
 import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './engine/housing.mjs';
 import { hasHousingPlan, HOUSING_PATIENCE } from './engine/lives.mjs';
-import { HUNGER, HUNGRY_AT_DAWN } from './engine/nutrition.mjs';
+import { HUNGER, HUNGRY_AT_DAWN, winterGrainTarget } from './engine/nutrition.mjs';
 import { newcomerConditions, shortestTrade } from './engine/people.mjs';
 import { place, placesOf } from './engine/roads.mjs';
 import { lowMorale } from './engine/wellbeing.mjs';
@@ -212,6 +212,16 @@ export function villageWelfare(state, events = [], starts = []) {
   const { actors, world } = state, { minute } = world;
   const history = historyReport(state, events, starts), housing = housingReport(state);
   const food = foodOutlook(state);
+  food.barn = { grain: world.supplies.grain, capacity: world.capacity.grain,
+    winterTarget: winterGrainTarget(world, actors), flour: world.supplies.flour };
+  if (world.foodRecovery) {
+    const { credited, remaining, grainDelivery } = world.foodRecovery;
+    food.recovery = Object.entries(credited).map(([id, n]) => ({
+      name: commodities[id]?.name ?? world.customCommodities?.[id]?.name ?? id,
+      credited: n, waiting: Math.max(0, (remaining[id] ?? 0) - (id === 'grain' ? grainDelivery?.added ?? 0 : 0)),
+    }));
+    if (grainDelivery) food.grainDelivery = { ...grainDelivery, waiting: Math.min(remaining.grain ?? 0, grainDelivery.added) };
+  }
   for (const row of Object.values(food.scenarios)) {
     row.lowDate = formatDate(minute + row.lowDay * DAY, 'short');
     row.shortDate = row.shortOnDay == null ? null : formatDate(minute + row.shortOnDay * DAY, 'short');

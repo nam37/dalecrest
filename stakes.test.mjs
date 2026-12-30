@@ -29,7 +29,8 @@ test('barley ripens only from April to October, in good years and poor', () => {
   assert.ok(ripening(dayWhen(m => dateOf(m).month === 8)) > ripening(dayWhen(m => dateOf(m).month === 5)));
   let total = 0;
   for (let d = 0; d < 365; d++) total += ripening(d * DAY);
-  assert.ok(total > 700 && total < 760, 'a field ripens ' + total + ' measures in an ordinary year');
+  assert.equal(total, 1102.5);
+  assert.equal(FIELD_HOLDS, 45);
   for (let year = 0; year < 30; year++) {
     const kind = harvestYear((40 + 365 * year) * DAY, 26111 + year);
     assert.ok(kind >= 0.55 && kind <= 1.2);
@@ -55,12 +56,22 @@ test('food is counted in days, so a granary with room to spare is no shortage', 
   world.capacity.grain = 1000;
   assert.ok(storeDays(world, 8) > 150);
   assert.ok(!concerns(village.actors[0], village).some(c => c.kind === 'granary'), 'a barn with room to spare asks for no granary');
-  // A barn that could not see the village through a winter, filling at harvest, starts the case for a granary.
   world.capacity.grain = 160;
-  world.supplies.grain = 120;
   for (let i = 0; i < 12; i++) village.actors.push({ ...structuredClone(village.actors[1]), id: 'extra' + i });
   assert.ok(storeDays(world, village.actors.length) < 150);
-  assert.ok(concerns(village.actors[0], village).some(c => c.kind === 'granary'));
+  const motions = () => concerns(village.actors[0], village).map(c => c.kind);
+  world.supplies.grain = 160;
+  assert.ok(!motions().includes('granary'), 'a delivery alone does not warrant more storage');
+  const day = Math.floor(world.minute / DAY);
+  world.arrivalFoodHistory = { days: [{ day: day - 7, grain: 6 }] };
+  assert.ok(!motions().includes('granary'), 'an old harvest cannot justify a fresh motion');
+  world.arrivalFoodHistory.days.push({ day, grain: 3 });
+  world.supplies.grain = 143;
+  assert.ok(!motions().includes('granary'));
+  world.supplies.grain = 144;
+  const order = motions();
+  assert.ok(order.includes('granary') && order.includes('field'));
+  assert.ok(order.indexOf('field') < order.indexOf('granary'), 'land comes first when the strips are stretched');
 });
 
 test('a hard winter can outrun the stores', () => {

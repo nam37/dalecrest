@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVillage, availableActions, stepVillage } from './sim.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
-import { conversationChoices } from './engine/exchanges.mjs';
+import { conversationChoices, finishConversation } from './engine/exchanges.mjs';
 import { HUNGER } from './engine/nutrition.mjs';
 import { BREAD_LOW } from './engine/storehouse.mjs';
 import { restDay } from './engine/workday.mjs';
@@ -177,4 +177,29 @@ test('a stale flour count cannot keep generating new requests, while an existing
   assert.ok(offers(miller).some(a => a.verb === 'accept' && a.requestId === 'r'));
   baker.observations.ovenStores.minute = world.minute;
   assert.ok(offers(baker).some(ask));
+});
+
+test('the village needs a batch of barley before asking a miller, including on arrival', () => {
+  const state = createVillage(), { world, actors } = state;
+  const baker = actors.find(a => a.id === 'mabel'), miller = actors.find(a => a.id === 'hugh');
+  world.minute = christmas + day;
+  for (const person of [baker, miller]) person.action = { kind: 'leisure', target: 'green' };
+  baker.observations = { ovenStores: { site: 'oven', place: 'Oven', minute: world.minute, wood: 8, flour: 0 } };
+  const ask = () => {
+    const menu = new Map();
+    conversationChoices(baker, state, menu);
+    return [...menu.values()].find(action => action.verb === 'ask' && action.item === 'flour');
+  };
+  for (const grain of [0, 1, 2]) {
+    world.supplies.grain = grain;
+    assert.equal(Boolean(ask()), grain === 2);
+  }
+  baker.position = { ...miller.position };
+  baker.action = ask();
+  world.supplies.grain = 0;
+  const outcomes = [];
+  finishConversation(baker, state, (kind, text, ids, outcome) => outcomes.push(outcome));
+  assert.equal(outcomes[0].delivered, false);
+  assert.match(outcomes[0].cause, /barley/);
+  assert.equal(Object.keys(world.helpRequests ?? {}).length, 0);
 });

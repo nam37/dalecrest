@@ -1,8 +1,10 @@
-import { batchTotal, cottageBatches, cottageFoods, produceFoods } from './fresh-food.mjs';
+import { batchTotal, cottageBatches, cottageFoods, produceFoods, sharedFood } from './fresh-food.mjs';
 import { forageJobs } from './foraging.mjs';
 import { eatingChildren } from './storehouse.mjs';
 import { LOAVES } from './stores.mjs';
-import { commodities } from './commodities.mjs';
+import { commodities, VILLAGE_DAY_MINUTES as DAY } from './commodities.mjs';
+import { MAX_CHILL } from './seasons.mjs';
+import { dateOf } from './calendar.mjs';
 import { customFood, customFoods } from './custom-commodities.mjs';
 
 export const HUNGER = Object.fromEntries(['bread', 'cooked', 'preserved', ...Object.keys(produceFoods)]
@@ -10,13 +12,30 @@ export const HUNGER = Object.fromEntries(['bread', 'cooked', 'preserved', ...Obj
 export const CHILD_NEED = HUNGER.preserved;
 export const HUNGRY_AT_DAWN = 85;
 export const hungerPerMinute = cold => 0.042 + 0.012 * cold;
+
+// Plan space for every child, including those who will start drawing meals
+// later in the year. Today's reserve still counts only those actually eating.
+export function winterDailyNeed(world, actors) {
+  const children = Object.values(world.cottages ?? {}).reduce((n, home) => n + (home.children?.length ?? 0), 0);
+  return actors.length * DAY * hungerPerMinute(MAX_CHILL) + children * CHILD_NEED;
+}
+
+// Budget half the November–March diet as bread. Flour at the oven is
+// working stock, so the target is for barley in the barn alone.
+export function winterGrainTarget(world, actors) {
+  const { year, month } = dateOf(world.minute);
+  const february = month >= 4 ? year + 1 : year;
+  const days = february % 4 === 0 ? 152 : 151;
+  return Math.ceil(0.5 * days * winterDailyNeed(world, actors) / (LOAVES.grain * HUNGER.bread));
+}
+
 const yieldPer = (job, input, output) => forageJobs[job].makes[output] / forageJobs[job].takes[input];
 const produceRelief = supplies => Object.keys(produceFoods).reduce((total, item) => total + (supplies[item] || 0) * HUNGER[item], 0);
 
 // The ready food in the hall and the Storehouse, counted in loaves by how much hunger it relieves: bread,
 // salt fish and smoked meat, cooked portions, peas and apples, and raw fish, meat, game and mutton as the
 // portions they cook into. Grain and flour still wait on the mill and the oven, so they are not counted.
-const customRelief = world => customFoods(world).reduce((total, food) => total + (world.supplies[food.id] || 0) * food.hungerRelief, 0);
+const customRelief = (world, supplies = world.supplies) => customFoods(world).reduce((total, food) => total + (supplies[food.id] || 0) * food.hungerRelief, 0);
 
 export function readyLoaves(supplies, custom = undefined) {
   const meat = (supplies.meat || 0) + (supplies.game || 0) * yieldPer('dressGame', 'game', 'meat');
@@ -41,7 +60,8 @@ export function relieveHunger(actor, points) {
 }
 
 export function foodReserve({ world, actors }, cold, extraAdults = 0) {
-  const { supplies, minute } = world;
+  const { minute } = world;
+  const supplies = sharedFood(world);
   let larders = 0, children = 0;
   for (const cottage of Object.values(world.cottages || {})) {
     children += eatingChildren(cottage, minute);
@@ -50,9 +70,9 @@ export function foodReserve({ world, actors }, cold, extraAdults = 0) {
       larders += batchTotal(cottageBatches(cottage, item)) * (HUNGER[item] ?? customFood(world, item)?.hungerRelief ?? 0);
     }
   }
-  const hall = supplies.cooked * HUNGER.cooked + produceRelief(supplies) + customRelief(world);
+  const hall = supplies.cooked * HUNGER.cooked + produceRelief(supplies) + customRelief(world, supplies);
   const storehouse = supplies.bread * HUNGER.bread + supplies.preserved * HUNGER.preserved;
-  // A theoretical yield before labour, fuel, spoilage and capacity limits. Each ingredient appears once.
+  // A theoretical yield before labour, fuel and capacity limits. Each ingredient appears once.
   const meat = supplies.meat + supplies.game * yieldPer('dressGame', 'game', 'meat');
   const meals = supplies.fish * yieldPer('cookFish', 'fish', 'cooked') + meat * yieldPer('cookMeat', 'meat', 'cooked')
     + supplies.mutton * yieldPer('cookMutton', 'mutton', 'cooked');

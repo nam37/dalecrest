@@ -103,6 +103,7 @@ function dawnStaying(actor, state, emit, rand) {
 
 // Takes a resident out of the village, by death or by leaving, and settles what they leave behind.
 export function removeResident(state, actor, how, emit, why) {
+  if (state.fixedPopulation) return; // Offline food trials keep the same mouths to feed.
   const { world, actors, map } = state, minute = world.minute;
   const town = typeof why === 'function' ? TOWNS[Math.floor(why() * TOWNS.length)] : null;
   const age = ageOf(actor, minute);
@@ -319,7 +320,7 @@ export function childName(state, cottage, sex, rand) {
 
 function dawnFamily(state, emit, rand, comeOfAge) {
   const { world, actors } = state, minute = world.minute;
-  for (const mother of actors) {
+  for (const mother of state.fixedPopulation ? [] : actors) {
     const father = actors.find(a => a.id === mother.spouse);
     if (!father || mother.sex !== 'f' || father.sex !== 'm') continue;
     const cottage = world.cottages?.[mother.home];
@@ -389,6 +390,7 @@ function dawnFamily(state, emit, rand, comeOfAge) {
     for (const p of parents) remember(p, minute, text, parents.map(a => a.id), 'observation', { shortage: 'larder', importance: 8 });
     emit('village', text, parents.map(a => a.id), { hungry: missed }, home);
   }
+  if (state.fixedPopulation) return missedBreakfasts;
   // A child of fourteen takes their place among the residents.
   for (const [home, cottage] of Object.entries(world.cottages || {})) {
     for (const child of [...(cottage.children || [])]) {

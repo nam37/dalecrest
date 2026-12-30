@@ -30,9 +30,9 @@ Turn on **Smart preservation** for an individual recipe. Set **Keep per ingredie
 
 | Setting | When the recipe is offered |
 | --- | --- |
-| Use food before it spoils | At least one ingredient has 1–72 hours or less left, as set in **Hours left**. The earliest batch must still last longer than the work takes. These recipes appear first among skill jobs. |
+| Use older ingredients | An ingredient is within the chosen 1–72 hours of its freshness date or has passed it. These recipes appear first among skill jobs. Older ingredients remain usable indefinitely. |
 | Save firewood | Common wood is at or below the chosen threshold of 0–32 bundles. Zero works for a recipe that should only use this trigger when wood is gone. |
-| Preserve surplus | Every ingredient has at least the selected amount available before the shift, from 1 to 22 units subject to storage capacity. Choose the months when this condition applies. Expiry and firewood conditions remain active all year. |
+| Preserve surplus | Every ingredient has at least the selected amount available before the shift, from 1 to 22 units subject to storage capacity. Choose the months when this condition applies. Age and firewood conditions remain active all year. |
 
 Leave **Smart preservation** off to allow any otherwise feasible batch. Existing recipes keep this behaviour. The food, tool and space checks apply at both offer and completion. A cook can choose another job.
 

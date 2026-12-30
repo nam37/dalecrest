@@ -9,6 +9,7 @@ import { assessArrivalFood } from './engine/arrival-food.mjs';
 import { newcomerPlan } from './engine/people.mjs';
 import { foodReserve } from './engine/nutrition.mjs';
 import { chill, dayTemp } from './engine/seasons.mjs';
+import { restDay } from './engine/workday.mjs';
 
 const DAY = 1440, initial = createVillage();
 function village(day = 110) {
@@ -33,7 +34,9 @@ test('current demand excludes the traveller, and repeated trials leave the save 
     assert.equal(report.food.entry.readyDays, assessArrivalFood(state).readyDays);
     assert.ok(report.food.current.readyDays > report.food.entry.readyDays);
     const s = report.food.scenarios;
-    assert.equal(Object.keys(s).length, 5);
+    assert.equal(Object.keys(s).length, 6);
+    assert.deepEqual(report.food.firewood, { cautious: 5, observed: 10 });
+    assert.ok(s.recentWood.minimum >= s.expected.minimum);
     assert.equal(report.food.historyDays, 14);
     assert.ok(s.expected.minimum >= s.poorFishing.minimum && s.expected.minimum >= s.noSalmon.minimum);
     if (day === 20) assert.deepEqual(s.noSalmon, s.expected);
@@ -43,6 +46,21 @@ test('current demand excludes the traveller, and repeated trials leave the save 
       assert.equal(trial.shortDate == null, trial.minimum >= 1);
     }
   }
+});
+
+test('the firewood comparison uses working days, keeps quiet days and cannot change admission', () => {
+  const state = village(), history = state.world.arrivalFoodHistory;
+  const work = history.days.filter(d => !restDay(d.day * DAY));
+  for (const d of history.days) d.wood = 0;
+  work[0].wood = 42;
+  const entry = assessArrivalFood(state);
+  const { food } = villageWelfare(state);
+  assert.deepEqual(food.firewood, { cautious: 1.5, observed: 42 / work.length });
+  assert.deepEqual(assessArrivalFood(state), entry);
+  history.days = history.days.slice(-6);
+  const partial = villageWelfare(state).food;
+  assert.equal(partial.firewood, null);
+  assert.equal(partial.scenarios.recentWood, undefined);
 });
 
 test('a shortage today takes precedence over future catches and alerts identify the affected adults', () => {

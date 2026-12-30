@@ -14,7 +14,6 @@ import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs
 import { activeGoals, goalContext } from './engine/goals.mjs';
 import { forageJobs, preferredOuting, processing } from './engine/foraging.mjs';
 import { restockingPreference } from './engine/action-menu.mjs';
-import { nextFreshExpiry } from './engine/fresh-food.mjs';
 import { songwritingContext } from './engine/songwriting.mjs';
 import { songLeadContext } from './engine/song-leads.mjs';
 import { dogNeedingScraps } from './engine/pets.mjs';
@@ -108,9 +107,8 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const processingOptions = [...menu].flatMap(([choice, action]) => {
     const work = processing[action.job];
     if (!work) return [];
-    const expires = atHall ? nextFreshExpiry(world, work.input) : undefined;
     const effect = action.largeCure ? '4 fish for 8 salted portions. Use one wood bundle or hot embers.' : work.effect;
-    return [{ choice, effect, ...(expires != null && { oldestIngredientSpoilsAt: villageTime(expires) }),
+    return [{ choice, effect,
       ...(atHall && forageJobs[action.job].makes.cooked && { preparedPortionsOnShelf: world.supplies.cooked }) }];
   });
   const ballot = [...menu.values()].find(action => action.kind === 'ballot');

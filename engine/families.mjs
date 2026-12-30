@@ -1,6 +1,6 @@
 import { childName, YEAR } from './lives.mjs';
 import { prepareHousehold, vacantCottages, waitingLodgers } from './households.mjs';
-import { cottageBatches } from './fresh-food.mjs';
+import { cottageBatches, sharedFood } from './fresh-food.mjs';
 import { dist } from './geom.mjs';
 import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
@@ -144,7 +144,7 @@ export function arrivingFamily(state, random) {
   const wanted = Math.max(0, Math.min(Math.floor(allowance), LARDER_HOLDS) - larder);
   // The village must hold ready food of any kind for everyone's allowance and the family's first larder,
   // counted in loaves. The new larder gets bread as far as the shelves allow.
-  if (readyLoaves(world.supplies, world.customCommodities) < reserve + wanted) return;
+  if (readyLoaves(sharedFood(world), world.customCommodities) < reserve + wanted) return;
   const bread = Math.min(wanted, Math.floor(world.supplies.bread));
 
   const family = { home: home.id, town: profile.town };

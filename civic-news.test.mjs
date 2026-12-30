@@ -19,8 +19,8 @@ function enact(actor, state, id, trace) {
 
 function villageWithFieldProposal(additionalWitness) {
   const state = createVillage();
-  // The two existing strips are already feeding thirteen neighbours.
-  while (state.actors.length < 13) state.actors.push({ ...structuredClone(state.actors[3]), id: 'new-' + state.actors.length });
+  // The two existing strips are already feeding nineteen neighbours.
+  while (state.actors.length < 19) state.actors.push({ ...structuredClone(state.actors[3]), id: 'new-' + state.actors.length });
   state.actors.forEach((actor, i) => { actor.position = { x: i * 12, y: 10 }; });
   const [grower, intermediary, listener] = state.actors;
   if (additionalWitness) {
@@ -56,12 +56,13 @@ test('a grower and a lodger can advance competing motions and an uninformed neig
 test('the action menu offers a granary to a grower who saw a filling barn with insufficient winter capacity', () => {
   const state = createVillage(), [grower] = state.actors;
   const { world } = state;
+  world.arrivalFoodHistory = { days: [{ day: Math.floor(world.minute / 1440), grain: 6 }] };
   world.capacity.grain = 1000;
-  world.supplies.grain = 600;
+  world.supplies.grain = 950;
   observeGrain(grower, state, 'harvest');
   assert.ok(!availableActions(grower, state).has('civic:raise:granary'));
   world.capacity.grain = 160;
-  world.supplies.grain = 120;
+  world.supplies.grain = 144;
   while (state.actors.length < 20) state.actors.push({ ...structuredClone(state.actors[3]), id: 'new-' + state.actors.length });
   delete grower.observations.grain;
   assert.ok(!availableActions(grower, state).has('civic:raise:granary'));

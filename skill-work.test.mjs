@@ -161,7 +161,7 @@ test('a timed crop hold leaves direct meals and a child short of breakfast avail
   assert.equal(heldForPreserving(world, 'peas'), 0);
 });
 
-test('surplus uses selected months and unclaimed stock, but expiry and zero fuel work all year', () => {
+test('surplus uses selected months and unclaimed stock, but older batches and zero fuel work all year', () => {
   const { state, world, recipe, cook, rival } = dryingFixture();
   const month = dateOf(world.minute).month;
   const policy = recipe.policy = { keep: 1, surplus: 4, months: [month], lowWood: 0, expiresHours: 1 };
@@ -176,8 +176,8 @@ test('surplus uses selected months and unclaimed stock, but expiry and zero fuel
   assert.equal(reason(), 'fuel');
   world.freshFood.peas[0].expires = world.minute + 60;
   assert.equal(reason(), 'expiry');
-  world.freshFood.peas[0].expires = world.minute + recipe.minutes;
-  assert.deepEqual(offers(cook, state), []);
+  world.freshFood.peas[0].expires = world.minute - 1;
+  assert.equal(reason(), 'expiry', 'older ingredients still qualify for processing');
   world.freshFood.peas[0].expires = world.minute + 60;
   policy.keep = 3;
   assert.deepEqual(offers(cook, state), []);
@@ -259,7 +259,7 @@ test('an urgent option reaches the menu and loses eligibility if the food is use
   assert.equal(choices[0].node, 'urgent');
   cook.action = { ...choices[0], phase: 'working', remaining: 0 };
   takeStock(world, 'peas', 1);
-  // Enough fresh peas remain, but the only expiring portion went to a meal.
+  // Enough fresh peas remain, but the oldest portion went to a meal.
   assert.equal(finishSkillWork(cook, state, assert.fail), false);
   assert.equal(tool.uses, 3);
   assert.equal(world.supplies.peas, 3);

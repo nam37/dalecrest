@@ -176,11 +176,11 @@ test('a standing crop runs out and children eating from the larder also count in
   assert.ok(assessArrivalFood(state).readyDays < initial.readyDays);
 });
 
-test('no assumed deliveries on upgrade, out of season, after spoilage or without cooking capacity', () => {
+test('no assumed deliveries on upgrade, out of season, or without cooking capacity', () => {
   const stored = village();
   assert.equal(assessArrivalFood(stored).safe, false);
   assert.equal(assessArrivalFood(stored).historyDays, 0);
-  for (const row of [{ salmon: 6 }, { fish: 8, fishLost: 8, casts: 5 }, { hazelnuts: 3 }]) {
+  for (const row of [{ salmon: 6 }, { hazelnuts: 3 }]) {
     const state = village({ ...row, wood: 10 }, 5);
     const result = assessArrivalFood(state);
     assert.equal(result.points.provisions + result.points.produce, 0);
@@ -192,6 +192,8 @@ test('no assumed deliveries on upgrade, out of season, after spoilage or without
   assert.equal(assessArrivalFood(winter).points.bread, 0);
   assert.equal(newcomerPlan(winter), null);
   const rich = village({ wood: 10, fish: 8, casts: 5 });
+  const formerlyLost = village({ wood: 10, fish: 8, casts: 5, fishLost: 8, cookedLost: 8 });
+  assert.deepEqual(assessArrivalFood(formerlyLost), assessArrivalFood(rich));
   rich.world.condition.hall = 0;
   assert.equal(assessArrivalFood(rich).points.provisions, 0);
   assert.equal(newcomerPlan(rich), null);

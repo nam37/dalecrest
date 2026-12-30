@@ -14,7 +14,7 @@ import { commodityStatus } from './admin-commodities.mjs';
 const DAY = 1440;
 const near = 'wood-lane-juniper', far = 'east-bank-juniper';
 
-test('wild food deliveries survive a save and distinguish larder transfers, meals, seasoning and expiry', () => {
+test('wild food deliveries survive a save and distinguish larder transfers, meals, seasoning and storage', () => {
   let state = createVillage();
   state.world.minute = 31 * DAY + 720;
   state.world.capacity.bilberries = 7;
@@ -72,13 +72,13 @@ test('wild food deliveries survive a save and distinguish larder transfers, meal
   assert.equal(meal.hungerRelieved, 22);
   assert.equal(batchTotal(larder), 1);
   world.minute = berries.expires - 1;
-  assert.deepEqual(advance(1).find(e => e.outcome?.larderSpoiled).outcome.larderSpoiled, { bilberries: 1 });
-  assert.equal(world.cottages[forager.home].produce, undefined);
+  assert.ok(!advance(1).some(e => e.outcome?.larderSpoiled));
+  assert.equal(batchTotal(world.cottages[forager.home].produce.bilberries), 1);
   world.minute = nuts.expires - 1;
-  assert.deepEqual(advance(1).find(e => e.outcome?.spoiled?.hazelnuts).outcome.spoiled, { hazelnuts: 1 });
-  assert.equal(world.supplies.hazelnuts, 0);
+  assert.ok(!advance(1).some(e => e.outcome?.spoiled));
+  assert.equal(world.supplies.hazelnuts, 1);
   assert.deepEqual(commodityStatus(world).stocks.find(stock => stock.id === 'bilberries'),
-    { id: 'bilberries', name: 'Bilberries', unit: 'handfuls', storage: 'hall', amount: 0, capacity: 7, larders: 0 });
+    { id: 'bilberries', name: 'Bilberries', unit: 'handfuls', storage: 'hall', amount: 0, capacity: 7, larders: 1 });
 });
 
 test('patches use the bridge and a clear woodland approach without altering the road or trees', () => {

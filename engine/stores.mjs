@@ -8,15 +8,17 @@ import { breadCapacity, breadCommodities, breadEquivalents, provisionCommodities
 const DAY = 1440;
 
 // Measures of barley a field ripens each day, by month of the village's calendar. Nothing grows from
-// November to March. Across a year a field ripens about 735 measures, enough for six or seven people.
+// November to March. Before weather and harvest-year variation the old
+// schedule gave 735 measures per field. Keep its seasonal proportions.
 const GROWTH = [0, 0, 0, 1, 2, 3, 5, 6.5, 5, 1.5, 0, 0];
-// Ripe barley a field holds before the rest is lost standing.
-export const FIELD_HOLDS = 30;
+export const BARLEY_YIELD = 1.5;
+export const FIELD_HOLDS = 30 * BARLEY_YIELD;
+export const NEAR_FULL = 0.9;
 // What the founding village's barn holds, and what each granary adds.
 export const BARN = { grain: breadCapacity.grain, flour: breadCapacity.flour };
 export const GRANARY = { grain: breadCommodities.grain.granaryCapacity, flour: breadCommodities.flour.granaryCapacity };
 
-export const ripening = minute => GROWTH[dateOf(minute).month - 1];
+export const ripening = minute => GROWTH[dateOf(minute).month - 1] * BARLEY_YIELD;
 
 // How kind a year is to barley, from a poor 0.55 to a fine 1.2, fixed by the map's seed for each harvest year.
 export function harvestYear(minute, seed) {
@@ -46,7 +48,8 @@ export function loavesIn(supplies) {
 
 // Days the stores would feed `mouths` people. Children count as half a mouth.
 export function foodDays(world, mouths) {
-  return mouths > 0 ? loavesIn(world.supplies) / (mouths * EATS) : Infinity;
+  const held = world.foodRecovery ? loavesIn(world.foodRecovery.remaining) : 0;
+  return mouths > 0 ? (loavesIn(world.supplies) + held) / (mouths * EATS) : Infinity;
 }
 
 // Days the full barn and granaries would feed them.
@@ -67,17 +70,6 @@ export function mouths({ actors, world }) {
   let children = 0;
   for (const cottage of Object.values(world.cottages || {})) children += cottage.children?.length || 0;
   return actors.length + children / 2;
-}
-
-// Barley in store is lost to mice and damp, about one measure in three hundred a day. Each cat in the
-// village takes a share of the mice, up to two cats' worth.
-export function keepStores(world) {
-  const cats = (world.pets ?? []).filter(p => p.kind === 'cat').length;
-  world.grainLoss = (world.grainLoss || 0) + world.supplies.grain * 0.0033 * (1 - 0.15 * Math.min(2, cats));
-  const lost = Math.min(world.supplies.grain, Math.floor(world.grainLoss));
-  world.supplies.grain -= lost;
-  world.grainLoss -= lost;
-  return lost;
 }
 
 // Gives a village from before the seasonal year its barn. Safe to repeat.

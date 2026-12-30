@@ -1,7 +1,7 @@
 import { catalogFor, progress, skillsOn } from './skills.mjs';
 import { canExplore } from './interests.mjs';
 import { commodityJobs, salmonCure } from './commodities.mjs';
-import { addStock, foodMix, nextFreshExpiry, takeStock } from './fresh-food.mjs';
+import { addStock, foodMix, nextFreshnessDate, takeStock } from './fresh-food.mjs';
 import { drawnItem, foodDraw } from './households.mjs';
 import { requestIsOpen } from './request-review.mjs';
 import { repairLoss } from './workday.mjs';
@@ -14,18 +14,18 @@ import { cropReserve } from './agriculture.mjs';
 const keyOf = action => action.skill + '/' + action.node;
 const toolKey = (key, benefit) => benefit.kind === 'tool' ? key : benefit.tool;
 
-// Only the surplus rule is seasonal. A shortage of fuel or imminent
-// spoilage can justify using a recipe at any time of year.
+// Only the surplus rule is seasonal. A shortage of fuel or an older
+// batch can justify using a recipe at any time of year.
 function preservationReason(world, policy, free) {
   if (policy.expiresHours != null && Object.keys(free).some(item =>
-    nextFreshExpiry(world, item) <= world.minute + 60 * policy.expiresHours)) return 'expiry';
+    nextFreshnessDate(world, item) <= world.minute + 60 * policy.expiresHours)) return 'expiry';
   if (policy.lowWood != null && world.supplies.wood <= policy.lowWood) return 'fuel';
   if (policy.surplus != null && Object.values(free).every(n => n >= policy.surplus) &&
       (!policy.months || policy.months.includes(dateOf(world.minute).month))) return 'surplus';
 }
 
 const reasons = {
-  expiry: 'Food may spoil soon.',
+  expiry: 'There is an older batch to put away.',
   fuel: 'Firewood is low.',
   surplus: 'There is a surplus to put away for later.',
 };
@@ -107,7 +107,6 @@ function available(actor, state, key, benefit, finishing = false, trace) {
     for (const [item, count] of Object.entries(inputs)) {
       free[item] = world.supplies[item] - cropReserve(world,item) - (required[item] - count);
       limit = Math.min(limit, Math.floor((free[item] - (benefit.policy?.keep ?? 0)) / count));
-      if (nextFreshExpiry(world, item) <= world.minute + (finishing ? 0 : duration)) return blocked('tooLate');
     }
     const batches = finishing ? actor.action.batches ?? 1 : limit;
     if (!Number.isSafeInteger(batches) || batches < 1 || !(limit >= batches))
@@ -118,7 +117,7 @@ function available(actor, state, key, benefit, finishing = false, trace) {
   }
   for (const [item, quantity] of Object.entries(required)) {
     if (item === 'willow' && world.supplies.willow < inputs.willow) continue;
-    if (!(world.supplies[item] >= quantity) || nextFreshExpiry(world, item) <= world.minute) return;
+    if (!(world.supplies[item] >= quantity)) return;
   }
   if (benefit.kind === 'tool' && world.supplies.willow < inputs.willow) {
     // The basketmaker cuts only for orders. Let a trained maker cut a

@@ -111,7 +111,7 @@ test('policy trials prepare eligible food and check ordinary and upgraded shifts
   for (const policy of [seasonal.nodes[2].benefit.policy, { keep: 0, expiresHours: 1 },
     { keep: 7, lowWood: 0 }, { keep: 2, surplus: 12, months: [1] }]) {
     const tree = structuredClone(seasonal);
-    Object.assign(tree.nodes[2].benefit, { policy, inputs: { peas: 2, fish: 3 } });
+    Object.assign(tree.nodes[2].benefit, { policy, minutes: 60, inputs: { peas: 2, fish: 3 } });
     validateDefinition(tree, places(state.map));
     validateCatalog([tree]);
     assert.ok(trialTree(state.map, tree).every(t => t.passed), JSON.stringify(policy));
@@ -177,7 +177,6 @@ test('recipe policies and workshop upgrades reject unsupported, malformed or imp
       ...[[], [0], [13], [1, 1], ['1'], 1].map(months => ({ keep: 0, surplus: 1, months })),
     ].map(policy => ({ policy })),
     { policy: { keep: 7, lowWood: 1 }, inputs: { peas: 1, fish: 6 } },
-    { policy: { keep: 0, expiresHours: 1 }, minutes: 60 },
     { fair: 1 }, { building: undefined }, { upgrade: null }, { upgrade: { minutes: 5 } },
     ...[[4, 1], [41, 1], [10, 0], [10, 5], [10, 1.5]].map(([minutes, batches]) => ({ upgrade: { minutes, batches } })),
   ]) {

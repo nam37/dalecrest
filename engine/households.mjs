@@ -48,7 +48,7 @@ export const breakfastStillShort = (cottage, minute) =>
   cottage?.hungry > 0 && (cottage.larder ?? 0) < breakfastLoaves(cottage, minute);
 
 // A short hold applies only to routine trips to fill a cottage larder.
-// Count recently delivered batches by their existing expiry, so reloading
+// Count recently delivered batches by their existing freshness date, so reloading
 // or bringing in another crop cannot reset an earlier batch's clock.
 export function heldForPreserving(world, item) {
   if (!world.supplies[item] || !skillsOn(world) || !world.skillDefinitions) return 0;

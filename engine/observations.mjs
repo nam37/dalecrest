@@ -1,6 +1,7 @@
 import { remember } from './memory.mjs';
 import { noticeForRequests, ovenFact } from './request-review.mjs';
 import { agencyLevel } from './agency-mode.mjs';
+import { NEAR_FULL } from './stores.mjs';
 
 // A harvest shift puts grain in the barn and a milling shift draws it out. Only the handler
 // sees how full it is. Keep a new observation when that changes materially or a day has passed.
@@ -8,7 +9,7 @@ export function observeGrain(actor, state, job) {
   if (job !== 'harvest' && job !== 'mill') return;
   const { world } = state, grain = world.supplies.grain, capacity = world.capacity.grain;
   const prior = actor.observations?.grain;
-  if (prior && prior.capacity === capacity && (prior.grain >= capacity / 2) === (grain >= capacity / 2) &&
+  if (prior && prior.capacity === capacity && (prior.grain >= capacity * NEAR_FULL) === (grain >= capacity * NEAR_FULL) &&
       Math.abs(prior.grain - grain) < 6 && world.minute - prior.minute < 1440) return;
   const count = { grain, capacity, minute: world.minute, resident: actor.id,
     observation: actor.id + ':' + ((actor.memorySeq || 0) + 1) };

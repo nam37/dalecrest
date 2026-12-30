@@ -62,11 +62,9 @@ test('a sown and tended pea plot and the mature orchard feed households and the 
   assert.equal(lunch.outcome.commonUsed, undefined, 'a larder meal does not spend common stock again');
   assert.match(lunch.text, /bowl of peas.*at home/);
   world.minute = deadline - 1;
-  const expiry = step(village);
-  const spoiled = expiry.find(event => event.outcome?.spoiled?.peas);
-  assert.equal(spoiled.outcome.spoiled.peas, 6);
-  assert.equal(expiry.find(event => event.outcome?.larderSpoiled?.peas).outcome.larderSpoiled.peas, 1);
-  assert.equal(batchTotal(cottageBatches(cottage, 'peas')), 0);
+  assert.ok(!step(village).some(e => e.outcome?.spoiled || e.outcome?.larderSpoiled));
+  assert.equal(world.supplies.peas, 6);
+  assert.equal(batchTotal(cottageBatches(cottage, 'peas')), 1);
 
   // The orchard began its fruit cycle at the spring dawn.
   const ripeAt = world.smallholding.orchard.fruit.readyAt;

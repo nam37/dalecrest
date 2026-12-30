@@ -13,6 +13,7 @@ import { isOwnTrade } from './workday.mjs';
 import { BREAD_LOW, knownShelfCount } from './storehouse.mjs';
 import { growing } from './stores.mjs';
 import { HUNGER } from './nutrition.mjs';
+import { breadJobs } from './commodities.mjs';
 import { shoePickupJob, wornShoes } from './footwear.mjs';
 import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
 import { busyForVisits, companyVenue } from './visits.mjs';
@@ -128,7 +129,8 @@ function companySeen(actor, state, menu) {
 export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const { minute, supplies } = state.world;
   const betweenHarvests = !growing(minute);
-  const lowBread = betweenHarvests && supplies.bread < BREAD_LOW;
+  const cooked = (supplies.cooked ?? 0) + (state.world.foodRecovery?.remaining.cooked ?? 0);
+  const lowBread = betweenHarvests && supplies.bread + cooked < BREAD_LOW;
   const target = lowBread ? 10 : TARGET_SIZE;
   // Save a full portion until it will do a full meal's worth of good.
   // Keep lighter foods, the sick resident's meal and an early supper before bed.
@@ -182,7 +184,8 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     trade.sort(([, a], [, b]) => (actor.rounds?.[a.target] ?? -1) - (actor.rounds?.[b.target] ?? -1));
   }
   protect(trade[0]?.[0], 'own_trade');
-  if (actor.trade === 'bake' && !trade.length) protect(rows.find(([, action]) => action.kind === 'inspect')?.[0], 'oven_check');
+  if (actor.trade === 'bake' && !trade.length && supplies.grain >= breadJobs.mill.takes.grain)
+    protect(rows.find(([, action]) => action.kind === 'inspect')?.[0], 'oven_check');
   protect(preferredOuting(actor, feasible)?.choice, 'preferred_outing');
   protect(restockingPreference(actor, state.world, feasible)?.choice, 'restocking');
   if (dogNeedingScraps(state.world, actor)) protect(rows.find(([, action]) => action.job === 'fetchBread')?.[0], 'pet_care');
@@ -231,7 +234,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   const hungry = protectedChoices.size < target && (provision || meal && (actor.needs.hunger >= 65 || childrenMissed));
   // Leave room for other plans once the shelves are stocked. Keep personal
   // preferences, scouting, the salmon run and trade choices protected above.
-  const stocked = supplies.bread + supplies.preserved >= 2 * state.actors.length;
+  const stocked = supplies.bread + cooked + supplies.preserved >= 2 * state.actors.length;
   const work = [], company = [], visiting = [], telling = [], needs = [], other = [], festival = [];
   for (const [id, action] of rows) {
     if (protectedChoices.has(id) || omitted.has(id)) continue;

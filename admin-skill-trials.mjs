@@ -138,7 +138,7 @@ function rehearseBenefit(map, definitions, spec, node, learner, customCommoditie
   }
   const upgrade = workshop && b.upgrade;
   const minutes = upgrade?.minutes ?? b.minutes;
-  const expiring = b.policy?.expiresHours * 60 > minutes;
+  const olderBatch = b.policy?.expiresHours != null;
   const keep = b.policy?.keep ?? 0, inputs = Object.entries(b.inputs);
   const room = Array(13).fill(world.capacity[b.output]);
   if (b.output === 'preserved') {
@@ -162,7 +162,7 @@ function rehearseBenefit(map, definitions, spec, node, learner, customCommoditie
     if (day === 732) return false;
     world.minute = day * 1440 + 720;
     const month = dateOf(world.minute).month;
-    if (!expiring && b.policy?.lowWood == null && b.policy?.months && !b.policy.months.includes(month)) continue;
+    if (!olderBatch && b.policy?.lowWood == null && b.policy?.months && !b.policy.months.includes(month)) continue;
     if (b.output && room[month] < b.quantity) continue;
     if (b.fair && !workshop) {
       const sky = weatherAt(world.minute, map.seed);
@@ -175,7 +175,7 @@ function rehearseBenefit(map, definitions, spec, node, learner, customCommoditie
   for (const [id, n] of inputs) world.supplies[id] = Math.max(n * batches + keep, b.policy?.surplus ?? 0);
   const before = { ...world.supplies };
   normalizeFreshFood(world);
-  if (expiring) world.freshFood[inputs[0][0]][0].expires = world.minute + minutes + 1;
+  if (olderBatch) world.freshFood[inputs[0][0]][0].expires = world.minute;
   if (workshop) sites.push({ ...location, id: 'trial-workshop', kind: 'workshop', skillBuilding: b.building });
   let offer;
   if (keep) {
@@ -186,7 +186,7 @@ function rehearseBenefit(map, definitions, spec, node, learner, customCommoditie
     world.supplies[id] = before[id];
   }
   skillWorkChoices(actor, state, (_, action) => { offer = action; }, key);
-  const trigger = b.policy && (expiring ? 'expiry' : b.policy.lowWood != null ? 'fuel' : 'surplus');
+  const trigger = b.policy && (olderBatch ? 'expiry' : b.policy.lowWood != null ? 'fuel' : 'surplus');
   if (!offer || offer.remaining !== minutes || (offer.batches ?? 1) !== batches ||
       offer.trigger !== trigger || Boolean(offer.upgraded) !== Boolean(upgrade) ||
       offer.target !== (workshop ? 'trial-workshop' : location.id)) return false;

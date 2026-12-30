@@ -72,7 +72,11 @@
 #welfare-view th { color: var(--muted); background: #f2f5ee; }
 #welfare-view th:first-child, #welfare-view td:first-child { text-align: left; padding-left: .45rem; }
 #welfare-view th:last-child, #welfare-view td:last-child { padding-right: .45rem; }
-#welfare-trials tbody tr:first-child { font-weight: 650; color: var(--green); }
+#welfare-trials > table tbody tr:first-child { font-weight: 650; color: var(--green); }
+#welfare-trials h3 { margin: 1rem 0 .4rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--green); }
+#welfare-trials details table { margin-top: .65rem; }
+#welfare-trials .winter-stock { display: flex; gap: .3rem 1.2rem; flex-wrap: wrap; font-size: .88rem; }
+#welfare-trials .winter-stock strong { color: var(--green); }
 #welfare-housing h3 { margin: 1rem 0 .4rem; color: var(--green); }
 #welfare-housing h3:not(:first-child) { padding-top: 1rem; border-top: 1px solid var(--border); }
 .lodging { display: grid; grid-template-columns: 1fr auto; gap: .12rem .5rem; margin-top: .5rem; }
