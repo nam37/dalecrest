@@ -4,7 +4,7 @@ export const saltSettings = {
   'Discovery': {
     enabled:['Open salt exploration and production',false],
     foragers:['Foragers can notice brine at the lower fell',true],
-    scout:['Allow separate scouting walks',true],
+    scout:['Allow scouting and brine checks during Exploration',true],
     springChance:['Chance of finding brine per search (%)',12,0,100],
     scoutScore:['Scouting weight',38,1,90],
     scoutMinutes:['Minutes searching for springs',35,5,180],

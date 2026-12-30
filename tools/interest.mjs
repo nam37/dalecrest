@@ -24,31 +24,39 @@ try { fresh = JSON.parse(readFileSync(new URL('./standin-fresh.json', import.met
 export const mulberry = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
-function rateOf(category, bucket) {
-  const row = policy.buckets[bucket]?.[category];
+function rateOf(category, bucket, rates) {
+  const row = rates.buckets[bucket]?.[category];
   if (row && row[1] >= 12) return row[0] / row[1];
-  const all = policy.overall[category];
+  const all = rates.overall[category];
   if (all && all[1] >= 5) return all[0] / all[1];
   return fresh[category] ?? fresh[category.split(':')[0]] ?? 0.2;
 }
 // The kind of option an id stands for. A matter is told apart by what it is and what the response is.
 // A pastime is told apart by how weary of routine the resident is.
+export function offeredCategory(id, needs) {
+  if (!id.startsWith('pastime:')) return categoryOf(id);
+  const t = needs?.tedium ?? 50;
+  return 'pastime:' + (t < 45 ? 'low' : t < 70 ? 'mid' : 'high');
+}
 export function categoryIn(state, id, actor) {
-  if (id.startsWith('pastime:')) { const t = actor?.needs?.tedium ?? 50; return 'pastime:' + (t < 45 ? 'low' : t < 70 ? 'mid' : 'high'); }
-  if (!id.startsWith('matter:')) return categoryOf(id);
+  if (!id.startsWith('matter:')) return offeredCategory(id, actor?.needs);
   const [, matter, response] = id.split(':');
   return 'matter:' + (state.world.haps?.matters[matter]?.kind ?? '?') + ':' + response.replace(/^to-.*/, 'to');
 }
 
-export function standinChoice(actor, state, menu, rand) {
+export function standinWeights(actor, state, menu, rates = policy) {
   const ids = [...menu.keys()], bucket = bucketOf(state.world.minute, actor.needs);
   const groups = new Map();
   for (const id of ids) { const c = categoryIn(state, id, actor); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(id); }
-  const weights = [...groups].map(([c, list]) => [c, list, Math.max(0.004, rateOf(c, bucket))]);
+  return [...groups].map(([c, list]) => [c, list, Math.max(0.004, rateOf(c, bucket, rates))]);
+}
+
+export function standinChoice(actor, state, menu, rand, rates = policy) {
+  const weights = standinWeights(actor, state, menu, rates);
   let roll = rand() * weights.reduce((s, w) => s + w[2], 0);
   const [category, list] = weights.find(w => (roll -= w[2]) <= 0) || weights.at(-1);
   if (category === 'work') {
-    const scored = list.map(id => { const row = policy.jobs[id.split(':')[1]]; return [id, row ? Math.max(0.02, row[0] / row[1]) : 0.15]; });
+    const scored = list.map(id => { const row = rates.jobs[id.split(':')[1]]; return [id, row ? Math.max(0.02, row[0] / row[1]) : 0.15]; });
     let pick = rand() * scored.reduce((s, w) => s + w[1], 0);
     return (scored.find(w => (pick -= w[1]) <= 0) || scored.at(-1))[0];
   }

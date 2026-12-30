@@ -1,0 +1,121 @@
+start,adults,mode,variant,enabled,days,eligible,shown,chosen,arrived,completed,fell,explorers,returned,exploration,scouting,foraging,firstDay,finder,method,houseDay,seamDay,mineDay,hungryMornings,missedBreakfasts,brokenPromises,remainingAdults,stamina,morale,decisions,estimatedTokens,scoutingShown,firstWalkDay,firstExplorer,firstWalkSearchDay,afterStory,observedAt
+21 January 1313 at 12:21,18,standin,0,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,3,0,21,18,81.63,66.44,9129,15951542,1499,,,,0,
+21 January 1313 at 12:21,18,standin,0,true,30,1791,351,15,15,14,5,6,5,5,0,0,,,,,,,2,0,9,18,81.23,66.31,9384,16278069,1633,5,William Barrow,8,0,
+21 January 1313 at 12:21,18,standin,1,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,19,18,81.72,66,9114,15749500,1600,,,,0,
+21 January 1313 at 12:21,18,standin,1,true,30,1707,275,6,6,6,1,4,2,1,0,0,,,,,,,0,0,15,18,82.22,66.19,9157,15710758,1534,1,Elena Atwood,8,0,
+21 January 1313 at 12:21,18,standin,2,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,1,0,17,18,81.96,66.18,9205,15958637,1979,,,,0,
+21 January 1313 at 12:21,18,standin,2,true,30,1774,215,16,16,16,4,8,3,4,0,0,,,,,,,4,0,14,18,81.62,66.23,9183,15605390,2012,1,Elena Atwood,5,0,
+21 January 1313 at 12:21,18,standin,3,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,20,18,82.01,66.31,9258,16107656,1727,,,,0,
+21 January 1313 at 12:21,18,standin,3,true,30,1778,341,31,31,31,12,11,9,8,0,0,,,,,,,3,0,20,18,81.2,66.52,9270,15976515,1542,1,Elena Atwood,1,1,
+21 January 1313 at 12:21,18,standin,4,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,1,0,19,18,82.09,65.92,9388,16116411,1901,,,,0,
+21 January 1313 at 12:21,18,standin,4,true,30,1735,297,14,14,14,4,10,3,1,0,0,23,Amice Greenway,exploration,,,,0,0,17,18,81.74,66.28,9083,15911506,914,6,Edith Vale,23,2,13 February 1313 at 11:44
+21 January 1313 at 12:21,18,standin,5,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,1,0,21,18,82.33,66.66,9297,16217486,1670,,,,0,
+21 January 1313 at 12:21,18,standin,5,true,30,1781,350,24,24,24,10,11,5,9,0,0,,,,,,,0,0,12,18,81.64,66.27,9210,15912032,1451,2,Elena Atwood,7,1,
+21 January 1313 at 12:21,18,standin,6,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,1,0,20,18,81.9,66.28,9287,16136455,1686,,,,0,
+21 January 1313 at 12:21,18,standin,6,true,30,1827,381,18,18,18,6,9,3,6,0,0,,,,,,,3,0,20,18,81.39,66.1,9136,15723286,1588,5,Giles Underhill,5,0,
+21 January 1313 at 12:21,18,standin,7,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,18,18,82.37,66.17,9049,15637445,1740,,,,0,
+21 January 1313 at 12:21,18,standin,7,true,30,1796,316,26,26,26,10,8,6,8,0,0,,,,,,,2,0,17,18,81.73,66.05,9112,15826542,1491,3,Giles Underhill,3,2,
+21 January 1313 at 12:21,18,standin,8,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,10,18,82.44,66.24,9256,15551704,2354,,,,0,
+21 January 1313 at 12:21,18,standin,8,true,30,1883,287,11,11,11,4,8,3,4,0,0,,,,,,,4,0,24,18,81.86,65.8,9086,15528584,2015,3,Elena Atwood,11,0,
+21 January 1313 at 12:21,18,standin,9,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,13,18,82.17,66.38,9235,15633198,2073,,,,0,
+21 January 1313 at 12:21,18,standin,9,true,30,1855,419,30,30,30,8,12,7,8,0,0,,,,,,,2,0,15,18,81.26,66.11,9091,15966904,1417,3,Stephen Thorne,12,2,
+21 January 1313 at 12:21,18,standin,10,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,1,0,20,18,82.32,66.53,9240,15734174,1936,,,,0,
+21 January 1313 at 12:21,18,standin,10,true,30,1854,335,11,11,11,5,7,3,5,0,0,,,,,,,1,0,17,18,81.65,66.15,9403,16117567,1821,1,Bartholomew Shepherd,4,0,
+21 January 1313 at 12:21,18,standin,11,false,30,0,0,0,0,0,0,0,0,0,0,0,,,,,,,0,0,14,18,81.21,66.32,8927,15444457,1640,,,,0,
+21 January 1313 at 12:21,18,standin,11,true,30,1783,309,15,15,15,7,9,4,6,0,0,,,,,,,3,0,10,18,81.53,66.77,9434,16637211,1413,8,Alice Brook,8,2,
+1 July 1313 at 07:51,24,standin,0,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Robin Marsh,foraging,,,,0,0,2,24,82.72,67.89,11937,21320419,272,,,,0,2 July 1313 at 07:55
+1 July 1313 at 07:51,24,standin,0,true,30,2848,495,33,33,33,12,14,7,0,0,12,3,Maud Barrow,foraging,,,,0,0,2,24,82.52,67.66,11729,20817395,419,1,Mélanie Carter,,2,3 July 1313 at 09:38
+1 July 1313 at 07:51,24,standin,1,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Henry Greenway,foraging,,,,0,0,2,24,82.44,67.34,12103,21644571,409,,,,0,3 July 1313 at 08:23
+1 July 1313 at 07:51,24,standin,1,true,30,2712,435,22,22,22,6,12,6,0,0,12,3,Henry Greenway,foraging,,,,0,0,1,24,82.32,67.57,11776,20785540,367,1,Gilbert Fletcher,,2,3 July 1313 at 08:51
+1 July 1313 at 07:51,24,standin,2,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Mabel Ash,foraging,,,,0,0,4,24,82.52,67.9,11986,21719127,357,,,,0,3 July 1313 at 07:04
+1 July 1313 at 07:51,24,standin,2,true,30,2340,369,34,34,34,14,12,7,1,0,11,3,Robin Marsh,foraging,,,,0,0,2,24,82.07,67.73,11636,20982959,401,1,Gilbert Fletcher,3,2,3 July 1313 at 09:28
+1 July 1313 at 07:51,24,standin,3,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Oswin Holt,foraging,,,,0,0,2,24,82.96,67.92,11907,21260270,617,,,,0,3 July 1313 at 16:02
+1 July 1313 at 07:51,24,standin,3,true,30,2560,440,42,42,42,14,14,10,0,0,12,3,Oswin Holt,foraging,,,,0,0,2,24,82.08,67.63,11706,21216376,563,1,Mélanie Carter,,5,4 July 1313 at 07:00
+1 July 1313 at 07:51,24,standin,4,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Henry Greenway,foraging,,,,0,0,1,24,83.27,67.57,11924,21383615,430,,,,0,3 July 1313 at 09:47
+1 July 1313 at 07:51,24,standin,4,true,30,2701,407,19,19,19,8,12,3,0,0,12,3,Henry Greenway,foraging,,,,0,0,0,24,82.46,67.52,11931,21358896,384,1,Mélanie Carter,,2,3 July 1313 at 08:40
+1 July 1313 at 07:51,24,standin,5,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Stephen Thorne,foraging,,,,0,0,0,24,83,67.76,11859,21008500,526,,,,0,3 July 1313 at 15:02
+1 July 1313 at 07:51,24,standin,5,true,30,2657,404,20,20,20,6,11,6,0,0,12,3,Henry Greenway,foraging,,,,0,0,4,24,82.25,67.99,11480,20077235,361,1,Giles Underhill,,0,3 July 1313 at 08:17
+1 July 1313 at 07:51,24,standin,6,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Henry Greenway,foraging,,,,0,0,4,24,82.7,67.62,11860,20987895,342,,,,0,3 July 1313 at 06:43
+1 July 1313 at 07:51,24,standin,6,true,30,2617,446,25,25,25,9,12,6,0,0,12,3,Maud Barrow,foraging,,,,0,0,2,24,82.79,67.48,11779,20573054,448,1,Oswin Holt,,0,3 July 1313 at 13:29
+1 July 1313 at 07:51,24,standin,7,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Alice Brook,foraging,,,,0,0,4,24,83.73,67.19,11922,20484334,323,,,,0,2 July 1313 at 15:30
+1 July 1313 at 07:51,24,standin,7,true,30,2753,516,39,39,39,12,15,9,1,0,11,3,Alice Brook,foraging,,,,0,0,0,24,82.91,67.9,11898,21001541,399,1,Nicholas Stiles,1,2,3 July 1313 at 11:17
+1 July 1313 at 07:51,24,standin,8,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Alice Brook,foraging,,,,0,0,2,24,82.82,67.71,11864,21276629,492,,,,0,3 July 1313 at 15:05
+1 July 1313 at 07:51,24,standin,8,true,30,2644,462,34,34,34,12,12,9,2,0,10,3,Nicholas Stiles,exploration,,,,1,0,1,24,82.72,67.7,11728,20743010,362,1,Giles Underhill,1,1,3 July 1313 at 10:46
+1 July 1313 at 07:51,24,standin,9,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Henry Greenway,foraging,,,,0,0,4,24,82.47,67.3,11755,20902109,385,,,,0,3 July 1313 at 07:41
+1 July 1313 at 07:51,24,standin,9,true,30,2781,447,30,30,30,9,10,7,0,0,12,2,Mélanie Carter,foraging,,,,0,0,1,24,82.23,67.14,11691,20670623,349,1,Roger Kemp,,1,2 July 1313 at 16:48
+1 July 1313 at 07:51,24,standin,10,false,30,0,0,0,0,0,0,0,0,0,0,12,2,Alice Brook,foraging,,,,1,0,2,24,82.7,67.93,12025,21404246,380,,,,0,2 July 1313 at 17:32
+1 July 1313 at 07:51,24,standin,10,true,30,2831,456,23,23,23,9,15,5,1,0,11,2,Henry Greenway,foraging,,,,0,0,2,24,82.79,68.08,11918,21142952,351,1,Giles Underhill,1,1,3 July 1313 at 07:23
+1 July 1313 at 07:51,24,standin,11,false,30,0,0,0,0,0,0,0,0,0,0,12,3,Maud Barrow,foraging,,,,0,0,2,24,82.83,68.02,11851,21224531,446,,,,0,3 July 1313 at 11:42
+1 July 1313 at 07:51,24,standin,11,true,30,2415,474,29,29,29,11,15,8,1,0,11,3,Thomas Pike,exploration,,,,0,0,3,24,82.65,68.01,11810,20902213,405,1,Gilbert Fletcher,3,0,3 July 1313 at 09:09
+21 January 1313 at 12:21,18,local,0,false,30,0,0,0,0,0,0,0,0,0,12,0,3,Elena Atwood,scouting,5,7,9,0,0,2,18,80.28,69.72,,,,,,,0,24 January 1313 at 12:14
+21 January 1313 at 12:21,18,local,0,true,30,2289,783,0,0,0,0,0,0,0,12,0,4,Amice Greenway,scouting,5,7,9,0,0,2,18,79.29,69.09,,,,,,,0,24 January 1313 at 14:24
+21 January 1313 at 12:21,18,local,1,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Elena Atwood,scouting,6,14,16,0,0,2,18,79.93,69.19,,,,,,,0,24 January 1313 at 15:08
+21 January 1313 at 12:21,18,local,1,true,30,2487,841,2,2,2,0,1,1,0,12,0,4,Martin Turner,scouting,5,7,9,0,0,2,18,80.66,70.07,,,,19,Elena Atwood,,0,24 January 1313 at 15:23
+21 January 1313 at 12:21,18,local,2,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Edith Vale,scouting,5,7,9,0,0,2,18,80.49,70.39,,,,,,,0,24 January 1313 at 14:07
+21 January 1313 at 12:21,18,local,2,true,30,2317,495,1,1,1,0,1,0,0,12,0,4,Giles Underhill,scouting,5,6,9,0,0,2,18,80.31,69.73,,,,23,Amice Greenway,,0,25 January 1313 at 08:55
+21 January 1313 at 12:21,18,local,3,false,30,0,0,0,0,0,0,0,0,0,12,0,5,Edith Vale,scouting,6,11,14,0,0,2,18,79.62,68.98,,,,,,,0,25 January 1313 at 12:45
+21 January 1313 at 12:21,18,local,3,true,30,2417,700,4,4,4,0,3,1,0,12,0,4,Amice Greenway,scouting,5,7,9,0,0,2,18,80.68,70.03,,,,23,William Barrow,,0,24 January 1313 at 12:42
+21 January 1313 at 12:21,18,local,4,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Martin Turner,scouting,5,7,9,0,0,2,18,80.35,69.53,,,,,,,0,24 January 1313 at 13:35
+21 January 1313 at 12:21,18,local,4,true,30,2348,571,3,3,3,1,2,1,0,12,0,3,Agnes Reed,scouting,5,7,9,0,0,2,18,79.4,69.36,,,,14,Oswin Holt,,0,24 January 1313 at 11:32
+21 January 1313 at 12:21,18,local,5,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Edith Vale,scouting,6,11,14,0,0,2,18,80.23,69.55,,,,,,,0,25 January 1313 at 10:23
+21 January 1313 at 12:21,18,local,5,true,30,2329,739,0,0,0,0,0,0,0,20,0,6,Maud Barrow,scouting,8,14,17,0,0,2,18,79.87,69.81,,,,,,,0,27 January 1313 at 11:56
+21 January 1313 at 12:21,18,local,6,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Stephen Thorne,scouting,5,7,9,0,0,2,18,80.47,69.94,,,,,,,0,24 January 1313 at 14:36
+21 January 1313 at 12:21,18,local,6,true,30,2438,603,2,2,2,1,2,0,0,12,0,4,Giles Underhill,scouting,5,7,9,0,0,2,18,80.22,69.79,,,,7,Amice Greenway,,0,25 January 1313 at 08:54
+21 January 1313 at 12:21,18,local,7,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Giles Underhill,scouting,5,7,9,0,0,2,18,80.46,69.8,,,,,,,0,25 January 1313 at 09:07
+21 January 1313 at 12:21,18,local,7,true,30,2371,629,0,0,0,0,0,0,0,12,0,4,William Barrow,scouting,6,7,9,0,0,2,18,80.27,69.89,,,,,,,0,24 January 1313 at 13:29
+21 January 1313 at 12:21,18,local,8,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Agnes Reed,scouting,5,7,9,0,0,2,18,80.88,70.26,,,,,,,0,25 January 1313 at 09:30
+21 January 1313 at 12:21,18,local,8,true,30,2450,659,1,1,1,0,1,0,0,12,0,3,Giles Underhill,scouting,5,6,9,0,0,2,18,80.23,69.5,,,,8,Elena Atwood,,0,24 January 1313 at 10:18
+21 January 1313 at 12:21,18,local,9,false,30,0,0,0,0,0,0,0,0,0,12,0,3,Elena Atwood,scouting,5,7,9,0,0,2,18,79.03,69,,,,,,,0,24 January 1313 at 11:37
+21 January 1313 at 12:21,18,local,9,true,30,2394,592,2,2,2,0,1,1,0,12,0,4,William Barrow,scouting,5,6,9,0,0,2,18,80.18,69.53,,,,22,Elena Atwood,,0,25 January 1313 at 10:34
+21 January 1313 at 12:21,18,local,10,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Rohese Hollis,scouting,5,7,9,0,0,2,18,80.13,69.56,,,,,,,0,24 January 1313 at 15:12
+21 January 1313 at 12:21,18,local,10,true,30,2336,658,0,0,0,0,0,0,0,12,0,4,Martin Turner,scouting,5,7,9,0,0,2,18,80.15,69.55,,,,,,,0,24 January 1313 at 14:58
+21 January 1313 at 12:21,18,local,11,false,30,0,0,0,0,0,0,0,0,0,12,0,4,Elena Atwood,scouting,5,6,9,0,0,2,18,80.38,69.23,,,,,,,0,25 January 1313 at 10:28
+21 January 1313 at 12:21,18,local,11,true,30,2384,656,7,7,7,2,1,1,0,12,0,3,Elena Atwood,scouting,5,7,9,0,0,2,18,80.54,69.81,,,,15,Elena Atwood,,0,24 January 1313 at 12:10
+1 July 1313 at 07:51,24,local,0,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,6,0,0,0,24,78.55,69.13,,,,,,,0,1 July 1313 at 14:06
+1 July 1313 at 07:51,24,local,0,true,30,4862,697,1,1,1,0,1,0,0,5,7,1,Piers Rowe,scouting,3,4,7,0,0,0,24,79.58,69.86,,,,28,Hugh Fen,,0,1 July 1313 at 14:17
+1 July 1313 at 07:51,24,local,1,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,9,0,0,0,24,77.04,67.71,,,,,,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,1,true,30,4553,688,3,3,3,1,3,0,0,4,8,1,Roger Kemp,foraging,3,5,9,0,0,0,24,77.96,68.38,,,,5,Oswin Holt,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,2,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,7,0,0,0,24,79.56,69.85,,,,,,,0,1 July 1313 at 13:49
+1 July 1313 at 07:51,24,local,2,true,30,5196,791,1,1,0,0,0,0,0,5,7,1,Wat Wainwright,scouting,5,6,10,0,0,0,24,79.84,69.68,,,,,,,0,1 July 1313 at 14:03
+1 July 1313 at 07:51,24,local,3,false,30,0,0,0,0,0,0,0,0,0,5,7,1,Bartholomew Shepherd,scouting,3,4,6,0,0,0,24,79.67,69.67,,,,,,,0,1 July 1313 at 13:41
+1 July 1313 at 07:51,24,local,3,true,30,4842,703,1,1,1,1,1,0,0,4,8,1,Mélanie Carter,foraging,3,4,7,0,0,0,24,79.59,69.98,,,,15,Oswin Holt,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,4,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,5,7,0,0,0,24,78.47,69.21,,,,,,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,4,true,30,4769,731,2,2,2,0,2,0,0,5,7,1,Bartholomew Shepherd,scouting,3,4,7,0,0,0,24,79.89,70.14,,,,14,Oswin Holt,,0,1 July 1313 at 13:37
+1 July 1313 at 07:51,24,local,5,false,30,0,0,0,0,0,0,0,0,0,5,7,1,Amice Greenway,scouting,3,5,7,0,0,0,24,79.49,69.46,,,,,,,0,1 July 1313 at 15:05
+1 July 1313 at 07:51,24,local,5,true,30,4664,628,1,1,1,1,1,0,0,5,7,1,Amice Greenway,scouting,3,5,9,0,0,0,24,78.11,69.01,,,,8,Gilbert Fletcher,,0,1 July 1313 at 14:09
+1 July 1313 at 07:51,24,local,6,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,7,0,0,0,24,78.51,68.94,,,,,,,0,1 July 1313 at 13:55
+1 July 1313 at 07:51,24,local,6,true,30,4861,645,3,3,3,2,2,1,0,4,8,1,Mélanie Carter,foraging,3,5,7,0,0,0,24,79.18,69.64,,,,14,Nicholas Stiles,,0,1 July 1313 at 14:04
+1 July 1313 at 07:51,24,local,7,false,30,0,0,0,0,0,0,0,0,0,5,7,1,Mélanie Carter,scouting,4,5,7,0,0,0,24,79.67,70.09,,,,,,,0,1 July 1313 at 13:59
+1 July 1313 at 07:51,24,local,7,true,30,4856,671,0,0,0,0,0,0,0,4,8,1,Roger Kemp,foraging,3,4,9,0,0,0,24,79.44,69.6,,,,,,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,8,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Elena Atwood,scouting,3,5,7,0,0,0,24,79.61,69.56,,,,,,,0,1 July 1313 at 13:37
+1 July 1313 at 07:51,24,local,8,true,30,4876,716,1,1,1,1,1,0,0,5,7,1,Stephen Thorne,scouting,3,4,9,0,0,0,24,79.05,69.49,,,,2,Nicholas Stiles,,0,1 July 1313 at 14:32
+1 July 1313 at 07:51,24,local,9,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,5,7,9,0,0,0,24,79.6,69.8,,,,,,,0,1 July 1313 at 13:57
+1 July 1313 at 07:51,24,local,9,true,30,4666,753,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,9,0,0,0,24,78.22,68.83,,,,,,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,10,false,30,0,0,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,4,7,0,0,0,24,79.56,69.57,,,,,,,0,1 July 1313 at 13:41
+1 July 1313 at 07:51,24,local,10,true,30,5061,771,0,0,0,0,0,0,0,4,8,1,Mélanie Carter,foraging,3,5,9,0,0,0,24,79.78,69.9,,,,,,,0,1 July 1313 at 13:39
+1 July 1313 at 07:51,24,local,11,false,30,0,0,0,0,0,0,0,0,0,5,7,1,Wat Wainwright,scouting,3,5,7,0,0,0,24,79.36,69.75,,,,,,,0,1 July 1313 at 14:31
+1 July 1313 at 07:51,24,local,11,true,30,4791,749,1,1,1,0,1,0,0,4,8,1,Mélanie Carter,foraging,3,4,9,0,0,0,24,78.23,68.94,,,,22,Nicholas Stiles,,0,1 July 1313 at 14:10
+21 January 1313 at 12:21,18,standin,0,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,5,0,45,18,82.43,66.69,28155,48577746,8568,,,,0,
+21 January 1313 at 12:21,18,standin,0,true,90,5746,1205,55,55,55,20,14,11,11,0,0,61,Alice Brook,exploration,,,,7,0,35,18,82.1,66.85,28207,48721965,4173,5,William Barrow,8,2,22 March 1313 at 13:03
+21 January 1313 at 12:21,18,standin,1,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,5,0,43,18,82.82,66.56,28054,48064106,9278,,,,0,
+21 January 1313 at 12:21,18,standin,1,true,90,5962,877,42,42,42,14,13,7,7,0,0,52,Henry Greenway,exploration,86,87,,3,0,33,18,82.68,66.59,27583,47344798,3376,1,Elena Atwood,8,3,14 March 1313 at 09:12
+21 January 1313 at 12:21,18,standin,2,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,41,18,82.48,66.8,27965,48566547,8731,,,,0,
+21 January 1313 at 12:21,18,standin,2,true,90,6204,740,36,36,35,12,12,6,11,0,0,86,Bartholomew Shepherd,exploration,,,,6,0,33,18,82.62,66.54,27713,46705202,9032,1,Elena Atwood,5,0,17 April 1313 at 10:53
+21 January 1313 at 12:21,18,standin,3,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,45,18,82.64,67.09,28869,50114455,8634,,,,0,
+21 January 1313 at 12:21,18,standin,3,true,90,6242,807,52,52,52,20,15,11,15,0,0,87,Henry Greenway,exploration,,,,4,0,40,18,82.19,66.87,28027,48276875,7542,1,Elena Atwood,1,1,17 April 1313 at 15:57
+21 January 1313 at 12:21,18,standin,4,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,44,18,82.57,66.58,28403,49108897,8794,,,,0,
+21 January 1313 at 12:21,18,standin,4,true,90,6014,988,52,52,52,14,17,10,1,0,0,23,Amice Greenway,exploration,,,,3,0,38,18,82.66,66.79,27568,47537874,914,6,Edith Vale,23,2,13 February 1313 at 11:44
+21 January 1313 at 12:21,18,standin,5,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,3,0,43,18,82.41,66.75,28192,48240874,8969,,,,0,
+21 January 1313 at 12:21,18,standin,5,true,90,6321,1111,56,56,56,23,15,8,14,0,0,61,Stephen Thorne,exploration,,,,1,0,28,18,82.38,66.76,27594,46979206,4244,2,Elena Atwood,7,1,23 March 1313 at 08:27
+21 January 1313 at 12:21,18,standin,6,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,4,0,43,18,82.62,66.4,27867,47584085,9058,,,,0,
+21 January 1313 at 12:21,18,standin,6,true,90,6158,1111,54,53,53,18,11,9,11,0,0,69,Mabel Ash,exploration,77,79,,7,0,42,18,81.99,66.64,28016,48456280,5027,5,Giles Underhill,5,0,30 March 1313 at 13:56
+21 January 1313 at 12:21,18,standin,7,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,4,0,42,18,82.83,66.42,27501,46596118,9899,,,,0,
+21 January 1313 at 12:21,18,standin,7,true,90,6180,1155,77,77,77,29,16,13,22,0,0,,,,,,,2,0,47,18,82.41,66.51,27637,48196032,7849,3,Giles Underhill,3,2,
+21 January 1313 at 12:21,18,standin,8,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,4,0,31,18,82.97,66.7,27877,46781560,10244,,,,0,
+21 January 1313 at 12:21,18,standin,8,true,90,6628,842,42,42,42,14,14,10,11,0,0,65,Giles Underhill,exploration,,,,7,0,49,18,83.08,66.2,27540,46693609,5890,3,Elena Atwood,11,0,26 March 1313 at 13:48
+21 January 1313 at 12:21,18,standin,9,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,4,0,27,18,82.91,66.55,27918,46622195,10431,,,,0,
+21 January 1313 at 12:21,18,standin,9,true,90,6269,1154,76,76,76,24,14,11,13,0,0,38,Giles Underhill,exploration,,,,5,0,46,18,81.71,66.7,27509,48491507,1951,3,Stephen Thorne,12,2,28 February 1313 at 10:18
+21 January 1313 at 12:21,18,standin,10,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,2,0,40,18,82.46,66.87,28196,48441751,8987,,,,0,
+21 January 1313 at 12:21,18,standin,10,true,90,6273,939,42,41,41,17,13,7,15,0,0,89,Bartholomew Shepherd,exploration,,,,4,0,34,18,82.57,66.35,27834,46756619,9424,1,Bartholomew Shepherd,4,0,19 April 1313 at 13:23
+21 January 1313 at 12:21,18,standin,11,false,90,0,0,0,0,0,0,0,0,0,0,0,,,,,,,4,0,33,18,82.43,66.78,27582,46723707,9597,,,,0,
+21 January 1313 at 12:21,18,standin,11,true,90,6253,1244,53,53,52,18,12,11,11,0,0,61,Elena Atwood,exploration,,,,7,0,20,18,82.14,66.77,27817,47613033,4374,8,Alice Brook,8,3,23 March 1313 at 10:21

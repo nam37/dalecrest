@@ -16,6 +16,9 @@ import { settledVisitor, shareCustom } from './customs.mjs';
 import { atBuilding } from './hall.mjs';
 import { breakfastStillShort } from './households.mjs';
 import { pastimesFor, nextSteps, progress, recordSkill, skillsOn } from './skills.mjs';
+import { completedWalk, explorationWalk, finishWalk } from './exploration.mjs';
+import { agencyLevel } from './agency-mode.mjs';
+import { notePlace } from './pursuits.mjs';
 
 const DAY = 1440;
 const near = (a, b, reach = 5) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= reach;
@@ -46,6 +49,7 @@ const MAKES = {
 // where returns the place a resident would do it, or null if they cannot now. suits are the traits it
 // appeals to. fair means it wants dry weather. Each done() tells what came of one sitting.
 export const PASTIMES = {
+  explore: { label: 'Exploration', doing: 'exploration', done: finishWalk },
   angle: { label: 'Fishing for the pleasure of it', doing: 'fishing for pleasure', where: s => kindAt(s, 'fishing'), hours: [6, 19], fair: true, minutes: 55, suits: ['reserved', 'steadfast'],
     done(actor, state, emit) {
       const { world } = state, p = mine(actor), end = draw(world, [[38, 'none'], [30, 'small'], [18, 'good'], [11, 'lost'], [3, 'grim']]);
@@ -249,7 +253,7 @@ function make(actor, state, emit, key, verb) {
 
 // Four starting interests, fixed for the resident.
 export function likes(actor) {
-  return Object.entries(PASTIMES).map(([key, p]) => [0.8 * p.suits.filter(t => has(actor, t)).length + 2.4 * quirk(actor, 'likes:' + key), key]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(r => r[1]);
+  return Object.entries(PASTIMES).filter(([, p]) => p.suits).map(([key, p]) => [0.8 * p.suits.filter(t => has(actor, t)).length + 2.4 * quirk(actor, 'likes:' + key), key]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(r => r[1]);
 }
 
 for (const key of pastimesFor().keys()) {
@@ -262,7 +266,11 @@ export function leisureTime(actor, world) {
   // Two sittings a day is plenty, with a few hours between.
   if (actor.needs.hunger >= 55 || actor.needs.fatigue >= 70 || actor.needs.cold >= 70) return;
   if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return;
-  if (!(restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today)) return;
+  // A free morning need not depend on a completed shift, especially for
+  // someone whose trade is out of season. Leave the second sitting for later.
+  const ownTime = agencyLevel(world) === 3 && h >= 7 && h < 15.5 &&
+    canExplore(actor, world) && (mine_.day !== today || !mine_.sat);
+  if (!(ownTime || restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today)) return;
   if (mine_.day === today && mine_.sat >= 2) return;
   if (world.minute - (mine_.at ?? -Infinity) < 150) return;
   return true;
@@ -283,12 +291,13 @@ function pastime(key, world) {
     } };
 }
 
-export function pastimeChoices(actor, state, add) {
+export function pastimeChoices(actor, state, add, scout) {
   const { world, map } = state, h = world.minute % DAY / 60, sky = weatherAt(world.minute, map.seed), mine_ = actor.pastimes ?? {};
   if (!leisureTime(actor, world)) return;
   const month = dateOf(world.minute).month;
   const starting = likes(actor), possible = new Map();
   function consider(key) {
+    if (key === 'explore') return; // The route, time and destination are chosen together below.
     const p = pastime(key, world);
     if (!p || h < p.hours[0] || h > p.hours[1] || (p.fair && (sky.rain || sky.snow)) || (p.months && (month < p.months[0] || month > p.months[1]))) return;
     const target = p.where(state, actor);
@@ -298,6 +307,7 @@ export function pastimeChoices(actor, state, add) {
   }
   for (const key of starting) consider(key);
   const explore = canExplore(actor, world);
+  const walk = explore && explorationWalk(actor, state, sky, scout);
   const trees = skillsOn(world) ? pastimesFor(world) : null;
   if (explore) {
     if (trees) {
@@ -314,9 +324,28 @@ export function pastimeChoices(actor, state, add) {
       if (!starting.includes(key) && (possible.size < 2 || mine_.work?.[key])) consider(key);
     }
     if (possible.size === 1 && enjoysFishing(actor) && !starting.includes('angle')) consider('angle');
+    if (walk) possible.set('explore', walk.target);
   }
   if (!possible.size) return;
   const offer = interestMenu(actor, world, [...possible.keys()]);
+  // A morning duty can leave room for a second chance after lunch.
+  // Once they pick a different pastime, leave the ordinary rotation alone.
+  if (walk?.pursuitKey) {
+    const alreadyAsked = actor.interestHistory?.decisions?.some(d =>
+      d.pursuit === walk.pursuitKey && Math.floor(d.minute / DAY) === Math.floor(world.minute / DAY) &&
+      (d.picked || h < 12 || d.minute % DAY >= 720));
+    if (!alreadyAsked && !offer.shown.includes('explore')) {
+      const spare = offer.shown.findLastIndex(key => !mine_.work?.[key]);
+      if (spare >= 0) {
+        offer.shown[spare] = 'explore';
+        // Don't use up another interest's daily turn if it wasn't shown.
+        if (spare === 1) delete offer.swapped;
+        offer.preferredWalk = true;
+      }
+    }
+    if (offer.shown.includes('explore')) offer.pursuit = walk.pursuitKey;
+  }
+  if (walk) offer.exploration = walk.target;
   const firstRank = starting.indexOf(offer.shown[0]);
   const baseWeight = firstRank < 0 ? 0 : 4 * (3 - firstRank);
   for (const [index, key] of offer.shown.entries()) {
@@ -326,9 +355,11 @@ export function pastimeChoices(actor, state, add) {
     const spec = trees?.get(key);
     const goal = spec && nextSteps(spec, progress(actor, spec).next.filter(n => n.missing.some(([k]) => k === 'practice' || k === 'finished')))[0];
     const version = spec?.practice ? ':r' + world.skillRevision : '';
-    add('pastime:' + key + ':' + target + version, { kind: 'pastime', pastime: key, label: p.label, target, remaining: p.minutes, ...(goal && { skillGoal: goal }), ...(p.indoors && { indoors: true }), ...(p.pose && { skillPose: p.pose }),
-      describe: p.label + (rank < 0 ? ', something to try' : ', a pastime of yours') + (mine_.work?.[key]?.done ? ' with a piece of work already begun' : '') + ', which eases tedium' },
-      18 + weight + (has(actor, 'restless') ? 3 : 0) + (actor.needs.tedium ?? 30) * 0.4 - Math.max(0, actor.needs.hunger - 45) * 0.6 - Math.max(0, actor.needs.loneliness - 55) * 0.3, 'I have an hour to myself.');
+    const activity = key === 'explore' ? walk : { label: p.label, target, remaining: p.minutes, ...(p.indoors && { indoors: true }), ...(p.pose && { skillPose: p.pose }),
+      describe: p.label + (rank < 0 ? ', something to try' : ', a pastime of yours') + (mine_.work?.[key]?.done ? ' with a piece of work already begun' : '') + ', which eases tedium' };
+    const plan = activity.pursuitKey ? ':' + activity.pursuitKey : '';
+    add('pastime:' + key + ':' + target + version + plan, { kind: 'pastime', pastime: key, ...activity, ...(goal && { skillGoal: goal }) },
+      18 + weight + (has(actor, 'restless') ? 3 : 0) + (actor.needs.tedium ?? 30) * 0.4 - Math.max(0, actor.needs.hunger - 45) * 0.6 - Math.max(0, actor.needs.loneliness - 55) * 0.3, activity.reason ?? 'I have an hour to myself.');
   }
   return offer;
 }
@@ -344,13 +375,16 @@ export function finishPastime(actor, state, emit) {
   if (!state.world.happenings) return;
   const p = pastime(actor.action.pastime, state.world);
   if (!p || actor.pastimes?.at >= state.world.minute) return;
-  actor.needs.fatigue = Math.max(0, actor.needs.fatigue - 6);
+  if (actor.action.pastime === 'explore') {
+    if (!completedWalk(actor, state)) return;
+  } else actor.needs.fatigue = Math.max(0, actor.needs.fatigue - 6);
   relieve(actor, 36);
   const mine_ = mine(actor);
   noteLeisure(actor, state.world.minute);
   const key = actor.action.pastime, before = mine_.work[key], moods = new Set(actor.moods);
   const spec = pastimesFor(state.world).get(key), prior = spec && progress(actor, spec);
   p.done?.(actor, state, emit);
+  if (key === 'ramble' || key === 'birds') notePlace(actor, state.world, actor.action.target);
   const finished = before && !mine_.work[key] && MAKES[key]?.[before.item]?.name;
   const milestones = spec ? recordSkill(actor, spec, state.world.minute, 'practice', finished, prior) ?? [] : [];
   p.practice?.(actor, state, emit, prior, milestones);

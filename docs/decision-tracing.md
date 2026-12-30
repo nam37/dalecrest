@@ -231,6 +231,26 @@ LIMIT 20;
 
 A review whose status is `applied` changed the resident's goals as its `result` shows. `superseded` means the resident's review had already been settled when the reply came, and `invalid`, `refused`, `http_error` or `transport_error` mean the goals were left as they were and the review stays due. A failed review is tried again after ten minutes.
 
+## Follow a personal pursuit
+
+For the [Personal Agency pilot](personal-agency.md), set `trace_id` as above. The menu audit shows whether an interest was possible, whether one made the final menu and whether the resident saw a step on their plan. A resident can pass. A completed walk must have an outcome. The query leaves a pending or unrelated outcome blank.
+
+```sql
+SELECT t.actor_id, t.observed_minute, t.status, t.choice,
+       t.menu_audit->'ownTime' AS opportunity,
+       t.menu_audit->'recall' AS memory_change,
+       t.menu_audit->'pursuit' AS plan_offered,
+       a.action->'ownTime' AS chosen,
+       e.minute AS ended, e.description AS result
+FROM dalecrest.decision_traces t
+LEFT JOIN dalecrest.activity_log a ON a.trace_id=t.id AND a.basis='fresh'
+LEFT JOIN dalecrest.events e ON e.outcome->>'actionTraceId'=t.id::text
+    AND e.outcome ?| ARRAY['exploration','interruptedWalk','walkStory']
+WHERE t.id = :trace_id;
+```
+
+In `goal_versions`, filter by `focus='personal'` to follow successive intentions. The plan keeps its identifier when the resident revises it, and the version changes. The decision audit preserves the keys available at that moment. A later visit can inform another choice. It cannot explain the choice that led to it. The goal chain recognises both work and pastime traces. Use the public resident record to share a story, keeping request bodies and private reflections out of public accounts.
+
 ## Follow a ballot
 
 Each motion settled at the hall has a resolution event. Its roll call contains one entry per returned ballot. This query links each model vote to the request the voter received, including the exact versioned goals, observations and open obligations.

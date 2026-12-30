@@ -7,6 +7,9 @@ import { buildingsContext, restDay } from './engine/workday.mjs';
 import { visitorContext } from './engine/visitors.mjs';
 import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
+import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
+import { agencyLevel } from './engine/agency-mode.mjs';
+import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs';
 import { activeGoals, goalContext } from './engine/goals.mjs';
 import { forageJobs, preferredOuting, processing } from './engine/foraging.mjs';
 import { restockingPreference } from './engine/action-menu.mjs';
@@ -22,9 +25,10 @@ import { wellbeingOf, lowStamina, lowMorale, quietPastime } from './engine/wellb
 
 // The memories put before the action model: what bears on the people the resident's goals, marriage and
 // open requests concern and on where they are, weighed against recency and importance.
-export function recalledFor(actor, world) {
+export function recalledFor(actor, world, archive, audit) {
   const people = [...new Set([...activeGoals(actor).map(g => g.about), actor.spouse,
-    ...Object.values(actor.helpBook || {}).flatMap(r => [r.askerId, r.helperId])])].filter(id => id && id !== actor.id);
+    ...Object.values(actor.helpBook || {}).filter(r => agencyLevel(world) < 2 || ['asked', 'accepted'].includes(r.status))
+      .flatMap(r => [r.askerId, r.helperId])])].filter(id => id && id !== actor.id);
   // Feelings, pending matters and the offered hobbies already supply context.
   // Keep the strongest memories (including a missed meeting) in the action
   // request. Recall for the resident's full goal review is unchanged.
@@ -32,8 +36,9 @@ export function recalledFor(actor, world) {
   const options = { minute: world.minute, people, place: actor.action.target, limit };
   const memories = recall(actor, options);
   const missed = recentMissedMeeting(actor, world.minute);
-  if (!missed || memories.includes(missed)) return memories;
-  return [...recall(actor, { ...options, limit: limit - 1 }), missed].sort((a, b) => a.minute - b.minute);
+  const chosen = !missed || memories.includes(missed) ? memories :
+    [...recall(actor, { ...options, limit: limit - 1 }), missed].sort((a, b) => a.minute - b.minute);
+  return personalRecall(actor, world, chosen, archive, audit);
 }
 
 export const DECISIONS_MODEL = 'gpt-6-luna';
@@ -90,7 +95,7 @@ export function actionDescription(action, names = {}) {
 
 // weather is what anyone out of doors can see and feel, in a few words. A resident also knows
 // whether their own hearth had firewood this morning.
-export function actionBody(actor, world, menu, names = {}, weather, menuContext = {}, audit) {
+export function actionBody(actor, world, menu, names = {}, weather, menuContext = {}, audit, recalled) {
   const lively = happeningsOn(world);
   const pastimes = lively && [...menu.values()].some(action => action.kind === 'pastime');
   const last = actor.action.previous, hearth = actor.observations?.hearth;
@@ -142,12 +147,19 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     salmonFestival: festivalContext(actor, world, menu),
     lastActivity: last && { kind: last.kind, label: last.label, place: names[last.target]?.name || last.target },
     whyThisIsAChoice: actor.action.why,
-    time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute, lively ? menu : null), ...ownWorkContext(actor, world),
+    time: villageTime(world.minute), ...lifeContext(actor, world.minute), ...socialContext(actor, world.minute, lively ? menu : null, world), ...ownWorkContext(actor, world),
     ...(weather && { weather }), ...(restDay(world.minute) && { dayOfRest: restDay(world.minute) }),
     ...visitorContext(actor, world, names), ...happeningsContext(actor, world, audit), ...(pastimes && pastimeContext(actor, world, menu)), ...buildingsContext(actor, world, names), ...storehouseContext(actor, world, world.minute),
     ...(hearth && world.minute - hearth.minute < 1440 && !hearth.lit && { ownHearth: world.cottages?.[actor.home] ? 'Cold since this morning: the woodpile at home ran out.' : 'Cold since this morning: there was no firewood left in the common store for the hall.' }),
-    lastOvenCheck: recalledOvenStores(actor, world.minute), recentMemories: recalledFor(actor, world).map(m => villageTime(m.minute) + ': ' + m.text)
+    lastOvenCheck: recalledOvenStores(actor, world.minute), recentMemories: (recalled ?? recalledFor(actor, world, [], audit)).map(m => villageTime(m.minute) + ': ' + m.text)
   };
+  const p = activePursuit(actor, world);
+  const outlook = hasOutlook(actor, world, menu);
+  const follow = p && [...menu.values()].some(a => a.pursuitKey === pursuitKey(actor, p));
+  if (outlook && p) observation.personalPlan = pursuitContext(actor, world);
+  if (p && audit && (outlook || follow)) {
+    audit.pursuit = { goal: pursuitKey(actor, p), basis: p.basis, outlook, follow };
+  }
   const options = Array.from(menu, ([value, action]) => ({
     value, description: actionDescription(action, names)
   }));
@@ -168,7 +180,8 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
       instructions: ballot
         ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.'
         : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' +
-          (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + resupply + review + lead }]
+          (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + resupply + review + lead +
+          (outlook && agencyLevel(world) === 3 ? ' Consider what you want from today. Weigh your interests against duties and rest. Use stamina for effort and morale for ambition. You may leave time open.' : '') }]
   });
 }
 

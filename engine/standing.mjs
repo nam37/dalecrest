@@ -7,8 +7,11 @@ import { villageJobs } from './village-work.mjs';
 import { BATCH_COUNT } from './observations.mjs';
 import { duringWorkHours } from './workday.mjs';
 import { lowStamina, lowMorale, wellbeingOf } from './wellbeing.mjs';
+import { agencyLevel } from './agency-mode.mjs';
+import { hasOutlook } from './personal-recall.mjs';
 
 const PREPARED_MEAL_RECONSIDER = 360;
+const TIME_FOR_PLAN = 'time for a personal plan';
 
 // Pilot parameters, in village minutes unless noted. These are starting values to be tuned.
 export const PILOT = {
@@ -47,9 +50,11 @@ export function keep(actor, state, action, trace, pilot = PILOT, observed = acto
   const minute = state.world.minute, routine = routineOf(action, minute);
   if (!routine) return null;
   actor.instructions ??= {};
-  const lasts = pilot.lasts[routine] ?? pilot.lasts.again;
+  const ordinaryUntil = minute + (pilot.lasts[routine] ?? pilot.lasts.again);
+  const extended = routine === 'meal' && pilot === PILOT && agencyLevel(state.world);
   const reserves = (action.kind === 'work' || action.kind === 'report') && wellbeingOf(observed);
-  return actor.instructions[routine] = { match: matchOf(action), label: action.label, trace, since: minute, until: minute + lasts,
+  return actor.instructions[routine] = { match: matchOf(action), label: action.label, trace, since: minute,
+    until: ordinaryUntil + (extended ? 1440 : 0), ...(extended && { ordinaryUntil }),
     uses: 0, goals: goalsKey(actor), ...(reserves && { reserves }) };
 }
 
@@ -96,7 +101,10 @@ function news(actor, pilot) {
 export function consider(actor, state, menu, finished, pilot = PILOT) {
   const { world } = state, minute = world.minute, book = actor.instructions || {}, ended = [];
   const candidates = [];
-  if (isNight(minute)) candidates.push('sleep');
+  // A long standing rest or another shift should not carry someone past
+  // a meal they already want. Never pick a new meal on their behalf.
+  const dueMeal = agencyLevel(world) && actor.needs.hunger >= pilot.urgent && [...menu.values()].some(a => a.kind === 'food');
+  if (isNight(minute) && !dueMeal) candidates.push('sleep');
   if (actor.needs.hunger >= pilot.mealAt) candidates.push('meal');
   const again = routineOf(finished, minute);
   if (again?.startsWith('again:')) candidates.push(again);
@@ -109,7 +117,8 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
     // Finish the chosen break. Once recovered, a further daytime rest is a fresh choice.
     const rested = routine === again && finished.kind === 'rest' && duringWorkHours(minute)
       && !actor.illness && actor.needs.fatigue === 0 && (actor.needs.cold ?? 0) <= 45;
-    const reason = ins.until <= minute ? 'lapsed' : ins.goals !== goalsKey(actor) ? 'goals changed'
+    const until = ins.ordinaryUntil != null && !agencyLevel(world) ? ins.ordinaryUntil : ins.until;
+    const reason = until <= minute ? 'lapsed' : ins.goals !== goalsKey(actor) ? 'goals changed'
       : rested ? 'fully rested'
       : social && (ins.uses >= 1 || actor.lastChat >= ins.since) ? 'ran its course'
       : routine.startsWith('again:') && ins.uses >= pilot.repeats && candidates.includes(routine) ? 'ran its course' : null;
@@ -128,11 +137,13 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   const count = actor.observations?.ovenStores;
   // The baker handles the stock while working. A deliberate inspection is
   // still fresh news. A routine batch can repeat only if it is still feasible.
-  if (count?.minute > (actor.decidedAt ?? -1) && count.source !== BATCH_COUNT) return result('checked the oven stores');
+  if (count?.minute > (actor.decidedAt ?? -1) && count.source !== BATCH_COUNT &&
+      !(agencyLevel(world) && count.unchanged)) return result('checked the oven stores');
   if (!routine) {
     const was = ended.find(e => candidates.includes(e.routine));
     return result(promiseAtRisk(actor, state, menu, null, pilot.lookahead) || (was ? 'instruction ' + was.reason : 'no instruction applies'));
   }
+  if (dueMeal && routine !== 'meal') return result('a meal is pressing');
   const ins = book[routine];
   const id = [...menu.keys()].find(key => matchOf(menu.get(key)) === ins.match);
   if (!id) {
@@ -157,6 +168,11 @@ export function consider(actor, state, menu, finished, pilot = PILOT) {
   if (moot && actor.mootWeighed !== moot.at && [...menu.values()].some(a => a.kind === 'meeting')) return result('would run into the moot');
   const promise = promiseAtRisk(actor, state, menu, action, pilot.lookahead);
   if (promise) return result(promise);
+  // Reserving a request uses the day's extra context. That must not make
+  // a routine resume over the same pending choice on the following tick.
+  const waitingForPlan = actor.action?.kind === 'waiting' && actor.action.why === TIME_FOR_PLAN;
+  if (routine.startsWith('again:') && (waitingForPlan || hasOutlook(actor, world, menu)) &&
+      [...menu.values()].some(a => a.pursuitKey)) return result(TIME_FOR_PLAN);
   if (routine === 'meal' && (action.meal === 'larder' || action.meal === 'draw') &&
       menu.get('food:cooked:hall')?.preparedMealNearby &&
       minute - (actor.lastPreparedMealChoice ?? -Infinity) >= PREPARED_MEAL_RECONSIDER) {

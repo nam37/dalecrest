@@ -1,5 +1,6 @@
 import { remember } from './memory.mjs';
 import { noticeForRequests, ovenFact } from './request-review.mjs';
+import { agencyLevel } from './agency-mode.mjs';
 
 // A harvest shift puts grain in the barn and a milling shift draws it out. Only the handler
 // sees how full it is. Keep a new observation when that changes materially or a day has passed.
@@ -41,7 +42,8 @@ export function inspectOven(actor, site, world, emit, source = 'oven inspection'
     observation.recount = true;
   }
   const traceId = actor.action.basis?.trace ?? actor.action.decisionTraceId ?? null;
-  noticeForRequests(actor, ovenFact(actor, observation), world.minute, null, traceId);
+  if (agencyLevel(world) && prior?.flour === observation.flour && prior?.wood === observation.wood) observation.unchanged = true;
+  noticeForRequests(actor, ovenFact(actor, observation), world.minute, null, traceId, agencyLevel(world));
   actor.observations ??= {};
   actor.observations.ovenStores = observation;
   const text = actor.name + ' checked the stores at ' + site.name + ' and counted ' +

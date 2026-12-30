@@ -94,13 +94,75 @@ function dailyLife(days, starts, actors, minute) {
   })).map(a => a.name);
 }
 
+// Two adjacent weeks of finished village days. Count only a fresh choice
+// with a recorded menu. Older logs cannot establish freedom or motivation.
+function weekOfChoices(days, starts, events, first) {
+  const from = first * DAY, through = from + 7 * DAY;
+  const dates = [...days].filter(([d]) => d >= first && d < first + 7).map(([, row]) => row);
+  const sampled = new Set(), people = new Set(), participants = new Set();
+  const visits = new Map(), sites = new Map(), plans = new Map();
+  function recordDay(records, id, key, day) {
+    if (!records.has(id)) records.set(id, new Map());
+    const tracks = records.get(id);
+    if (!tracks.has(key)) tracks.set(key, new Set());
+    tracks.get(key).add(day);
+  }
+  const returning = records => [...records.values()].filter(tracks => [...tracks.values()].some(dates => dates.size > 1)).length;
+  let fresh = 0, known = 0, available = 0, offered = 0, time = 0, company = 0, supply = 0, wait = 0;
+  let walking = 0;
+  for (const { actor, start, end, basis, kind, job, ownTime, waited } of starts) {
+    if (basis !== 'fresh' || start < from || start >= through) continue;
+    fresh++;
+    if (!ownTime) continue;
+    known++;
+    sampled.add(actor + ':' + dayOf(start));
+    people.add(actor);
+    const duration = Math.max(0, Math.min(through, end ?? through, start + 180) - start);
+    if (ownTime.possible) available++;
+    if (ownTime.offered) offered += Math.min(duration, 60);
+    if (ownTime.provision) supply++;
+    if (ownTime.purpose === 'company' || ownTime.purpose === 'story') company += duration;
+    if (ownTime.purpose === 'interest' || ownTime.purpose === 'follow') {
+      time += duration;
+      if (ownTime.purpose === 'follow' || (kind === 'pastime' && job === 'explore')) walking += duration;
+      participants.add(actor);
+    }
+    wait += waited ?? 0;
+  }
+  let walks = 0, follow = 0, interrupted = 0, broken = 0;
+  for (const { at, ids, outcome: o } of events) {
+    if (!o || at < from || at >= through) continue;
+    if (o.verb === 'broken') broken++;
+    if (o.interruptedWalk) interrupted++;
+    if (!o.exploration || o.actionTraceId == null) continue;
+    walks++;
+    recordDay(visits, ids[0], 'any', dayOf(at));
+    if (o.exploration.target) recordDay(sites, ids[0], o.exploration.target, dayOf(at));
+    if (o.exploration.pursuit) {
+      follow++;
+      recordDay(plans, ids[0], o.exploration.pursuit, dayOf(at));
+    }
+  }
+  const perDay = n => sampled.size ? n / sampled.size : null;
+  const total = key => dates.some(d => d[key] != null) ? dates.reduce((sum, d) => sum + (d[key] ?? 0), 0) : null;
+  return { first: dates[0]?.date, last: dates.at(-1)?.date, days: dates.length, dawns: dates.filter(d => d.hungry != null).length,
+    fresh, known, people: people.size, participants: participants.size, available, opportunity: perDay(offered),
+    interests: perDay(time), otherInterests: perDay(time - walking), company: perDay(company), supply: perDay(supply), wait: perDay(wait),
+    walks, follow, interrupted, returned: returning(visits), samePlace: returning(sites), repeatPlan: returning(plans),
+    broken, hungry: total('hungry'), missed: total('missed'), longHunger: total('longHunger'),
+    monitoredDays: dates.filter(d => d.longHunger != null).length,
+    morale: average(dates, 'morale'), stamina: average(dates, 'stamina') };
+}
+
 function historyReport(state, events, starts) {
   const { world, actors } = state, { minute } = world, first = firstDay(minute), today = dayOf(minute);
   const days = new Map();
   for (let day = first; day <= today; day++) {
     const start = day * DAY, end = Math.min(start + DAY - 1, minute);
     const complete = world.suppliesReportCoverage?.some(range => range.from <= start && range.through >= end);
+    const watch = world.hungerWatch?.days?.[day];
     days.set(day, { date: formatDate(start, 'short'), partial: day === today, complete: !!complete,
+      ...(watch?.minutes === DAY && { longHunger: watch.episodes }),
       ...(complete && { made: 0, eaten: 0, spoiled: 0 }) });
   }
   const ready = new Set([...Object.keys(HUNGER), ...customFoods(world).map(f => f.id)]);
@@ -140,7 +202,8 @@ function historyReport(state, events, starts) {
     if (at >= first * DAY && at <= minute) exits[how] = (exits[how] ?? 0) + 1;
   }
   const discouraged = dailyLife(days, starts, actors, minute);
-  return { days: [...days.values()], arrivals: newcomers, exits, moved: settled.size,
+  return { days: [...days.values()], weeks: [14, 7].map(offset => weekOfChoices(days, starts, events, today - offset)),
+    arrivals: newcomers, exits, moved: settled.size,
     wait: mean([...settled.values()]), discouraged };
 }
 
@@ -175,17 +238,20 @@ export async function readWelfare(db) {
   const { rows: events } = await db.query(`SELECT minute::int AS at, kind, actor_ids AS ids, outcome
     FROM dalecrest.events WHERE minute BETWEEN $1 AND $2 AND
     (kind='arrival' OR (kind='work' AND outcome ? 'stockDelta') OR
-      outcome ?| ARRAY['foodReserve','meal','spoiled','larderSpoiled','housing'] OR outcome->>'life'='moved')
+      outcome ?| ARRAY['foodReserve','meal','spoiled','larderSpoiled','housing','exploration','interruptedWalk']
+      OR outcome->>'verb'='broken' OR outcome->>'life'='moved')
     ORDER BY minute,id`, [from, minute]);
   // Select only the last fresh decision's two readings per resident per day.
   // No request text, provider output or resident memory crosses this boundary.
   const { rows: starts } = await db.query(`WITH starts AS (
     SELECT actor_id AS actor, minute::int AS start, action->>'kind' AS kind, action->>'job' AS job, trace_id, basis,
+      action->'ownTime' AS "ownTime", waited_minutes AS waited,
       lead((minute-coalesce(waited_minutes,0))::int) OVER (PARTITION BY actor_id ORDER BY minute,id) AS finish,
       row_number() OVER (PARTITION BY actor_id, minute / $3::int, basis ORDER BY minute DESC,id DESC) AS rn
     FROM dalecrest.activity_log WHERE minute BETWEEN $1 AND $2 AND basis IN ('fresh','standing')
     )
     SELECT actor, start, least(finish, t.ended_minute)::int AS end, kind, coalesce(job,split_part(t.choice,':',2)) AS job,
+      basis, "ownTime", waited,
       CASE WHEN s.rn=1 THEN t.request_body::jsonb #> '{input,0,content,0,data,wellbeing}' END AS score
     FROM starts s LEFT JOIN dalecrest.decision_traces t ON t.id=s.trace_id AND s.basis='fresh'`,
   [from - 180, minute, DAY]);

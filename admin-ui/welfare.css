@@ -63,6 +63,11 @@
 #welfare-view details p, .welfare-note { margin-top: .65rem; color: var(--muted); font-size: .85rem; }
 #welfare-view .table-scroll { margin-top: .55rem; }
 #welfare-data { max-height: 20rem; }
+#welfare-weeks table { table-layout: fixed; width: 100%; min-width: 0; }
+#welfare-view #welfare-weeks :is(th, td) { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#welfare-weeks th:first-child { width: 42%; }
+#welfare-weeks td:last-child { color: var(--green); font-weight: 600; }
+#welfare-weeks tr:is(:nth-child(3), :nth-child(8), :nth-child(10), :nth-child(16)) td { border-top: 2px solid #c4d6ca; }
 #welfare-view th, #welfare-view td { min-width: 0; font-size: .84rem; padding: .52rem .26rem; text-align: right; white-space: nowrap; }
 #welfare-view th { color: var(--muted); background: #f2f5ee; }
 #welfare-view th:first-child, #welfare-view td:first-child { text-align: left; padding-left: .45rem; }

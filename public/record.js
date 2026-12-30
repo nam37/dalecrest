@@ -2,7 +2,7 @@ import { formatDate, formatTime as time } from '../engine/calendar.mjs';
 import { initialPage } from './initial-page.js';
 import { ageOf } from '../engine/lives.mjs';
 import { larderFoodWords } from '../engine/fresh-food.mjs';
-import { kinds } from './card.js';
+import { kinds, pursuitRows } from './card.js';
 import { householdCrafts } from './crafts.js';
 import { portrait } from './portrait.js';
 import { wellbeingMeters, changeText } from './wellbeing.js';
@@ -260,6 +260,7 @@ function resident({ person, household, minute, journal, path, recent }) {
     if (person.signedRoll) rows.push(el('p', 'First signed the moot roll on ' + formatDate(person.signedRoll.minute) + '.'));
     section('School days at the hall', ...rows);
   }
+  if (person.pursuit) section('Exploration', ...pursuitRows(person.pursuit, dated));
   if (person.interests?.length) section('Interests & habits', ...person.interests.map(({ name, detail }) => {
     const row = el('p');
     row.append(el('strong', name), el('br'), detail);

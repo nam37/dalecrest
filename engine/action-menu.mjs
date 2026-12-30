@@ -18,6 +18,7 @@ import { ALEHOUSE_MOTION, alehouseJobs } from './alehouse.mjs';
 import { busyForVisits, companyVenue } from './visits.mjs';
 import { familiarSeat } from './customs.mjs';
 import { breakfastStillShort } from './households.mjs';
+import { ownTimeOffer } from './own-time.mjs';
 
 const TARGET_SIZE = 12;
 const VISIT_LIMIT = 4;
@@ -160,6 +161,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
     if (action.leadKey) protect(id, 'song_lead');
     if (action.kind === 'matter') protect(id, 'open_matter');
     if (action.kind === 'pastime') protect(id, 'pastime');
+    if (action.walkStory) protect(id, 'walk_story');
     if (action.kind === 'skill' || action.kind === 'skillWork') protect(id, 'skill');
     if (action.kind === 'food' && actor.needs.hunger >= PILOT.mealAt) protect(id, 'due_meal');
     if (action.preparedMealNearby) protect(id, 'nearby_prepared_meal');
@@ -288,6 +290,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   }
   const menu = new Map(rows.filter(([id]) => selected.has(id)));
   const audit = {
+    ...(state.world.interests && { ownTime: ownTimeOffer(actor, state.world, feasible, menu) }),
     target,
     feasible: feasible.size,
     protected: Object.fromEntries(protectedChoices),

@@ -10,6 +10,10 @@ import { activeGoals, applyReview, reviewInput, screenStatement } from './engine
 import { acceptEveningPlan, offerEveningPlan, songwritingContext } from './engine/songwriting.mjs';
 import { villageTime } from './engine/exchanges.mjs';
 import { r2 } from './engine/geom.mjs';
+import { agencyLevel } from './engine/agency-mode.mjs';
+import { personalArchive } from './knowledge.mjs';
+import { personalRecall } from './engine/personal-recall.mjs';
+import { choosePursuit, offerPursuit } from './engine/pursuits.mjs';
 
 export const goalModel = process.env.DALECREST_GOAL_MODEL?.trim() || 'claude-haiku-5-5';
 export const goalBudget = Number(process.env.GOAL_REVIEW_TOKENS_PER_HOUR || 30000);
@@ -91,6 +95,36 @@ function recalledForReview(actor, minute) {
   return recall(actor, { minute, people, place: actor.home, limit: 10 });
 }
 
+// Keep the request builder free of I/O so the offline cost check can use
+// the same evidence, instructions, schema and reservation as a live review.
+export function reviewRequest(actor, village, names, archive = [], model = goalModel) {
+  const recalled = personalRecall(actor, village.world, recalledForReview(actor, village.world.minute), archive);
+  const input = reviewInput(actor, village, names, recalled);
+  const songwriting = songwritingContext(actor, village.world);
+  if (songwriting) input.songwriting = songwriting;
+  const planOffer = offerEveningPlan(actor, village.world);
+  if (planOffer) input.eveningsForWriting = planOffer.evenings.map(({ evening, startsAt, expiresAt }) => ({
+    evening, canStartFrom: villageTime(startsAt), lastStartBefore: villageTime(expiresAt),
+  }));
+  const personal = offerPursuit(actor, village.world);
+  let schema = planOffer ? eveningPlanSchema : reviewSchema;
+  let system = reviewInstructions + (planOffer ? eveningPlanInstructions : '');
+  if (agencyLevel(village.world)) system += '\nLeave room for things this person enjoys for their own sake. A repeated count of one scarce ingredient tells you little about available meals. Respect a neighbour who explained why work must wait.';
+  if (personal) {
+    input.personalTime = { current: personal.current, options: personal.options };
+    schema = { ...schema, required: [...schema.required, 'pursuit', 'purpose'], properties: { ...schema.properties,
+      pursuit: { type: 'string', enum: personal.options.map(o => o.id) }, purpose: { type: 'string' } } };
+    system += '\nYou have one optional personal interest outside the four ordinary goals. Choose a pursuit id from personalTime. A place can matter simply because you love being there. For a new or changed walk, use purpose for a short first-person intention in your own words grounded in that experience. Invent no facts. Otherwise leave purpose empty. Keeping time open is a real choice. Do not publish private reflections in your statement.';
+  }
+  const offered = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...input.evidence.map(e => e.key),
+    ...[personal?.current?.origin, personal?.current?.last, personal?.current?.interrupted].filter(Boolean).map(m => m.key),
+    ...(personal?.options.flatMap(o => o.source ? [o.source.key] : []) ?? [])])];
+  const body = JSON.stringify({ model, max_tokens: REVIEW_REPLY_TOKENS, system,
+    messages: [{ role: 'user', content: JSON.stringify(input) }],
+    output_config: { format: { type: 'json_schema', schema } } });
+  return { body, offered, planOffer, personal };
+}
+
 // Under the clock's lock: picks the resident whose review has waited longest, if the hour's cap allows,
 // and records the request before it is sent. Returns { id, body } or nothing.
 export async function claimReview(db, village, { budget = goalBudget, model = goalModel } = {}) {
@@ -109,23 +143,13 @@ export async function claimReview(db, village, { budget = goalBudget, model = go
     if (prior?.status === 'requested' && prior.recent) continue;
     // A review that failed for this same call waits ten minutes before it is tried again.
     if (prior && prior.status !== 'applied' && Number(prior.observed_minute) >= actor.reviewDue.since && prior.recent) continue;
-    const recalled = recalledForReview(actor, village.world.minute);
-    const input = reviewInput(actor, village, names, recalled);
-    const songwriting = songwritingContext(actor, village.world);
-    if (songwriting) input.songwriting = songwriting;
-    const planOffer = offerEveningPlan(actor, village.world);
-    if (planOffer) input.eveningsForWriting = planOffer.evenings.map(({ evening, startsAt, expiresAt }) => ({
-      evening, canStartFrom: villageTime(startsAt), lastStartBefore: villageTime(expiresAt),
-    }));
-    const offered = [...recalled.map(m => memoryKey(actor, m)), ...input.evidence.map(e => e.key)];
-    const body = JSON.stringify({ model, max_tokens: REVIEW_REPLY_TOKENS, system: reviewInstructions + (planOffer ? eveningPlanInstructions : ''),
-      messages: [{ role: 'user', content: JSON.stringify(input) }],
-      output_config: { format: { type: 'json_schema', schema: planOffer ? eveningPlanSchema : reviewSchema } } });
+    const archive = agencyLevel(village.world) >= 2 ? await personalArchive(db, actor, village.world.minute) : [];
+    const { body, offered, planOffer, personal } = reviewRequest(actor, village, names, archive, model);
     const estimate = reviewReserve(body);
     if (spend.spent + estimate > budget) return { budgetLimited: true };
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
-    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer };
+    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal };
   }
   return null;
 }
@@ -175,6 +199,11 @@ export async function settleReview(db, village, claim, reply, recordEvents) {
       const offered = (await db.query('SELECT offered FROM dalecrest.goal_reviews WHERE id=$1', [claim.id])).rows[0].offered;
       const before = activeGoals(actor).map(g => ({ ...g }));
       result = applyReview(actor, village, { decisions: (read.review.decisions || []).map(cleanDecision) }, { reviewId: claim.id, offered });
+      if (claim.personal) {
+        const decision = choosePursuit(actor, village.world, claim.personal, read.review.pursuit, claim.id,
+          screenStatement(read.review.purpose));
+        if (decision) result.pursuit = decision;
+      }
       status = 'applied';
       const changed = result.applied.filter(a => a.action !== 'keep');
       for (const a of changed) {

@@ -7,7 +7,7 @@ import { bindMapFullscreen } from './map-fullscreen.js';
 import { dateOf, formatDate, formatTime } from '/engine/calendar.mjs';
 import { light, skyOver } from '/ambient.js';
 import { createDial } from './clock-dial.js';
-import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, doing as doingAt } from '/card.js';
+import { residentCard, eventCard, mootCard, buildingCard, isCardBuilding, kinds, whyText, residentCaption, choiceExplanation, pursuitRows, doing as doingAt } from '/card.js';
 import { portrait } from './portrait.js';
 import { wellbeingMeters, updateWellbeing, changeText } from './wellbeing.js';
 import { skillRow } from './skills.js';
@@ -375,6 +375,8 @@ function renderProfile(actor) {
   const event = incident || state.events.find(e => e.type !== 'plan' && e.actorIds.includes(actor.id));
   if (event) detail.append(block(incident ? 'What happened' : 'Latest chronicle event', el('p','memory-text',reportSummary(event)),
     link(date(event.minute)+' · '+time(event.minute),eventLink(event),'goal')));
+  if (actor.pursuit) detail.append(block('Exploration', ...pursuitRows(actor.pursuit,
+    at => el('small', 'reason', date(at) + ' · ' + time(at)), 2)));
   if (actor.interests?.length) detail.append(block('Interests & habits', ...actor.interests.map(({ name, detail }) => {
     const row = el('p', 'goal');
     row.append(el('strong', '', name), el('br'), el('span', 'reason', detail));

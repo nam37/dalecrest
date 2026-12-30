@@ -55,13 +55,36 @@ export function currentUpdate(actor, r) {
   return latest;
 }
 
-export function noticeForRequests(actor, fact, minute, speaker, trace) {
+// The bins are shared by all ovens. Another reading of the same quantity
+// confirms the account, even if it came from another oven or another witness.
+// Compare with the most recent evidence, so 0 -> 3 -> 0 is still news.
+function confirms(r, update, previous) {
+  return update?.count != null && !update.added &&
+    update.count === (previous ? previous.count : r.basedOn?.count);
+}
+
+export function reviewUpdate(actor, r, minute, quiet) {
+  const update = currentUpdate(actor, r);
+  if (!quiet || !update || r.due - minute <= 90) return update;
+  if (update.material || !confirms(r, update)) return update;
+}
+
+export function noticeForRequests(actor, fact, minute, speaker, trace, quiet = false) {
   for (const r of Object.values(actor.helpBook || {})) {
     if (r.askerId !== actor.id || !requestIsOpen(r) || minute > r.due) continue;
     const update = updateFrom(r, fact, minute, speaker, trace);
     const previous = currentUpdate(actor, r);
     if (previous && !r.update) r.update = previous;
-    if (!later(update, previous)) continue;
+    const conflict = quiet && previous && update?.count != null && previous.count != null &&
+      previous.observedAt === update.observedAt && previous.count !== update.count && previous.factId !== update.factId;
+    if (!conflict && !later(update, previous)) continue;
+    if (quiet && confirms(r, update, previous)) {
+      // A confirmation must not invalidate a decision already on the way.
+      // The resident's own observations/reports retain the newer reading.
+      if (!previous) r.update = update;
+      continue;
+    }
+    if (quiet) update.material = true;
     r.update = update;
     actor.lastRequestNews = minute;
     if (actor.action.kind === 'waiting') {

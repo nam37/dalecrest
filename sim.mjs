@@ -21,6 +21,9 @@ import { rememberHall } from './engine/hall.mjs';
 import { restoreLandmarks, useLandmarks } from './engine/landmarks.mjs';
 import { dawnLives, finishLifeConversation, lifeChoices, lifeVerbs, maybeCourt, normalizeLife, tickLives, tooIll } from './engine/lives.mjs';
 import * as standing from './engine/standing.mjs';
+import { agencyLevel, configureAgency } from './engine/agency-mode.mjs';
+import { hasOutlook, outlookDay, rememberMoment } from './engine/personal-recall.mjs';
+import { recordHunger } from './engine/own-time.mjs';
 import { atOven, BATCH_COUNT, inspectOven, observeGrain } from './engine/observations.mjs';
 import { requestIsOpen } from './engine/request-review.mjs';
 import { appointReporter, reportingGoal, offerReporting, takeFieldNotes } from './engine/reporting.mjs';
@@ -39,7 +42,7 @@ import { beforeFeast, craftBatch, craftItem, deliverCraft, isCraftOrder, lightHa
 import { closeCommodityBalance, openCommodityBalance } from './engine/commodity-balances.mjs';
 import { catalogObstacle, catalogRecipe, catalogWork, customFood, customFoods, finishCatalogWork,
   offerCatalogWork } from './engine/custom-commodities.mjs';
-import { breadDraw, breakfastLoaves, burnHearths, drawnItem, foodDraw, spareFood } from './engine/households.mjs';
+import { breadDraw, breakfastLoaves, breakfastStillShort, burnHearths, drawnItem, foodDraw, spareFood } from './engine/households.mjs';
 import { MEAL_FLOOR, STORED, STOREHOUSE, addStorehouse, drawAndEat, drawable, issueAllowance, keepShelves, normalizeAllowance, storehouseOf } from './engine/storehouse.mjs';
 import { FEAST_HOURS, feastOf, feastOn, isOwnTrade, normalizeBuildings, repairLoss, restDay, tradeOpen, waitTurn, waitedTooLong, wear } from './engine/workday.mjs';
 import { dawnVisitors, tickVisitors } from './engine/visitors.mjs';
@@ -60,6 +63,8 @@ import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
+import { walkStoryChoices, finishWalkStory } from './engine/walk-stories.mjs';
+import { deferred, notePlace, pursuitsOn } from './engine/pursuits.mjs';
 import { finishPerformance, performMinute, skillChoices } from './engine/skill-actions.mjs';
 import { finishSkillWork, skillWorkChoices } from './engine/skill-work.mjs';
 import { shelfReservations } from './engine/skills.mjs';
@@ -193,7 +198,7 @@ function normalize({ world, actors, map }) {
   syncCobblerBench({ actors, map });
 }
 
-export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false, interests = false } = {}) {
+export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false, interests = false, personalAgency = false } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
     supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
@@ -201,6 +206,7 @@ export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLe
   if (songwriting && songLeads) world.songLeadsPilot = true;
   if (lively) world.happenings = true;
   if (lively && interests) world.interests = true;
+  configureAgency(world, personalAgency);
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
     return {
@@ -476,7 +482,17 @@ function choose(actor, state, menu, diagnostics) {
     known.minute <= seen.minute && !(milled?.minute > seen.minute && milled.produced?.flour > 0);
   const curious = party || (actor.trade === 'bake' ? !waitingForFlour && tradeOpen('bake', world.minute) && batchFits
     : seen?.site !== oven?.id || world.minute - seen.minute >= 1440);
-  if (oven && !countedTwice && curious) {
+  // A resident needs a reason to inspect an oven. A second bakehouse
+  // shares the stock and does not start a new round of checking.
+  const quiet = agencyLevel(world) > 0;
+  const freshDelivery = milled?.produced?.flour > 0 && milled.minute > (seen?.minute ?? -1);
+  const dueCheck = party && world.minute - (seen?.minute ?? -Infinity) >= 360;
+  const baking = actor.trade === 'bake' && (known?.flour == null || known.flour >= jobs.bake.takes.flour ||
+    world.minute - known.minute >= 360);
+  const milling = actor.trade === 'mill' && known?.flour > world.capacity.flour - jobs.mill.makes.flour;
+  const personal = (hunger >= standing.PILOT.mealAt || actor.goalBook?.some(g => g.status === 'active' &&
+    g.condition?.type === 'store' && g.condition.item === 'flour')) && world.minute - (known?.minute ?? -Infinity) >= 1440;
+  if (oven && !countedTwice && curious && (!quiet || dueCheck || baking || milling || personal || freshDelivery)) {
     const canBake = jobsHere.some(job => job.key === 'bake');
     const needsCheck = seen?.site !== oven.id || world.minute - seen.minute >= BAKE_FROM_COUNT || (!atOven(actor, oven) && !canBake);
     // A miller can otherwise keep treating a full flour bin as full forever.
@@ -595,7 +611,9 @@ function choose(actor, state, menu, diagnostics) {
   if (menu || venue === 'green') offer('leisure', 'Walking on the green', 'green', 44, leisureScore, 'A walk on the green will ease my fatigue.');
   if (menu) offer('leisure', 'Spending time on the green', 'green', 44, 0, '', { company: true });
   if (!ill) offerSongwriting(actor, state, offer, weary);
+  let scout;
   if(!ill&&world.saltPlan?.enabled)saltChoices(actor,state,(id,action,score,reason)=>{
+    if (action.saltTask === 'scout') scout = action;
     if(menu)menu.set(id,action);
     else choices.push({...action,score:score-weary,reason});
   });
@@ -607,7 +625,8 @@ function choose(actor, state, menu, diagnostics) {
       else choices.push({ ...action, score: score - weary + 4 * random(world), reason });
     };
     happenings.matterChoices(actor, state, add);
-    pastimes = pastimeChoices(actor, state, add);
+    pastimes = pastimeChoices(actor, state, add, scout);
+    walkStoryChoices(actor, state, add);
     skillChoices(actor, state, add);
     skillWorkChoices(actor, state, add);
     if (diagnostics && pastimes) diagnostics.pastimes = pastimes;
@@ -674,6 +693,7 @@ function travel(actor, state, emit) {
     civic.tread(state, from, action.target, emit);
   }
   action.phase = 'working';
+  if (action.pastime === 'explore') action.arrived = state.world.minute;
   if (action.kind === 'matter' && happenings.on(state.world)) happenings.noteErrandMeeting(actor, state);
   return true;
 }
@@ -702,7 +722,9 @@ export function availableActions(actor, state, diagnostics) {
     if (!reachable.has(action.target)) reachable.set(action.target, Boolean(route(state.map, [actor.position.x, actor.position.y], action.target)));
     if (!reachable.get(action.target)) menu.delete(id);
   }
-  const review = requestReviewMenu(actor, menu);
+  const urgent = agencyLevel(state.world) && (ill || Math.max(actor.needs.hunger, actor.needs.cold, actor.needs.fatigue) >= standing.PILOT.urgent ||
+    breakfastStillShort(state.world.cottages?.[actor.home], state.world.minute));
+  const review = urgent ? menu : requestReviewMenu(actor, menu);
   if (diagnostics && review !== menu) delete diagnostics.pastimes;
   if (diagnostics && actor.trade) {
     if (review !== menu) diagnostics.ownTrade = { status: 'request_review' };
@@ -775,6 +797,8 @@ export function startChosen(actor, state, id, trace, pilot = standing.PILOT) {
     recordChoice(actor, offer, action.pastime, trace.id);
   }
   if (action.update) actor.helpBook[action.requestId].consideredFact = action.update.factId;
+  // Offline callers have no reservation step.
+  if (!trace.reserved && hasOutlook(actor, state.world, menu)) (actor.agency ??= {}).outlookDay = outlookDay(minute);
   let visitChange = blockedVisit;
   // The friend may have started somewhere else while the resident was waiting for the decision.
   if (blockedVisit && action.kind === 'social' && action.friendId === blockedVisit.friendId && action.target !== blockedVisit.from) {
@@ -1021,6 +1045,7 @@ function settleShift(actor, state, emit, text, stockDelta, key, delivery, basket
     ? state.actors.find(resident => resident.id === world.helpRequests[actor.action.commitmentId].askerId) : null;
   const repairWait = shoeRepairWait(repairCustomer, world.minute);
   recordWork(actor, world.minute, emit, text, 'completed', stockDelta, { delivery, basketUse, repairWait });
+  if (key === 'hunt' && (actor.action.workedAt ?? actor.action.target) === 'wood') notePlace(actor, world, 'wood');
   observeGrain(actor, state, key);
   noteShift(actor, key);
   // A storekeeper's count is passed on as the count itself, not as an account of the work.
@@ -1168,6 +1193,24 @@ function shareTable(actor, state, emit) {
   if (site === 'hall') shareCustom(state, emit, site, 'meal', a, b);
 }
 
+function interruptWalk(actor, state, emit, reason) {
+  const { action } = actor;
+  action.remaining = 0;
+  happenings.told(state, emit, { kind: 'walkInterrupted', ids: [actor.id], tone: 'sour',
+    text: actor.name + ' turned back. ' + reason, details: { interruptedWalk: action.target,
+      actionTraceId: action.decisionTraceId } });
+  if (action.pursuitKey) deferred(actor, state.world, reason);
+}
+
+function walkInterruption(actor, world, sky) {
+  if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return 'The household needed food for the children.';
+  if (actor.illness || Math.max(actor.needs.hunger, actor.needs.cold, actor.needs.fatigue) >= standing.PILOT.urgent)
+    return 'They needed to look after their health.';
+  if (sky.rain > 0.7 || sky.snow > 0.55) return 'The weather closed in.';
+  if (Object.values(actor.helpBook ?? {}).some(r => r.helperId === actor.id && r.status === 'accepted' &&
+      r.due <= world.minute + 120)) return 'A promise needed keeping.';
+}
+
 function stepMinute(state, events, externalActions, records, pilot, songDrafts, allowImmigration) {
   const { world, actors, map } = state;
   const minute = ++world.minute, first = events.length;
@@ -1261,6 +1304,9 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     events.push(arrival(state, 'keep'));
   }
   civic.tick(state, emit, () => random(world), actor => {
+    if (actor.action.pastime === 'explore' && pursuitsOn(world)) {
+      interruptWalk(actor, state, emit, 'The village moot interrupted the walk.');
+    }
     endShiftEarly(actor, state, emit, 'interrupted', 'the village moot was about to begin');
     if (actor.action.kind === 'conversation') missedConversation(actor, minute, emit, 'the village moot was about to begin');
     if (actor.action.kind === 'compose') finishSongSession(actor, minute, emit, true);
@@ -1285,6 +1331,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
     if (happenings.on(world)) happenings.tickTedium(actor, minute);
     sustain(actor);
+    if (action.pastime === 'explore' && action.remaining > 0 && pursuitsOn(world)) {
+      const reason = walkInterruption(actor, world, sky);
+      if (reason) interruptWalk(actor, state, emit, reason);
+    }
     if (action.kind === 'social' && action.friendId && !hostStillThere(action, actors.find(other => other.id === action.friendId), place(map, action.target))) {
       action.remaining = 0;
     }
@@ -1362,7 +1412,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     } else if (action.kind === 'song_lead' || action.verb === 'ask_song_lead') {
       finishSongLead(actor, state, emit);
     } else if (action.kind === 'conversation') {
-      if (lifeVerbs.has(action.verb)) finishLifeConversation(actor, state, emit, missedConversation);
+      if (action.walkStory) finishWalkStory(actor, state, emit);
+      else if (lifeVerbs.has(action.verb)) finishLifeConversation(actor, state, emit, missedConversation);
       else finishConversation(actor, state, emit);
     } else if (action.kind === 'inspect') {
       inspectOven(actor, place(map, action.target), world, emit);
@@ -1532,6 +1583,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
   const recent = events.slice(first);
   recordArrivalFood(world, recent);
   noteExperiences(actors, minute, recent);
+  if (agencyLevel(world) >= 2 && recent.length) for (const a of actors) rememberMoment(a, minute);
   if (externalActions) {
     // A shift and its outcomes count before deciding whether to repeat it.
     for (const actor of actors) if (actor.action.remaining <= 0 && actor.action.kind !== 'waiting') atBoundary(actor, state, records, pilot);
@@ -1550,6 +1602,7 @@ export function stepVillage(state, { minutes = 5, externalActions = false, recor
     openCommodityBalance(state.world);
     stepMinute(state, events, externalActions, records, pilot, songDrafts, allowImmigration);
     closeCommodityBalance(state.world);
+    recordHunger(state);
     observe?.(state);
   }
   coverCommodityReport(state.world, firstMinute, 'breadReportCoverage');

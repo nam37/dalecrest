@@ -2,13 +2,14 @@ import { el, group, button, table } from './buildings.js';
 
 const line=(...items)=>group('salt-line',...items);
 const note=t=>el('p',t,'chart-note');
-const measures={scout:'Searches for brine',spring:'New spring discoveries',prospect:'Tests of the rock',seam:'New seams found',
+const measures={walks:'Exploration walks completed',walkChecks:'Brine checks on those walks',
+  scout:'All searches for brine',spring:'New spring discoveries',prospect:'Tests of the rock',seam:'New seams found',
   proposed:'Works proposed',agreed:'Works approved',house:'Boiling houses built',mine:'Mines opened',tools:'Cart sheds built',
   path:'New paths on the fell',boil:'Salt from brine',dig:'Salt from the seam',empty:'Empty production shifts',
   delivery:'Measures delivered',lost:'Measures lost in transit',used:'Measures used for fish',stock:'Closing stock',
   hungry:'Hungry adult mornings',missed:'Missed child breakfasts'};
 const guidance=[
-  'An outing can fail. Once a seam is found its original size stays fixed. Foragers may spot brine even when separate scouting walks are closed.',
+  'Explorers spend 40 minutes at their destination. A walk on the Lower fell can reveal brine if scouting is open and the search takes at most 40 minutes. Foragers have a separate switch. All three share the daily search limit.',
   'Daylight, weather, travel and personal needs also limit outings. The improved cure uses local salt only when the extra portions fit. Ordinary curing remains available.',
   'Boiling uses fuel even when the brine is too weak. The voted bill remains fixed after publication.',
   'Only successful digs deplete the seam. Each replacement support uses timber, even on an empty shift.',
@@ -50,7 +51,8 @@ export function saltPanel(api,signOut){
   }
   function stats(){
     const s=data.salt??{},works=s.built??{};
-    const rows=[['Brine spring',data.spring],['Rock seam',data.seam],['Salt in store',data.stock+' measures'],
+    const rows=[['Brine spring',data.spring],['Searches for brine',data.springSearches],
+      ['Rock seam',data.seam],['Salt in store',data.stock+' measures'],
       ['Still in the ground',s.remaining==null?'Unknown':s.remaining+' of '+s.deposit+' measures'],
       ['Boiled / mined',(s.boiled??0)+' / '+(s.mined??0)],['Used to cure fish',s.used??0],
       ['In transit / lost',(s.inTransit??0)+' / '+(s.lost??0)],['Empty production shifts',s.empty??0],
@@ -60,6 +62,16 @@ export function saltPanel(api,signOut){
     for(const p of data.projects)d.append(note(p.title+' · '+p.shifts+' / '+p.need+' shifts · '+p.used+' / '+p.wood+' wood'));
     if(data.trails.length)d.append(table(['Route to','Footpath'],data.trails.map(t=>[t.site,t.since?'Established '+t.since:
       t.wear+' / '+data.config.crossings+' crossings after regrowth'])));
+    const x=data.exploration;
+    if(x){
+      d.append(el('h3','Exploration · past seven village days'),
+        note('Current residents · '+x.eligible+' opportunities · '+x.shown+' shown · '+x.chosen+' chosen · '+x.walks+' completed · '+x.fell+' on the Lower fell'));
+      if(x.people.length){
+        const people=table(['Explorer','Days out','Last destination'],x.people.map(p=>[p.name,p.days,p.last]));
+        people.classList.add('explorers');
+        d.append(people);
+      }
+    }
     return d;
   }
   function inputFor(key,[label,value,min,max]){

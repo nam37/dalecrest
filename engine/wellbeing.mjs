@@ -64,12 +64,14 @@ const setbacks = new Set(['low', 'sore', 'ashamed', 'worried', 'shaken', 'enviou
 // The tone of retold news, a contest or a nightfall recap doesn't tell us how
 // each person felt. Restrict shared changes to direct, two-sided encounters.
 const encounters = new Set(['banter', 'thanks', 'comfort', 'confide', 'quarrel', 'grumble', 'coldShoulder',
-  'advice', 'tease', 'peace', 'welcome', 'gift', 'compliment', 'knack']);
+  'advice', 'tease', 'peace', 'welcome', 'gift', 'compliment', 'knack', 'walkStory']);
 
 // A completed sitting, not seeing something on a menu, is evidence of taking
 // an interest. A difficult experience can disappoint even an enthusiast.
 export function experiencePastime(actor, session, sour = false) {
   const { minute, key, mood, finished, introduction } = session;
+  if (key === 'explore') return change(actor, minute, sour ? 'A cold walk' : 'Exploring the countryside',
+    sour ? -2 : 3, session.site === 'fell-bilberries' ? -4 : -2);
   if (sour || setbacks.has(mood)) return change(actor, minute, 'A disappointing pastime', -2);
   const reason = finished ? 'Finished a personal project' : introduction ? 'Tried a new pastime' : 'Time for a pastime';
   change(actor, minute, reason, (finished ? 5 : introduction ? 4 : 2) + (mood ? 1 : 0), quiet.has(key) ? 4 : 0);
@@ -107,6 +109,7 @@ function festivalExperience(actor, minute, { year, task, maker, keptPlan }) {
 // repeated mention of the same incident is not a second experience.
 export function experienceOutcome(actor, minute, outcome) {
   if (outcome.festival?.task) festivalExperience(actor, minute, outcome.festival);
+  else if (outcome.happening === 'walkInterrupted') change(actor, minute, 'Had to turn back', -1);
   else if (outcome.happening === 'performance' && outcome.guests > 0)
     change(actor, minute, 'Performed for neighbours', 4, -4);
   else if (outcome.happening === 'performance' && outcome.reply === 'join')

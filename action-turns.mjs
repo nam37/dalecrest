@@ -10,6 +10,10 @@ import { shapeActionMenu } from './engine/action-menu.mjs';
 import { eveningPlanAudit } from './engine/songwriting.mjs';
 import { songLeadPilot } from './engine/song-leads.mjs';
 import { writeResident } from './resident-store.mjs';
+import { hasOutlook, outlookDay } from './engine/personal-recall.mjs';
+import { personalActivity, supplyDecision } from './engine/own-time.mjs';
+import { personalArchive } from './knowledge.mjs';
+import { activePursuit, pursuitKey } from './engine/pursuits.mjs';
 
 const villageHourlyCeiling = 480000;
 export const hourlyActionBudget = Math.min(villageHourlyCeiling, Number(process.env.OPENAI_ACTION_TOKENS_PER_HOUR || villageHourlyCeiling));
@@ -56,7 +60,10 @@ export async function reserveAction(db, village, hourlyBudget) {
     const feasible = availableActions(actor, village, diagnostics);
     const { menu, audit, context } = shapeActionMenu(actor, village, feasible, diagnostics.ownTrade);
     if (!menu.size) continue;
-    const body = actionBody(actor, village.world, menu, names, weather, context, audit);
+    const outlook = hasOutlook(actor, village.world, menu);
+    const archive = outlook ? await personalArchive(db, actor, village.world.minute) : [];
+    const recalled = recalledFor(actor, village.world, archive, audit);
+    const body = actionBody(actor, village.world, menu, names, weather, context, audit, recalled);
     // Reserve before sending. The provider's reported total replaces this estimate when available.
     const estimate = estimateActionTokens(body);
     const allowance = actor.id === 'robin' ? 60000 : residentHourlyBudget;
@@ -66,8 +73,9 @@ export async function reserveAction(db, village, hourlyBudget) {
       continue;
     }
     const goals = activeGoals(actor).map(g => goalKey(actor, g));
+    const intention = activePursuit(actor, village.world);
+    if (intention && audit.pursuit) goals.push(pursuitKey(actor, intention));
     const lead = songLeadPilot(actor, village.world) && actor.songLeads?.active;
-    const recalled = recalledFor(actor, village.world);
     if (village.world.happeningsPilot && village.world.happenings) {
       audit.happeningMemories = recalled.filter(m => m.happening).map(m => ({
         key: memoryKey(actor, m), minute: m.minute, kind: m.happening, thread: m.thread ?? null,
@@ -75,6 +83,7 @@ export async function reserveAction(db, village, hourlyBudget) {
       }));
     }
     const seen = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...civicObservationKeys(actor, village.world, menu),
+      ...(audit.pursuit?.basis ?? []),
       ...[...menu.values()].flatMap(action => action.leadKey ? [action.leadKey] : []),
       ...(lead ? [lead.key, ...(lead.account ? [lead.account.key] : [])] : [])])];
     const eveningPlan = eveningPlanAudit(actor, village.world, menu);
@@ -82,6 +91,13 @@ export async function reserveAction(db, village, hourlyBudget) {
     // The final menu protects every offered pastime. Keep the alternatives private
     // and count this offer only if the resident successfully starts a fresh action.
     if (diagnostics.pastimes) audit.pastimes = diagnostics.pastimes;
+    // Charge the extra daily context once, when the funded request is
+    // recorded. A late, stale or failed reply cannot buy a second outlook.
+    if (outlook) {
+      audit.outlookDay = outlookDay(village.world.minute);
+      (actor.agency ??= {}).outlookDay = audit.outlookDay;
+      await writeResident(db, actor);
+    }
     const result = await db.query(`INSERT INTO dalecrest.decision_traces
       (actor_id,observed_minute,model,endpoint,request_body,decision_since,token_charge,goal_keys,observation_keys,menu_audit)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
@@ -113,14 +129,16 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   const observed = request.input?.[0]?.content?.[0]?.data;
   const preparedMealWasOffered = observed?.preparedMealNearby === true;
   const started = startChosen(actor, village, choice, { id: trace.id, model: trace.model, mootWasOffered, preparedMealWasOffered,
-    wellbeing: observed?.wellbeing, pastimes: trace.menu_audit?.pastimes ?? null });
+    wellbeing: observed?.wellbeing, pastimes: trace.menu_audit?.pastimes ?? null, reserved: true });
   if (!started) return { status: 'unavailable' };
   await db.query(`UPDATE dalecrest.decision_traces SET ended_minute=$2,end_reason='replaced'
     WHERE actor_id=$1 AND status='applied' AND ended_minute IS NULL`, [actor.id, minute]);
   await writeResident(db, actor);
   if (started.ballot) await db.query('UPDATE dalecrest.world SET state=$1 WHERE id=1', [village.world]);
   await writeActivities(db, [{ actorId: actor.id, minute, basis: 'fresh', routine: started.routine, reason: started.why,
-    traceId: trace.id, waited: started.waited, action: { kind: action.kind, label: action.label, target: action.target } }]);
+    traceId: trace.id, waited: started.waited, action: { kind: action.kind, label: action.label, target: action.target,
+      ...(trace.menu_audit?.ownTime && { ownTime: { ...trace.menu_audit.ownTime, purpose: personalActivity(action),
+        provision: supplyDecision(action) } }) } }]);
   const hall = started.ballot && village.map.places.find(p => p.id === 'hall');
   const voting = { support: 'voted for', oppose: 'voted against', abstain: 'abstained on' };
   const [event] = await recordEvents(db, [started.ballot ? {

@@ -1,5 +1,6 @@
 import { placeName } from './sim.mjs';
 import { pastimeProfile } from './engine/pastimes.mjs';
+import { publicPursuit } from './engine/pursuits.mjs';
 import { skillProfile, skillsOn } from './engine/skills.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { childView } from './engine/children.mjs';
@@ -44,10 +45,13 @@ async function directory(db, mootId = '', residentId = '') {
         'writing', a.state->'writing', 'schoolmates', a.state->'schoolmates',
         'lastLessonAt', a.state->'lastLessonAt', 'signedRoll', a.state->'signedRoll',
         'goals', coalesce(a.state->'goalBook', p.value),
+        'personalAgency', w.state->'personalAgency', 'explorationEnabled', w.state->'explorationEnabled',
+        'agency', coalesce(a.state->'agency', g.value),
         'interestHistory', CASE WHEN w.state->>'happenings'='true' THEN coalesce(a.state->'interestHistory', i.value) END,
         'keepsakes', CASE WHEN w.state->>'happenings'='true' THEN a.state->'keepsakes' END)
         FROM dalecrest.actors a LEFT JOIN dalecrest.resident_parts p ON p.actor_id=a.id AND p.part='goalBook'
         LEFT JOIN dalecrest.resident_parts i ON i.actor_id=a.id AND i.part='interestHistory'
+        LEFT JOIN dalecrest.resident_parts g ON g.actor_id=a.id AND g.part='agency'
         WHERE a.id=$2) AS profile,
       coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', state->'name', 'role', state->'role',
         'home', state->'home', 'arrived', state->'arrived', 'born', state->'born', 'backstory', state->'backstory',
@@ -103,6 +107,8 @@ function residentRecord(village, ref, params) {
     }
     const interests = pastimeProfile(village.profile.interestHistory, village.minute);
     if (interests.length) person.interests = interests;
+    const pursuit = publicPursuit(village.profile, village.profile);
+    if (pursuit) person.pursuit = pursuit;
     if (skillsOn(village.profile)) {
       const skills = skillProfile(village.profile, village.minute, village.profile);
       if (skills.length) person.skills = skills;

@@ -28,6 +28,7 @@ export function recordSitting(actor, minute, key, mood, finished, doing) {
   const introduced = source && source.minute > minute - WEEK && choice?.picked === key && choice.minute >= source.minute
     && !sessions.some(s => s.key === key && s.minute >= source.minute);
   sessions.push({ key, minute, ...(doing && { doing }), ...(compared && { compared }), ...(mood && { mood }), ...(finished && { finished }),
+    ...(key === 'explore' && { destination: actor.action.destination, site: actor.action.target }),
     ...(introduced && { introduction: source }) });
   h.sessions = sessions;
 }
@@ -118,6 +119,7 @@ export function interestProfile(h, minute, pastimes) {
     const days = new Set(rows.map(s => day(s.minute))).size;
     const last = rows[0], gap = rows.length > 1 ? Math.floor((last.minute - rows[1].minute) / DAY) : 0;
     const parts = [];
+    if (key === 'explore' && last.destination) parts.push('Last explored the ' + last.destination.toLowerCase() + '.');
     if (last.finished) parts.push('Finished ' + last.finished + '.');
     else if (gap >= 2) parts.push('Returned after ' + gap + ' days.');
     else if (last.mood) parts.push('Felt ' + last.mood + ' afterwards.');

@@ -46,21 +46,25 @@ function report(a,w,emit,task,site,words,extra={},stockDelta={}){
   const text=a.name+' '+words+'.';
   remember(a,w.minute,text,[a.id],'work',{place:site,importance:extra.found?7:3});
   emit(extra.found?'observation':'work',text,[a.id],{workerId:a.id,actionTraceId:a.action.decisionTraceId??null,
-    salt:{task,site,...extra},stockDelta,status:'completed'},site);
+    salt:{task,site,...extra},...(extra.found&&{notable:6}),stockDelta,status:'completed'},site);
 }
 function attempt(w,map,task,chance){
   const count=++w.salt.tried[task];
   return quirk({id:map.seed},'salt:'+task+':'+count+':'+today(w))*100<chance;
 }
 const canSearch=(a,w)=>a.saltSearch?.day!==today(w)||a.saltSearch.count<w.saltPlan.searches;
-function search(a,{world:w,map},emit,task,foraging=false){
+function search(a,{world:w,map},emit,task,method='scouting'){
   const s=w.salt,p=w.saltPlan,first=task==='scout',key=first?'spring':'seam',site=first?FELL:SEAM;
   if(s[key]||!canSearch(a,w)||!atSite(a,place(map,site)))return;
   if(a.saltSearch?.day!==today(w))a.saltSearch={day:today(w),count:0};
   a.saltSearch.count++;
+  if(first){
+    const searches=s.springSearches??={};
+    searches[method]=(searches[method]??0)+1;
+  }
   const found=attempt(w,map,task,first?p.springChance:p.seamChance) && (!first||!!revealSite(map,SPRING));
   if(found){
-    s[key]={minute:w.minute,by:a.name,id:a.id};
+    s[key]={minute:w.minute,by:a.name,id:a.id,...(first&&{method})};
     if(!first){
       s.remaining=s.deposit=p.deposit;
       place(map,SEAM).name='Rock salt seam';
@@ -69,17 +73,31 @@ function search(a,{world:w,map},emit,task,foraging=false){
     if(first&&!p.prospectAfter)revealSite(map,SEAM);
     (a.observations??={})[key]={minute:w.minute,site:first?SPRING:SEAM};
   }
-  const clue=!foraging&&Number.isInteger(a.outings?.hunt)?'followed deer to a salt lick':'noticed a salt crust';
+  const foraging=method==='foraging';
+  const clue=method==='exploration'?'noticed a white crust on the stones while exploring':
+    !foraging&&Number.isInteger(a.outings?.hunt)?'followed deer to a salt lick':'noticed a salt crust';
   const words=first?(found?clue+' and found a brine spring above the bilberries':'searched the lower fell without finding brine'):
     (found?'found a seam of rock salt in the outcrop above the spring':'tested the rock above the spring and found no salt');
-  if(!foraging||found)report(a,w,emit,task,site,words,{found,foraging});
+  if(method==='scouting'||found)report(a,w,emit,task,site,words,{found,foraging,...(first&&{method})});
+  return found;
 }
 export function noticeBrine(a,state,emit){
   const {world:w}=state;
   if(!w.saltPlan?.enabled||!w.saltPlan.foragers||a.action.target!==FELL||a.child||a.illness)return;
   if(w.salt.spring&&!w.salt.built.house&&atSite(a,place(state.map,FELL))){
     (a.observations??={}).spring??={minute:w.minute,site:SPRING};
-  }else search(a,state,emit,'scout',true);
+  }else search(a,state,emit,'scout','foraging');
+}
+
+// A walk can only reserve the search that a scout could have started at the same
+// decision. An ordinary walk still counts as a pastime if those terms change.
+export function exploreForBrine(a,state,emit){
+  const {world:w}=state,{action}=a;
+  if(action.kind!=='pastime'||action.pastime!=='explore'||action.target!==FELL||action.saltTask!=='scout'||
+    action.phase!=='working'||action.remaining!==0||!Number.isInteger(action.arrived)||
+    !saltActionOpen(action,w)||!available(w,'scout')||a.child||a.illness||!fed(state)||
+    !(w.minute-action.arrived+1>=w.saltPlan.scoutMinutes))return;
+  return search(a,state,emit,'scout','exploration');
 }
 
 function ready(s,p,key){
@@ -139,7 +157,8 @@ export function saltChoices(a,state,add){
   const time=w.minute%DAY;
   if(time<p.start*60||time>=p.end*60||Math.max(a.needs.hunger,a.needs.cold,a.needs.fatigue)>=55||!fed(state))return;
   if(s.seam&&((!s.remaining&&!p.boil)||w.supplies.salt+s.inTransit>=p.target))return;
-  const current=actors.filter(b=>b!==a&&b.action.kind==='salt'&&b.action.remaining>0);
+  const current=actors.filter(b=>b!==a&&b.action.remaining>0&&(b.action.kind==='salt'||
+    (b.action.pastime==='explore'&&b.action.saltTask==='scout'&&saltActionOpen(b.action,w))));
   if(current.length>=p.crew)return;
   const store=storehouseOf(map);
   for(const [task,target] of Object.entries(targets)){
@@ -171,7 +190,7 @@ export function saltActionOpen(action,w){
 }
 export function finishSalt(a,state,emit){
   const {world:w,map}=state,{action}=a,s=w.salt,p=w.saltPlan,task=action.saltTask;
-  if(!s||!saltActionOpen(action,w)||action.phase!=='working'||action.remaining!==0||
+  if(action.kind!=='salt'||!s||!saltActionOpen(action,w)||action.phase!=='working'||action.remaining!==0||
     !atSite(a,place(map,action.target))||a.lastSaltAction===w.minute)return;
   a.lastSaltAction=w.minute;
   if(action.saltLoad){

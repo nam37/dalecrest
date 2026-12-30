@@ -10,6 +10,8 @@ import { weatherAt } from './seasons.mjs';
 import { place, placesOf } from './roads.mjs';
 import { restDay } from './workday.mjs';
 import { shareCustom } from './customs.mjs';
+import { introduce } from './interests.mjs';
+import { notePlace } from './pursuits.mjs';
 
 const DAY = 1440;
 const near = (a, b, reach = 4) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= reach;
@@ -203,6 +205,10 @@ const KINDS = [
   { key: 'gossip', weight: (a, b, x) => fresh(x.world, a, b).length ? 12 : 0, run(a, b, x) {
     const item = fresh(x.world, a, b).sort((p, q) => q.weight - p.weight)[0];
     item.heard.push(b.id);
+    if (item.walk && x.world.interests && x.world.explorationEnabled !== false) {
+      const site = place(x.state.map, item.walk);
+      if (site) introduce(b, 'explore', x.minute, a.name + ' told me about a walk to ' + site.name + '.');
+    }
     if (item.that && item.who.includes(b.id)) item.toldSubjectBy = a.id;
     const slip = item.slip != null && book(x.world).matters[item.slip];
     if (slip && b.id === slip.owner) {
@@ -222,10 +228,11 @@ const KINDS = [
       if (account.startsWith(a.name + ' ')) account = (a.sex === 'm' ? 'he' : 'she') + account.slice(a.name.length);
     }
     told(x.state, x.emit, { text: a.name + ' told ' + b.name + (item.that ? ' that ' : ' how ') + account + '.', ids: [a.id, b.id], kind: 'gossip', notable: 2, thread: item.slip ?? subjectMatter ?? item.thread, details: { storyId: item.id, toldBy: a.id, learnedBy: b.id } });
+    if (item.walk) notePlace(b, x.world, item.walk, a.id);
     item.told = (item.told || 0) + 1;
     // A subject within earshot can react to the teller.
     const subject = item.who.map(id => byId(x.state, id)).find(s => s && s !== a && s !== b);
-    if (subject && near(subject, a) && subject.action.kind !== 'rest' && item.weight >= 2 && chance(x.world, 0.2) && !feels(subject, 'sore', x.minute, a)) {
+    if (!item.walk && subject && near(subject, a) && subject.action.kind !== 'rest' && item.weight >= 2 && chance(x.world, 0.2) && !feels(subject, 'sore', x.minute, a)) {
       feel(subject, 'sore', x.minute, 12, first(a) + ' carrying tales about me', a);
       bond(x.state, subject, a, -3, { back: 0, text: a.name + ' has been telling the village my business.' });
     }

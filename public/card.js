@@ -34,6 +34,8 @@ const whys = {
   'learned something new': 'They have heard something new.',
   'something has come up': 'Something has come up that concerns them.',
   'two urgent needs': 'Two needs are pressing at once.',
+  'a meal is pressing': 'They are hungry enough to stop and consider a meal.',
+  'time for a personal plan': 'They have time to consider a plan of their own.',
   'low stamina before another shift': 'They had little strength left to take on another shift.',
   'low morale before another shift': 'Low spirits gave them reason to reconsider another shift.',
 };
@@ -62,7 +64,7 @@ export function choiceExplanation(activity, names = {}) {
   const { waited, visitChange } = activity.basis || {};
   const move = visitChangeText(visitChange, names);
   const followed = move && activity.kind === 'social' && activity.friendId === visitChange.friendId && activity.target === visitChange.to;
-  const reason = followed ? move : [move, activity.reason].filter(Boolean).join(' ');
+  const reason = activity.walkEvidence || (followed ? move : [move, activity.reason].filter(Boolean).join(' '));
   if (!waited) return reason;
   return (reason + ' Took ' + waited + ' village ' + (waited === 1 ? 'minute' : 'minutes') + ' to decide.').trim();
 }
@@ -71,21 +73,48 @@ export function choiceExplanation(activity, names = {}) {
 export function doing(actor, names = {}) {
   const activity = actor.action, at = names[activity.target]?.name || activity.target;
   if (activity.kind === 'waiting') return 'Deciding what to do next';
-  return activity.phase === 'travelling' ? 'Walking to ' + at : activity.label;
+  if (activity.pastime === 'explore' && activity.phase === 'travelling') return 'Walking to ' + placeReference({ name: activity.destination ?? at });
+  return activity.phase === 'travelling' ? 'Walking to ' + at : activityLabel(activity);
 }
 
 const when = (minute, now) => formatDate(minute, dateOf(minute).year !== dateOf(now).year ? 'full' : 'day') + ' at ' + formatTime(minute, '12h');
 const chip = (kind, text) => el('span', 'basis basis-' + kind, text);
 
+// Both the map pane and the permanent record show the same public trail.
+// The quoted question is the selected option, never a private reflection.
+export function pursuitRows(pursuit, dated, limit = Infinity) {
+  const rows = [];
+  if (pursuit.purpose) {
+    const heading = el('p', 'goal');
+    const stage = { active: 'In progress', paused: 'Set aside', finished: 'Finished', abandoned: 'Let go' }[pursuit.status];
+    const visits = pursuit.visits === 1 ? 'One visit' : pursuit.visits + ' visits';
+    heading.append(el('strong', '', '“' + pursuit.purpose + '”'), el('br'),
+      el('span', 'reason', [stage, pursuit.visits ? visits : ''].filter(Boolean).join(' · ')));
+    rows.push(heading);
+  }
+  for (const { minute, text } of pursuit.history.slice(0, limit)) {
+    const row = el('p', 'goal');
+    row.append(dated(minute), el('br'), text);
+    rows.push(row);
+  }
+  return rows;
+}
+
 // Most activity labels already begin with a participle. Requests and ballots are worded as menu commands.
 const participles = { Ask: 'asking', Tell: 'telling', Promise: 'promising', Keep: 'keeping', Set: 'setting',
-  Support: 'supporting', Oppose: 'opposing', Abstain: 'abstaining' };
+  Support: 'supporting', Oppose: 'opposing', Abstain: 'abstaining', Share: 'sharing', Let: 'letting', Show: 'showing' };
+function activityLabel(a) {
+  if (!['tellWalk', 'askWalk', 'answerWalk', 'passWalk'].includes(a.verb)) return a.label;
+  const phrase = activityPhrase(a.label);
+  return phrase ? phrase[0].toUpperCase() + phrase.slice(1) : a.label;
+}
 function activityPhrase(label = '') {
   const words = /^(\w+)\b(.*)$/.exec(label.trim().replace(/[.!?]+$/, ''));
   if (!words) return '';
   const verb = /ing$/i.test(words[1]) ? words[1].toLowerCase() : participles[words[1]];
   if (!verb) return '';
   return (verb + words[2]).replace(/\bmy\b/g, 'their').replace(/\bme\b/g, 'them').replace(/\bI\b/g, 'they')
+    .replace(/\bmyself\b/g, 'themselves')
     .replace('aside and decide about it later', 'aside for later');
 }
 
@@ -126,6 +155,7 @@ export function residentCaption(actor, names = {}, events = []) {
   if (a.kind !== 'waiting' && !a.basis && recorded == null) why = a.reason || '';
   if (a.skillGoal) why = 'Practice goal · ' + a.skillGoal;
   if (a.skillEvidence) why = a.skillEvidence;
+  if (a.walkEvidence) why = a.walkEvidence;
   return { line, why };
 }
 
@@ -143,7 +173,7 @@ export function residentCard(actor, { names = {}, minute = 0, others = [], pets 
   const what = el('div', 'map-card-part');
   const where = at ? (inside ? 'Indoors at ' : 'At ') + at : 'Out in the parish';
   what.append(el('div', 'eyebrow', travelling ? 'On the way' : where), el('strong', 'activity', doing(actor, names)));
-  if (travelling) what.append(el('p', 'reason', 'On arrival · ' + a.label));
+  if (travelling) what.append(el('p', 'reason', 'On arrival · ' + activityLabel(a)));
   if (actor.writing) what.append(el('p', 'reason',
     (actor.writing.complete ? 'Can write their name' : 'Letters practised') + ' · ' + actor.writing.letters));
   card.append(head);

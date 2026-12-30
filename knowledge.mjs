@@ -40,7 +40,8 @@ export const knowledgeSchema = `
     FROM dalecrest.observations src
     JOIN dalecrest.goal_versions gv ON gv.actor_id = src.actor_id AND (src.actor_id || ':' || src.seq) = ANY (gv.basis)
     JOIN dalecrest.decision_traces t ON t.actor_id = gv.actor_id AND (gv.actor_id || ':' || gv.goal_id || ':' || gv.version) = ANY (t.goal_keys)
-    LEFT JOIN dalecrest.events e ON e.outcome->>'traceId' = t.id::text
+      AND (gv.focus IS DISTINCT FROM 'personal' OR (src.actor_id || ':' || src.seq) = ANY (t.observation_keys))
+    LEFT JOIN dalecrest.events e ON coalesce(e.outcome->>'traceId', e.outcome->>'actionTraceId') = t.id::text
     LEFT JOIN dalecrest.observations w ON w.event_id = e.id;
 `;
 
@@ -69,12 +70,27 @@ export async function writeObservations(db, actors, chronicle = []) {
     ON CONFLICT (actor_id, seq) DO NOTHING`, [JSON.stringify(rows)]);
 }
 
+// Read through the resident/sequence primary key. A bounded scan keeps a
+// busy resident's entire history out of the clock lock and the model input.
+export async function personalArchive(db, actor, minute) {
+  const { rows } = await db.query(`SELECT seq AS id, minute::int AS minute, kind, text,
+      actor_ids AS "actorIds", place, importance, source, details->>'happening' AS happening,
+      details->>'toldBy' AS "toldBy"
+    FROM (SELECT * FROM dalecrest.observations
+      WHERE actor_id=$1 AND minute <= $2 ORDER BY seq DESC LIMIT 240) AS mine
+    WHERE kind IN ('life','fieldnote') OR details->>'happening' IN
+      ('pastime','gift','knack','performance','lesson','walkStory','thanks','peace')
+    ORDER BY seq DESC LIMIT 16`, [actor.id, minute]);
+  return rows;
+}
+
 // Stores every goal version the engine has changed since it was last stored, and marks it stored.
 // Call before the residents are saved, so the marks are saved with them.
 export async function writeGoals(db, actors) {
   const rows = [];
   for (const actor of actors) {
-    for (const g of [...(actor.goalBook || []), ...(actor.goalHistory || [])]) {
+    const personal = actor.agency?.pursuit ? [...(actor.agency.versions ?? []), actor.agency.pursuit] : [];
+    for (const g of [...(actor.goalBook || []), ...(actor.goalHistory || []), ...personal]) {
       if (g.stored) continue;
       rows.push({ actor_id: actor.id, goal_id: g.id, version: g.version, kind: g.kind, text: g.text, focus: g.focus ?? null,
         about: g.about ?? null, condition: g.condition ?? null, status: g.status, since_minute: g.since, settled_minute: g.settled ?? null,

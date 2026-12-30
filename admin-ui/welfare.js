@@ -147,6 +147,44 @@ function housing({ housing: h, history, arrival }) {
       : 'No recorded move-ins to estimate a wait.'));
 }
 
+function weeklyComparison(weeks) {
+  const node = byId('weeks');
+  node.replaceChildren();
+  if (!weeks?.some(w => w.known)) {
+    node.append(el('p', 'The first comparison will appear after a village day with recorded opportunities ends.'));
+    return;
+  }
+  const field = (label, value) => [label, ...weeks.map(w => w.known ? value(w) : '—')];
+  const scroll = el('div', null, 'table-scroll');
+  const span = w => w.days ? w.first + ' – ' + w.last : 'No records';
+  scroll.append(table('Time of their own', ['Village days', ...weeks.map(span)], [
+    field('Choices measured', w => w.known + ' / ' + w.fresh),
+    field('Interest available', w => w.available),
+    field('Time with an offer', w => score(w.opportunity) + ' min'),
+    field('Time on interests', w => score(w.interests) + ' min'),
+    field('Excluding exploration', w => score(w.otherInterests) + ' min'),
+    field('Leisure & visits', w => score(w.company) + ' min'),
+    field('Took up an interest', w => w.participants + ' / ' + w.people),
+    field('Checks & requests', w => decimal(w.supply)),
+    field('Waiting to decide', w => decimal(w.wait) + ' min'),
+    field('Walks completed', w => w.walks),
+    field('Following a plan', w => w.follow),
+    field('Turned back', w => w.interrupted),
+    field('Explored on 2+ days', w => w.returned),
+    field('Revisited a place', w => w.samePlace),
+    field('Kept up one plan', w => w.repeatPlan),
+    field('Stamina / morale', w => score(w.stamina) + ' / ' + score(w.morale)),
+    field('Broken promises', w => w.broken),
+    field('Dawns recorded', w => w.dawns + ' / 7'),
+    field('Hungry adult mornings', w => w.hungry),
+    field('Hunger lasting 2+ hours', w => w.monitoredDays ? w.longHunger + ' (' + w.monitoredDays + '/7 days)' : '—'),
+    field('Missed breakfasts', w => w.missed)
+  ]));
+  node.append(scroll, el('p', 'The last two weeks exclude today. Minutes and checks are per resident per day with a measured choice. Time with an offer counts up to an hour after a suitable interest was offered. Time spent includes travel, up to three hours per choice. The two estimates can overlap.'),
+    el('p', 'Revisits and plans count residents who completed a walk to the same place or followed one plan on different days. Checks and requests include inspections, reviews and reports.'),
+    el('p', 'A hungry spell counts once when an adult spends two hours in a row at hunger 85 or above. Only fully observed days count. A dash means there are no readings.'));
+}
+
 const views = {
   reserves: { title: 'Reserves', labels: { ready: 'Ready', shared: 'Shared', larders: 'Larders' },
     note: 'Days of food at dawn. Ready food includes shared stores and private larders. Unprepared ingredients still need labour and fuel.' },
@@ -233,6 +271,7 @@ export function welfarePanel(api, signOut) {
         text('date', 'Day ' + data.day + ' · ' + data.date);
         text('updated', 'Checked ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
         overview(data);
+        weeklyComparison(data.history.weeks);
         forecast(data);
         housing(data);
         arrivals(data);
@@ -259,7 +298,7 @@ export function welfarePanel(api, signOut) {
       view = 'reserves';
       byId('content').hidden = true;
       byId('content').querySelectorAll('details').forEach(item => { item.open = false; });
-      for (const id of ['date', 'updated', 'message', 'stats', 'notices', 'chart', 'data', 'period', 'note',
+      for (const id of ['date', 'updated', 'message', 'stats', 'notices', 'chart', 'data', 'weeks', 'period', 'note',
         'horizon', 'forecast', 'trials', 'inputs', 'hall', 'housing', 'gate', 'checks', 'trade']) byId(id).replaceChildren();
     },
   };

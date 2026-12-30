@@ -1,6 +1,8 @@
 import { remember } from './civic.mjs';
 import { villageTime } from './calendar.mjs';
-import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen } from './request-review.mjs';
+import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen, reviewUpdate } from './request-review.mjs';
+import { agencyLevel } from './agency-mode.mjs';
+import { knownStores } from './observations.mjs';
 import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
 import { BREAD_LOW, storeFact } from './storehouse.mjs';
@@ -46,7 +48,7 @@ export function noteWork(actor, world, text, delta) {
   const produced = Object.fromEntries(Object.entries(delta).filter(([item, change]) => supplies[item] && change > 0));
   const fact = firsthand(actor, 'work', world.minute, text + count,
     { stock, produced, ...(actor.action.commitmentId && { requestId: actor.action.commitmentId }) });
-  noticeForRequests(actor, fact, world.minute, null, actor.action.basis?.trace);
+  noticeForRequests(actor, fact, world.minute, null, actor.action.basis?.trace, agencyLevel(world));
   actor.observations ??= {};
   actor.observations.lastWork = fact;
 }
@@ -65,9 +67,10 @@ function knownFacts(actor) {
 
 const newest = (own, reported) => !own || (reported && reported.minute > own.minute) ? reported : own;
 
-export { knownStores } from './observations.mjs';
+export { knownStores };
 
-export function socialContext(actor, minute, menu) {
+export function socialContext(actor, minute, menu, world) {
+  const quiet = agencyLevel(world);
   // Retain every witness chain in the resident record. A busy resident needs
   // the reports behind today's choices and fresh news, not weeks of old stock
   // counts on every errand. Include explicit evidence for a late confirmation.
@@ -78,9 +81,11 @@ export function socialContext(actor, minute, menu) {
     (minute - heardAt <= 180 && minute - fact.minute <= 1440)).map(({ fact, from, heardAt }) => ({
     account: fact.text, witnessedBy: fact.observer, observed: villageTime(fact.minute), toldBy: from, heard: villageTime(heardAt)
   }));
-  const requests = Object.values(actor.helpBook || {}).filter(r => minute <= r.due).map(r => {
-    const news = currentUpdate(actor, r);
+  const requests = Object.values(actor.helpBook || {}).filter(r => minute <= r.due &&
+    (!quiet || requestIsOpen(r) || r.proof || r.confirmation || r.answeredAt > (actor.decidedAt ?? -1))).map(r => {
+    const news = reviewUpdate(actor, r, minute, quiet);
     return { requester: r.asker, helper: r.helper, terms: r.terms, status: r.status, due: villageTime(r.due),
+      ...(r.obstacle && { obstacle: r.obstacle }),
       ...(r.helperId === actor.id && r.status === 'accepted' && { minutesLeftToFinish: r.due - minute }),
       standing: standingWith(actor, r.askerId === actor.id ? r.helperId : r.askerId),
       ...(news && { reasonToReconsider: {
@@ -180,10 +185,54 @@ export function repairConversationChoices(actor, state, menu) {
   }
 }
 
+// A miller already sees whether there is barley for a shift. Only the
+// people actually present for the reply learn why the work must wait.
+function obstacle(actor, request, world) {
+  if (actor.trade === 'mill' && request.job === 'mill' && world.supplies.grain < breadJobs.mill.takes.grain) {
+    return 'there is too little barley to grind';
+  }
+  if (actor.trade === 'bake' && request.job === 'bake') {
+    const seen = knownStores(actor);
+    if (seen && world.minute - seen.minute <= 360 && seen.flour < breadJobs.bake.takes.flour) {
+      return 'the last oven count showed too little flour';
+    }
+  }
+}
+
+function recentlyAsked(actor, item, fact, minute) {
+  const prior = actor.observations?.lastAppeal?.[item];
+  if (!prior || minute - prior.minute >= 1440) return false;
+  const material = item === 'flour' ? 'grain' : item === 'bread' ? 'flour' : null;
+  const work = newest(actor.observations?.lastWork, actor.reports?.work?.fact);
+  if (work?.minute > prior.minute && (work.produced?.[item] || work.produced?.[material])) return false;
+  if (material === 'grain' && actor.observations?.grain?.minute > prior.minute &&
+      actor.observations.grain.grain >= breadJobs.mill.takes.grain) return false;
+  if (material === 'flour' && knownStores(actor)?.minute > prior.minute &&
+      knownStores(actor).flour >= breadJobs.bake.takes.flour) return false;
+  const count = fact.topic === 'oven' ? fact[item] : fact.stock?.[item];
+  return prior.count === count && (prior.blocked || minute - prior.minute < 360);
+}
+
+// After passing on an ordinary count or work report, leave the next telling
+// to the listener. Direct obligations still need to reach the right person.
+function needsReport(fact, recipient, requests) {
+  // Older receipts have the requester and worker in the request id.
+  if (fact.kept && (fact.forId ? recipient === fact.forId :
+    fact.requestId?.startsWith(recipient + '-' + fact.observerId + '-'))) return true;
+  return requests.some(r => requestIsOpen(r) && (r.askerId === recipient || r.helperId === recipient) &&
+    ((fact.requestId && r.id === fact.requestId) || fact.produced?.[r.item] > 0 || fact.stock?.[r.item] != null ||
+      (fact.topic === 'oven' && fact[r.item] != null)));
+}
+
 // Visiting a more distant neighbour is possible. Delivery is checked in person at the destination.
 export function conversationChoices(actor, state, menu) {
   const { actors, world, map } = state;
+  const quiet = agencyLevel(world);
   const facts = knownFacts(actor).sort((a, b) => b.minute - a.minute);
+  // markSpoken only records a delivered conversation. A missed meeting
+  // leaves the report available. A new reading gets its own opportunity.
+  const delivered = quiet && new Set(facts.filter(f => ['work', 'store', 'oven'].includes(f.topic) &&
+    Object.values(actor.told ?? {}).some(t => t[f.topic] === f.id)).map(f => f.id));
   // Yesterday's low count can be old news by now. A fresh request needs
   // evidence from the last day. Keep reports, replies and promises intact.
   const shortages = facts.filter(fact => world.minute - fact.minute <= 1440).flatMap(fact => Object.entries(supplies).filter(([item, spec]) =>
@@ -200,6 +249,13 @@ export function conversationChoices(actor, state, menu) {
     }
     for (const fact of facts) {
       const report = actor.reports?.[fact.topic];
+      const relevant = quiet && needsReport(fact, other.id, requests);
+      if (!relevant && delivered && delivered.has(fact.id)) continue;
+      if (!relevant && quiet && fact.topic === 'oven') {
+        const last = actor.observations?.ovenNews?.[other.id];
+        if (world.minute - fact.minute > 1440 || (!nearby && !['bake', 'mill', 'cut'].includes(other.trade)) ||
+            (last && last.flour === fact.flour && last.wood === fact.wood && world.minute - last.minute < 1440)) continue;
+      }
       if (fact.patch && (!nearby || knownWildPatch(other, fact.patch))) continue;
       if (fact.fishingBank && (!nearby || knownEastFishingBank(other))) continue;
       if (fact.observerId === other.id || (report?.fact.id === fact.id && report.fromId === other.id) ||
@@ -218,6 +274,8 @@ export function conversationChoices(actor, state, menu) {
       { fact: receipt.proof }, receipt.proof.id);
     for (const { fact, item, spec } of shortages) {
       if ((!nearby && other.trade !== spec.job) || (tradeOnly.has(spec.job) && other.trade !== spec.job)) continue;
+      if (quiet && ((tradeOnly.has(spec.job) && actor.trade === spec.job && obstacle(actor, spec, world)) ||
+          recentlyAsked(actor, item, fact, world.minute))) continue;
       if (requests.some(r => r.askerId === actor.id && r.item === item && requestIsOpen(r)) ||
           requests.some(r => r.askerId === other.id && r.helperId === actor.id && r.item === item && requestIsOpen(r)) ||
           actor.askedAbout?.[other.id]?.[item] === fact.id) continue;
@@ -227,6 +285,11 @@ export function conversationChoices(actor, state, menu) {
         (item === 'bread' ? '' : fact.topic === 'oven' ? ' for the oven' : ' for the village'), { item, fact, offeredSupply }, offerId);
     }
     for (const r of requests.filter(r => !r.site && r.job !== cobblerJob && r.helperId === actor.id && r.askerId === other.id && r.status === 'asked')) {
+      const blocked = quiet && obstacle(actor, r, world);
+      if (blocked) {
+        offer('decline', 'Explain to ' + other.name + ' that ' + blocked, { requestId: r.id, obstacle: blocked }, r.id);
+        continue;
+      }
       for (const verb of ['accept', 'decline']) {
         offer(verb, (verb === 'accept' ? 'Promise ' : 'Tell ') + other.name +
           (verb === 'accept' ? ' to ' : ' I decline to ') + r.terms,
@@ -234,7 +297,7 @@ export function conversationChoices(actor, state, menu) {
       }
     }
     for (const r of requests.filter(r => r.askerId === actor.id && r.helperId === other.id)) {
-      const update = currentUpdate(actor, r);
+      const update = reviewUpdate(actor, r, world.minute, quiet);
       if (!update || r.reviewedFact === update.factId) continue;
       const key = [r.id, r.status, update.factId].join(':');
       const review = { requestId: r.id, requestStatus: r.status, update };
@@ -270,7 +333,7 @@ function learn(actor, minute, why) {
   }
 }
 
-function receive(actor, speaker, fact, minute) {
+function receive(actor, speaker, fact, minute, world) {
   if (fact.observerId === actor.id) return;
   if (fact.kept && fact.topic === 'work') {
     const active = actor.helpBook?.[fact.requestId];
@@ -286,12 +349,14 @@ function receive(actor, speaker, fact, minute) {
       learn(actor, minute, 'learned that ' + r.helper + ' had completed the promised work');
     }
   }
-  noticeForRequests(actor, fact, minute, speaker.name, speaker.action.basis?.trace);
+  noticeForRequests(actor, fact, minute, speaker.name, speaker.action.basis?.trace, agencyLevel(world));
   const prior = actor.reports?.[fact.topic];
   if (prior && prior.fact.minute >= fact.minute) return;
+  const known = fact.topic === 'oven' && knownStores(actor);
   actor.reports ??= {};
   actor.reports[fact.topic] = { fact, from: speaker.name, fromId: speaker.id, heardAt: minute };
-  learn(actor, minute, 'heard news from ' + speaker.name);
+  if (!(agencyLevel(world) && known && known.flour === fact.flour && known.wood === fact.wood))
+    learn(actor, minute, 'heard news from ' + speaker.name);
 }
 
 function saveRequest(actor, request) {
@@ -367,7 +432,10 @@ export function finishConversation(actor, state, emit) {
   }
   let text, agreement;
   if (fact) {
-    receive(other, actor, fact, minute);
+    receive(other, actor, fact, minute, world);
+    if (agencyLevel(world) && fact.topic === 'oven') {
+      ((actor.observations ??= {}).ovenNews ??= {})[other.id] = { minute, flour: fact.flour, wood: fact.wood };
+    }
     markSpoken(actor, other, 'told', fact.topic, fact.id);
   }
   if (verb === 'share') {
@@ -427,6 +495,9 @@ export function finishConversation(actor, state, emit) {
     world.helpRequests ??= {};
     world.helpRequests[id] = agreement;
     markSpoken(actor, other, 'askedAbout', item, fact.id);
+    if (agencyLevel(world)) {
+      ((actor.observations ??= {}).lastAppeal ??= {})[item] = { minute, count: agreement.basedOn.count };
+    }
     text = actor.name + ' told ' + other.name + ' about the ' + item + ' reserve and asked for help to ' +
       agreement.terms + ' by ' + villageTime(agreement.due) + '.';
   } else {
@@ -442,14 +513,24 @@ export function finishConversation(actor, state, emit) {
     if (isCraftOrder(request) && craftCustomer(state, actor, request) !== other) {
       return missedConversation(actor, minute, emit, 'that order was no longer needed');
     }
+    const blocked = agencyLevel(world) && obstacle(actor, request, world);
+    if ((actor.action.obstacle && blocked !== actor.action.obstacle) || (blocked && verb === 'accept')) {
+      return missedConversation(actor, minute, emit, 'the supply situation had changed');
+    }
     request.status = verb === 'accept' ? 'accepted' : 'declined';
+    if (agencyLevel(world)) request.answeredAt = minute;
     agreement = request;
     if (verb === 'accept') rely(other, actor.id, 2, minute, actor.name + ' promised to ' + request.terms + '.');
+    else if (blocked) {
+      request.obstacle = blocked;
+      ((other.observations ??= {}).lastAppeal ??= {})[request.item] = { minute, count: request.basedOn?.count, blocked };
+    }
     else {
       rely(other, actor.id, -3, minute, actor.name + ' declined to ' + request.terms + '.');
       warm(other, actor.id, -1.5, minute);
     }
-    text = actor.name + (verb === 'accept' ? ' promised ' : ' declined ') + 'to ' +
+    text = blocked ? actor.name + ' explained to ' + other.name + ' why the work must wait. ' +
+      blocked[0].toUpperCase() + blocked.slice(1) + '.' : actor.name + (verb === 'accept' ? ' promised ' : ' declined ') + 'to ' +
       agreement.terms + ' for ' + other.name + ' by ' + villageTime(agreement.due) + '.';
   }
   if (agreement) {
@@ -494,6 +575,7 @@ export function settleHelp(actor, { world, actors }, delta, emit) {
   if (!completed) return;
   r.status = 'kept';
   actor.observations.lastWork.kept = true;
+  if (agencyLevel(world)) actor.observations.lastWork.forId = r.askerId;
   saveRequest(actor, r);
   actor.helpBook[r.id].proof = actor.observations.lastWork;
   if (customer) {

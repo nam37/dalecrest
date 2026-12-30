@@ -31,6 +31,14 @@ After sign-in, `/admin/` opens Village Welfare. Both monitors and operators can 
 
 The authenticated `GET /admin/api/welfare` runs through the catalog helper in a repeatable-read, read-only transaction. The panel shares a snapshot for up to 60 real seconds. There are no intervention endpoints or background decisions. The report uses the village date shown at the top, including a partial current day.
 
+Open **Daily life → Time of their own** for a [Personal Agency](personal-agency.md) comparison of the last two seven-day periods, excluding today. “Choices measured” gives coverage among fresh decisions. Blank weeks predate measurement or lack data. The panel reads the offer and the activity actually chosen, so fishing for pleasure still counts as interest time if it brings home supper. “Excluding exploration” shows what happened to other interests.
+
+Walks count on completion. The panel separately counts residents who explored on different days, revisited a particular place or followed the same version of a plan on different days within the week. Someone who returned to the river to ask a new question can count as a repeat visitor without repeating a plan. No private notes, goals, prompts or memory contents are returned.
+
+Minutes and the rate of checks, requests and reports use resident-days with a recorded choice. An offer is a chance to spend time on an interest, estimated from the following activity up to 60 minutes. Time spent uses the recorded activity duration, including travel, up to three hours. The estimates overlap. Food and promise counts cover the week, and the dawn count shows how many mornings have food readings.
+
+**Hunger lasting 2+ hours** catches shortages between dawns. One episode counts when a resident first reaches 120 consecutive village minutes at hunger 85 or above. It belongs to the day the two hours elapsed. Hunger must fall below 85 before another episode can count for that person. Only fully observed days contribute to the weekly count. Missing minutes break the streak. The private counter keeps today and the previous 14 days, works with Personal Agency off and cannot trigger a decision.
+
 | Reading | How to interpret it |
 |---|---|
 | Ready food | Days for the current adults and eating children, including household larders. The unprepared estimate needs labour, fuel and time. Under two days raises a warning and under one day needs attention. |

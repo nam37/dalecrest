@@ -9,11 +9,15 @@
 
 ## State of the plan
 
-**Reviewed 18 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
+**Live pilot · [7G. Personal Agency](#7g-personal-agency).** Give residents lives of their own. Keeping everyone fed should leave them time to wonder, make things, care for one another and change their minds. The [Exploration pilot](personal-agency.md) follows what becomes of a resident’s idea over 90 village days.
+
+**Reviewed 30 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
 
 **Admin priority · [6b. Village welfare](#stage-6b-village-welfare).** Make food, housing and daily life the first things an operator can check. The read-only preview keeps the existing tools under Reports.
 
 **Under way · [7E. Interests, skills and invention](#7e-interests-skills-and-invention).** Let residents choose what they want to learn, use their skills to make something of their own and pass it on. The first pilot lets a piper invite neighbours to dance.
+
+**Live pilot · [7F. Exploration](#7f-exploration).** Residents can explore for pleasure. The [paired simulations](exploration-study.md) follow their walks, discoveries and decisions about salt production.
 
 | Stage | State | Done | Under way | Not begun |
 | --- | --- | ---: | ---: | ---: |
@@ -36,11 +40,11 @@
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
 | 6b. Village welfare | Read-only panel in preview | 5 | 0 | 1 |
-| 7. A living village culture (A–E) | Customs, learning and the piper pilot under way | 8 | 6 | 9 |
+| 7. A living village culture (A–G) | Exploration and Personal Agency in a live pilot | 21 | 7 | 9 |
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built, Salmon Fair and Saltworks configurable in administration | 1 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 106 | 21 | 34 |
+| All stages | | 119 | 22 | 34 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -121,7 +125,7 @@ The map and the walking view are sound and draw the same data. What is missing i
 3. **Ask a model when there is a choice to make.** Routine follows an instruction a model already gave. A real tradeoff gets a fresh decision.
 4. **Keep three kinds of knowledge apart.** What the world holds, what each resident knows and what the chronicle can verify are different records, and the plan never lets one stand in for another.
 5. **Record how each activity came about.** Fresh choice, standing instruction or a wait. A viewer and an operator can both tell which.
-6. **Pressure before complexity.** A mind needs something to weigh. Add one real need and prove a story on it before adding systems.
+6. **Leave room for a life.** Residents need food, warmth and rest. They also need time they can spend as they please. Curiosity, affection, pride and the pleasure of doing something can sustain a story through a season of plenty.
 7. **Everything notable has an address.** A resident, a promise, an event and a day can each be linked to and returned to.
 
 ## The stages
@@ -726,7 +730,7 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 - [x] **Check daily life.** Review thirty village days of meals, spoilage, housing outcomes, stamina, morale and time for company, interests, creative work and celebrations. Identify gaps in the record.
 - [ ] **Verify after rollout.** Compare a dawn count, the next arrival check and a cottage move with the village record. Review alert frequency through winter before considering any controls.
 
-### Stage 7. A living village culture (A–E)
+### Stage 7. A living village culture (A–G)
 
 **Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
@@ -827,6 +831,56 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 
 **Available in administration.** The [Buildings editor](building-upgrades.md) lets operators create and test branches for mills, ovens and the carpenter’s workshop. Residents raise proposals, vote and supply the labour and timber. The [study of 30 villages](building-study.md) covers adoption and survival.
 
+#### 7F. Exploration
+
+**Pilot · 30 December 2026 · M.** A resident can spend a free hour exploring the coppice, the riverbank or the Lower fell. The walk can become a favourite pastime even when the resident comes home empty-handed.
+
+**[Paired trials](exploration-study.md).** In one winter simulation, a recent hunt gave Henry Greenway a choice between whittling and exploring. He walked to the Lower fell and found brine on day 52. His village finished a boiling house on day 86 and found rock salt on day 87. Track the live results separately.
+
+**Live baseline.** In the 43 village days from 7 December 1312 to 19 January 1313, nobody searched the Lower fell. Across 24 of those days, 18 residents made 2,147 choices with salt scouting on the menu. They chose something else every time. In the seven village days ending on 24 January at 06:34, they passed on all 216 offers. The village still had zero searches. Foragers visit for bilberries only from July to September. The [earlier salt trials](salt-study.md) used local decision rules, so they tell us little about what the live residents will choose.
+
+**Implementation plan**
+
+1. [x] **Let curiosity take hold.** A restless disposition, a woodland ramble, a hunt or a story heard from a neighbour can suggest a first outing. Keep each resident’s four starting interests intact. Let them take up Exploration or pass it by. Record completed walks in the [seven-day interest history](../engine/interests.mjs). Voluntary returns on different days can strengthen the interest. It can also fade.
+2. [x] **Offer a walk with a destination.** Use one of the two [pastime choices](../engine/pastimes.mjs). Suggest unfamiliar ground at the wood’s edge, riverbank or Lower fell, or a return to a remembered place. Give the Decisions API the resident’s own observations and interests, with no hint of undiscovered salt. Check needs, promises, weather, daylight and time to walk there and back. A winter walk can happen outside berry season.
+3. [x] **Check for brine on the fell.** An explorer who reaches the Lower fell and spends the required time there can use the existing [Saltworks search](../engine/salt.mjs) once. Respect the scouting switch, food and crew limits, and published chance of finding brine (currently 12%). Exploration, scouting and foraging share the existing limit of one search per resident per day. Only a successful search reveals the spring to its witness. Residents still decide whether to propose a boiling house, prospect after boiling four measures and put a mine to the vote if they find a seam. See [Stage 8B.2](#8b2-salt-discovery-extraction-and-production).
+4. [x] **Follow the explorer.** Show the destination on Watching cards and completed outings under the resident’s interests. Let a climb cost stamina and a good walk lift morale even without a find. Remember where each person went and what they saw. Neighbours and Robin can learn through a sourced account. Keep a report distinct from seeing the spring firsthand.
+5. [x] **Test the journeys.** Run paired 30-day trials from the same winter and summer saves with Exploration off and on. Keep Saltworks settings fixed. Test a cancelled walk, a closed Saltworks plan, a failed search, a find, two simultaneous arrivals and a reload. Verify that only completed walks earn interest credit, that all discovery routes share the daily limit and that the village records the first find once.
+
+**Live review.** Over 30 village days, count feasible outings, offers shown, choices, arrivals, completed searches and returns on later days. Link each attempt to the chosen activity and record its outcome, including misses. In Saltworks → Village records, show who first found brine, when and whether they were exploring, scouting or picking berries. If the spring was already known at the start, use a saved village from before the find to test discovery. Compare missed meals and promises, stamina, morale, decision waits and token use with the preceding 30 days.
+
+**Done when** a controlled test traces an outing from its original spark to a remembered place and proves that a qualifying visit can reveal brine. Record the live results separately. If nobody goes or nobody finds salt, report that outcome. A discovery has no deadline.
+
+**Later, if residents keep exploring.** Let willing companions plan expeditions and learn tracking, navigation and cartography. Residents might share fishing spots, medicinal plants, ore deposits, ruins or favourite views. Their accounts could become folklore, guide a moot proposal for a path or bridge, or lead to a neighbouring settlement and trade.
+
+#### 7G. Personal Agency
+
+**Pilot · 30 December 2026 · L.** A resident should wake up with something of their own to look forward to. They might want to know where a trail leads, make a better gift, mend a friendship or spend a quiet afternoon somewhere they love. They can pursue an idea for weeks, put it aside or be content with a single afternoon. [Exploration](#7f-exploration) is the first test. A walk has value even in a village that never finds salt.
+
+**Why this matters.** Hugh Fen spent five sittings carving a boxwood comb and gave it to Mabel Ash. That evening he could whittle again. All three memories selected for that choice concerned flour. Two recorded the village’s millers asking each other to grind it a minute apart. Hugh checked the oven. Imagine if he could ask Mabel how the comb felt and use her answer to decide what to carve next.
+
+##### What the pilot changes
+
+1. [x] **Find out who has time of their own.** [Activity and decision records](decision-tracing.md) distinguish a feasible interest, an offer on a menu, a fresh choice and time actually spent. The choice establishes the purpose. Catching supper while fishing for pleasure still counts as a pastime. Leave the purpose unknown where the record is silent.
+2. [x] **Let routine provisioning run quietly.** [Standing instructions](../engine/standing.mjs) let an ordinary meal repeat when it still fits. An urgent meal can interrupt the routine. In [requests](../engine/exchanges.mjs) and [reviews](../engine/request-review.mjs), another count of the same shortage can confirm what a resident knows. A miller can explain why the mill is idle without losing trust. New stock, conflicting evidence, deadlines and a household in need can bring the choice back.
+3. [x] **Let residents choose a pursuit.** The existing [goal review](../goal-reviews.mjs) can add one optional [personal pursuit](../engine/pursuits.mjs) alongside ordinary goals. Store its origin, private purpose, last outcome and reasons to wait. Residents can pass, start, keep, revise, pause, resume, finish or abandon an idea. Changing direction leaves a versioned record. Old saves start with no invented ambition.
+4. [x] **Recall the part of a life that matters now.** A resident’s own [archived observations](../knowledge.mjs) and [recent experiences](../engine/personal-recall.mjs) can replace one redundant memory with a relevant, equally short or shorter one. Keep the witness and date, protect urgent commitments and record the selection. The full archive stays out of the prompt.
+5. [x] **Give the day some direction.** At the first suitable funded choice of a village day, the action model can weigh a plan against work, rest, company and other interests. Stamina informs effort and morale informs ambition. A resident can pass. A plan earns no progress until the resident actually follows it. The [goal model, action model and engine](knowledge-graph.md) retain their separate roles.
+6. [x] **Let an explorer follow a question.** A hunt, a walk or a neighbour’s account can suggest a place to [revisit](../engine/exploration.mjs). Check the route home, daylight, reserves, weather, health and responsibilities. A resident can turn back and try another day. Record what actually happened. [Saltworks](saltworks.md) keeps its search limits and odds. No hidden brine guides a suggestion.
+7. [x] **Give neighbours a reason to talk.** Residents can [share an outing](../engine/walk-stories.mjs), ask a witness about the route, answer, decline or go later. Heard accounts and personal visits are distinct. An interrupted walk, a completed outing or a shared experience can affect wellbeing or relationships once. Ordinary visits and chance encounters continue.
+8. [x] **Make a life easy to follow.** Watching explains the connection between a walk and a chosen question. The resident pane and permanent record show dated visits, changes of mind and interruptions. Private reflections stay private. [Village Welfare](admin-control-panel.md#village-welfare) compares two weeks of opportunity, participation, practical decisions, wellbeing and food safety.
+9. [ ] **Introduce the changes in stages.** Under way. The [offline study](personal-agency.md) covers recorded requests, matched winter and summer villages, a reviewer who always declines and villages where salt cannot be discovered. [Engine tests](../agency.test.mjs) and [database tests](../agency-db.test.mjs) cover interruptions, forgetting, reloads, stale choices, duplicate replies, scarce tokens and switching off. The hosted pilot uses VILLAGE_PERSONAL_AGENCY=1. New installations default to off. Review the first two full weeks of choices, pursuits and welfare before extending this to other interests.
+
+##### How to judge the pilot
+
+**Follow a life.** In the controlled story, a resident goes exploring, chooses to return, breaks off the trip when the children need food and gets another chance after a night and a reload. The original experience has left working memory. A neighbour learns nothing until told. In the [paired trials](personal-agency.md), compare who comes back on different days, who changes direction and who stops. A scripted reviewer can show that a path works. It cannot tell us how many live residents would choose it.
+
+**Count where the time went.** Separate a choice with an interest available from time spent on that interest. Look at quiet company, play, other hobbies, rest and practical work too. Compare the distribution across households and check for people who never had a free afternoon. Track salt discoveries separately.
+
+**Before expanding**, compare actual decisions, [tokens and waits](#cost-and-pacing), cold, rest, stamina, morale, hungry mornings, missed breakfasts, prolonged hunger and broken promises with the same village before the pilot. Investigate any deterioration. If nobody takes up a pursuit, look at the opportunities they saw. Extend what works to crafts, music, relationships and village projects.
+
+**Done when** a returning viewer can explain what a resident wanted, why it mattered, how life intervened and what the resident chose next. Look for freely chosen stories across multiple residents while the village continues to meet everyday needs within its existing budgets.
+
 ### Stage 8. The world comes to Dalecrest (A–C)
 
 **Status.** The peddler and reeve visit the village. Operators can configure the Salmon Fair and Saltworks independently. Stages 8B.3–8B.6 propose a spring fishery, winter reserves and regional trade. Couriers and letters remain proposals.
@@ -850,6 +904,8 @@ Operators can configure each proposed stage through `/admin`. Residents choose w
 ##### 8B.2. Salt discovery, extraction and production
 
 - [x] **Available in administration.** Residents can discover brine on the lower fell, prospect uphill and propose a boiling house, timber-supported mine and better tools and carts. Completed walks wear footpaths into the grass. Salt reaches the storehouse by hand and can improve fish curing. [Settings and trials](saltworks.md) · [Adoption study](salt-study.md)
+
+The [Exploration pilot](#7f-exploration) adds another way to find the spring. Residents still decide whether to pursue production and propose a mine.
 
 ##### 8B.3. Spring shad migration and seasonal preservation
 
@@ -920,10 +976,18 @@ More than one village with a road between them. This multiplies everything above
 - Stage 7 measures how clock speed affects decision waits and costs in a single village.
 - Stage 7D uses Stage 3h's personal scores, Stage 3i's fishing season, Stage 7B's shared experiences and the existing Daily. Keep winter provisioning available throughout.
 - **Stage 7E begins with the piper.** Build on Stage 2’s goals and memories, Stage 3h’s stamina and morale and Stage 7B’s shared experiences. Prove the pipe pilot before widening the crafts. Use Stage 3c’s lessons for teaching. Use Stage 4’s ballots to decide village priorities. Stage 6a’s admin panel privately identifies gaps for Stage 3b’s process for adding new activities.
+- Stage 7F uses Stage 7E’s interests, Stage 2’s personal observations, Stage 3h’s stamina and morale and the existing Stage 8B.2 search rules. Start with individual walks on the current map. Group expeditions, new resources and new skills can wait for the results.
+- **[Stage 7G. Personal Agency](#7g-personal-agency) is in a live pilot.** Use Stage 6b to compare ordinary days with the pilot before widening Exploration or adding more resource systems. A salt discovery is never a prerequisite.
 - Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.
 - Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.
 
 ## Cost and pacing
+
+**[Personal Agency](#7g-personal-agency) baseline · 23–29 December 2026, Eastern time.** The live village recorded 15,748 charged action requests using 23,181,635 tokens. Of 15,628 applied choices, 7,918 (50.7%) concerned oven checks, practical conversations or request reviews. These occupied about 7% of village time, including travel. The busiest rolling hour used 399,154 of 480,000 action tokens.
+
+**Try better recall first.** In the 27–29 December sample, all three recalled memories mentioned flour in 1,617 of 6,750 applied choices. In 1,224 of those, an offline replay replaced a closed request already listed elsewhere with a recent pastime, gift or lesson involving that resident. The revised prompts fit within the original byte counts. This tests what fits. The effect on choices and billed tokens remains to be measured.
+
+**Pilot budget.** Adding 500 tokens to each resident’s first action request per village day in the replay would add 297,000 tokens over the week (1.3%). Adding them to every request would push peak demand to 517,635 tokens in an hour. The pilot gives a resident at most one additional daily briefing on an existing funded choice between 06:00 and the next 06:00. Goal reviews keep their separate budget. Compare [offline estimates](personal-agency.md) with actual tokens by model, individual limits, peak demand and waits before expanding.
 
 **Since this was written.** The hosted village now keeps at least ten residents, with 48,000 decision tokens per resident per rolling real hour and 60,000 for Robin under a village ceiling of 480,000 ([design decision 3](design.md)). The figures below are the original eight-resident estimate against 168,000 a real day and have not been reworked. One live reading exists: in the first 30 real minutes after the expansion the planner applied 17 decisions on 12,688 input tokens, about 750 a decision. [First village hour after the expansion](decision-tracing.md#first-village-hour-after-the-expansion)
 

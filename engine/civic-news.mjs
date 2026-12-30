@@ -7,6 +7,7 @@ import { placeAt } from './roads.mjs';
 import { isFamilyCottage } from './families.mjs';
 import { daysWaiting, SPARE_COTTAGE, uncoveredHouseholds } from './housing.mjs';
 import { tooIll } from './lives.mjs';
+import { agencyLevel } from './agency-mode.mjs';
 import { dateOf } from './calendar.mjs';
 import { farmOutlook, roomForField } from './farm-outlook.mjs';
 import { catalogFor, progress, skillsOn } from './skills.mjs';
@@ -128,7 +129,10 @@ export function civicContext(actor, world, menu) {
     const news = accountOf(actor, p);
     return news ? [{ proposalKey: p.key, ...news, ownPosition: p.positions?.[actor.id]?.position || null }] : [];
   });
-  const grain = actor.observations?.grain;
+  let grain = actor.observations?.grain;
+  if (grain && menu && agencyLevel(world) >= 2 && world.minute - grain.minute >= 1440) {
+    grain = reports.length || [...menu.values()].some(a => a.kind === 'ballot') ? { ...grain, historical: true } : null;
+  }
   return { ...(reports.length && { civicNews: reports }), ...(grain && { lastGrainCount: grain }) };
 }
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dalecrest roadmap</title>
-<meta name="description" content="The Dalecrest plan, with what is built marked off. Status as of 21 November 2026.">
+<meta name="description" content="The Dalecrest plan, with what is built marked off. Reviewed 30 December 2026.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 52'%3E%3Cpath fill='%232d4439' d='M2 3 Q24 -1 46 3V28Q44 41 24 51Q4 42 2 28Z'/%3E%3Cg fill='none' stroke='%23f2e5bd' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 39V14m0 9-7-8m7 13 9-10m-9 15L12 23'/%3E%3Cpath fill='%23e1c98e' d='M24 19q-5-5 0-12 5 7 0 12Zm-5 1q-7 0-8-9 7 1 8 9Zm11 2q-1-8 8-12 0 8-8 12Zm-13 6q-8 1-11-7 8-1 11 7Zm11 5q2-8 12-10-2 9-12 10Z'/%3E%3C/g%3E%3C/svg%3E" type="image/svg+xml">
 <style>
 /* The typefaces are the observatory's own. They load from the repository's installed packages
@@ -315,6 +315,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
       <li><a href="#stage-6b"><span class="n">6b</span> Village welfare <i class="pip hand"></i></a></li>
       <li><a href="#stage-7"><span class="n">7</span> Living culture <i class="pip hand"></i></a></li>
       <li><a href="#skills"><span class="n">7E</span> Skills and invention <span class="new">Pilot</span></a></li>
+      <li><a href="#exploration"><span class="n">7F</span> Exploration <span class="new">Tested</span></a></li>
+      <li><a href="#personal-agency"><span class="n">7G</span> Personal Agency <span class="new">Pilot</span></a></li>
       <li><a href="#stage-8"><span class="n">8</span> Visitors and trade <i class="pip hand"></i></a></li>
       <li><a href="#stage-9"><span class="n">9</span> Taking part <i class="pip"></i></a></li>
       <li><a href="#stage-10"><span class="n">10</span> A wider world <i class="pip"></i></a></li>
@@ -346,9 +348,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
 
 <section class="state" id="state" aria-labelledby="state-h">
   <h2 id="state-h">State of the plan</h2>
+  <p><strong>Live pilot · <a href="#personal-agency">7G. Personal Agency</a>.</strong> Give residents lives of their own. Keeping everyone fed should leave them time to wonder, make things, care for one another and change their minds. The <a href="personal-agency.md">Exploration pilot</a> follows what becomes of a resident’s idea over 90 village days.</p>
   <p><strong>Admin priority · <a href="#stage-6b">6b. Village welfare</a>.</strong> Make food, housing and daily life the first things an operator can check. The read-only preview keeps the existing tools under Reports.</p>
   <p><strong>Under way · <a href="#skills">7E. Interests, skills and invention</a>.</strong> Let residents choose what they want to learn, use their skills to make something of their own and pass it on. The first pilot lets a piper invite neighbours to dance.</p>
-  <p>Reviewed 18 December 2026. A tick means built and tested. Each stage lists its live measurements separately. <a href="roadmap.md">roadmap.md</a> remains the canonical text.</p>
+  <p><strong>Live pilot · <a href="#exploration">7F. Exploration</a>.</strong> Residents can explore for pleasure. The <a href="exploration-study.md">paired simulations</a> follow their walks, discoveries and decisions about salt production.</p>
+  <p>Reviewed 30 December 2026. A tick means built and tested. Each stage lists its live measurements separately. <a href="roadmap.md">roadmap.md</a> remains the canonical text.</p>
   <div class="tally" aria-live="polite">
     <div class="d"><b id="n-done">–</b><span>stage items done</span></div>
     <div class="p"><b id="n-part">–</b><span>under way</span></div>
@@ -374,7 +378,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li class="hand"><a href="#stage-6"><span class="stone">6</span><b>Following</b><small>In hand</small></a></li>
     <li class="hand"><a href="#stage-6a"><span class="stone">6a</span><b>Admin panel</b><small>First release live</small></a></li>
     <li class="hand"><a href="#stage-6b"><span class="stone">6b</span><b>Village welfare</b><small>Read-only preview</small></a></li>
-    <li class="hand"><a href="#stage-7"><span class="stone">7</span><b>Living culture</b><small>Customs emerging</small></a></li>
+    <li class="hand"><a href="#stage-7"><span class="stone">7</span><b>Living culture</b><small>Personal Agency pilot</small></a></li>
     <li class="hand"><a href="#stage-8"><span class="stone">8</span><b>Visitors, trade</b><small>First visitors</small></a></li>
     <li><a href="#stage-9"><span class="stone">9</span><b>Taking part</b><small>Groundwork</small></a></li>
     <li><a href="#stage-10"><span class="stone">10</span><b>Wider world</b><small>Later</small></a></li>
@@ -470,7 +474,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li><b>Ask a model when there is a choice to make.</b> Routine follows an instruction a model already gave. A real tradeoff gets a fresh decision.</li>
     <li><b>Keep three kinds of knowledge apart.</b> What the world holds, what each resident knows and what the chronicle can verify are different records, and the plan never lets one stand in for another.</li>
     <li><b>Record how each activity came about.</b> Fresh choice, standing instruction or a wait. A viewer and an operator can both tell which.</li>
-    <li><b>Pressure before complexity.</b> A mind needs something to weigh. Add one real need and prove a story on it before adding systems.</li>
+    <li><b>Leave room for a life.</b> Residents need food, warmth and rest. They also need time they can spend as they please. Curiosity, affection, pride and the pleasure of doing something can sustain a story through a season of plenty.</li>
     <li><b>Everything notable has an address.</b> A resident, a promise, an event and a day can each be linked to and returned to.</li>
   </ol>
 </section>
@@ -1138,7 +1142,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
 
   <!-- ============ Stage 7 ============ -->
   <article class="stage" id="stage-7">
-    <header><span class="numeral">7</span><h3>A living village culture</h3><span class="meta">Parts A–E</span><span class="stamp hand">Customs<br>under way</span></header>
+    <header><span class="numeral">7</span><h3>A living village culture</h3><span class="meta">Parts A–G</span><span class="stamp hand">Customs<br>under way</span></header>
     <div class="meter"><span class="bar"><i class="d"></i><i class="p"></i></span><span class="count"></span></div>
     <p><b>Status · 12 December 2026.</b> The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.</p>
     <h4>7A. A continuous, variable-speed clock</h4>
@@ -1204,6 +1208,42 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <h4>7E.4. Building progression</h4>
     <p><strong>Available in administration.</strong> The <a href="building-upgrades.md">Buildings editor</a> lets operators create and test branches for mills, ovens and the carpenter’s workshop. Residents raise proposals, vote and supply the labour and timber. The <a href="building-study.md">study of 30 villages</a> covers adoption and survival.</p>
   </section>
+    <h4 id="exploration">7F. Exploration</h4>
+    <p><strong>Pilot · 30 December 2026 · M.</strong> A resident can spend a free hour exploring the coppice, the riverbank or the Lower fell. The walk can become a favourite pastime even when the resident comes home empty-handed.</p>
+    <p><strong><a href="exploration-study.md">Paired trials</a>.</strong> In one winter simulation, a recent hunt gave Henry Greenway a choice between whittling and exploring. He walked to the Lower fell and found brine on day 52. His village finished a boiling house on day 86 and found rock salt on day 87. Track the live results separately.</p>
+    <p><strong>Live baseline.</strong> In the 43 village days from 7 December 1312 to 19 January 1313, nobody searched the Lower fell. Across 24 of those days, 18 residents made 2,147 choices with salt scouting on the menu. They chose something else every time. In the seven village days ending on 24 January at 06:34, they passed on all 216 offers. The village still had zero searches. Foragers visit for bilberries only from July to September. The <a href="salt-study.md">earlier salt trials</a> used local decision rules, so they tell us little about what the live residents will choose.</p>
+    <h5>Implementation plan</h5>
+    <ol class="checks">
+      <li data-s="done"><div class="what"><strong>Let curiosity take hold.</strong> A restless disposition, a woodland ramble, a hunt or a story heard from a neighbour can suggest a first outing. Keep each resident’s four starting interests intact. Let them take up Exploration or pass it by. Record completed walks in the <a href="../engine/interests.mjs">seven-day interest history</a>. Voluntary returns on different days can strengthen the interest. It can also fade.</div></li>
+      <li data-s="done"><div class="what"><strong>Offer a walk with a destination.</strong> Use one of the two <a href="../engine/pastimes.mjs">pastime choices</a>. Suggest unfamiliar ground at the wood’s edge, riverbank or Lower fell, or a return to a remembered place. Give the Decisions API the resident’s own observations and interests, with no hint of undiscovered salt. Check needs, promises, weather, daylight and time to walk there and back. A winter walk can happen outside berry season.</div></li>
+      <li data-s="done"><div class="what"><strong>Check for brine on the fell.</strong> An explorer who reaches the Lower fell and spends the required time there can use the existing <a href="../engine/salt.mjs">Saltworks search</a> once. Respect the scouting switch, food and crew limits, and published chance of finding brine (currently 12%). Exploration, scouting and foraging share the existing limit of one search per resident per day. Only a successful search reveals the spring to its witness. Residents still decide whether to propose a boiling house, prospect after boiling four measures and put a mine to the vote if they find a seam. See <a href="#saltworks">Stage 8B.2</a>.</div></li>
+      <li data-s="done"><div class="what"><strong>Follow the explorer.</strong> Show the destination on Watching cards and completed outings under the resident’s interests. Let a climb cost stamina and a good walk lift morale even without a find. Remember where each person went and what they saw. Neighbours and Robin can learn through a sourced account. Keep a report distinct from seeing the spring firsthand.</div></li>
+      <li data-s="done"><div class="what"><strong>Test the journeys.</strong> Run paired 30-day trials from the same winter and summer saves with Exploration off and on. Keep Saltworks settings fixed. Test a cancelled walk, a closed Saltworks plan, a failed search, a find, two simultaneous arrivals and a reload. Verify that only completed walks earn interest credit, that all discovery routes share the daily limit and that the village records the first find once.</div></li>
+    </ol>
+    <p><strong>Live review.</strong> Over 30 village days, count feasible outings, offers shown, choices, arrivals, completed searches and returns on later days. Link each attempt to the chosen activity and record its outcome, including misses. In Saltworks → Village records, show who first found brine, when and whether they were exploring, scouting or picking berries. If the spring was already known at the start, use a saved village from before the find to test discovery. Compare missed meals and promises, stamina, morale, decision waits and token use with the preceding 30 days.</p>
+    <p class="donewhen"><b>Done when</b> a controlled test traces an outing from its original spark to a remembered place and proves that a qualifying visit can reveal brine. Record the live results separately. If nobody goes or nobody finds salt, report that outcome. A discovery has no deadline.</p>
+    <p><strong>Later, if residents keep exploring.</strong> Let willing companions plan expeditions and learn tracking, navigation and cartography. Residents might share fishing spots, medicinal plants, ore deposits, ruins or favourite views. Their accounts could become folklore, guide a moot proposal for a path or bridge, or lead to a neighbouring settlement and trade.</p>
+
+    <h4 id="personal-agency">7G. Personal Agency</h4>
+    <p><strong>Pilot · 30 December 2026 · L.</strong> A resident should wake up with something of their own to look forward to. They might want to know where a trail leads, make a better gift, mend a friendship or spend a quiet afternoon somewhere they love. They can pursue an idea for weeks, put it aside or be content with a single afternoon. <a href="#exploration">Exploration</a> is the first test. A walk has value even in a village that never finds salt.</p>
+    <p><strong>Why this matters.</strong> Hugh Fen spent five sittings carving a boxwood comb and gave it to Mabel Ash. That evening he could whittle again. All three memories selected for that choice concerned flour. Two recorded the village’s millers asking each other to grind it a minute apart. Hugh checked the oven. Imagine if he could ask Mabel how the comb felt and use her answer to decide what to carve next.</p>
+    <h5>What the pilot changes</h5>
+    <ol class="checks">
+      <li data-s="done"><div class="what"><strong>Find out who has time of their own.</strong> <a href="decision-tracing.md">Activity and decision records</a> distinguish a feasible interest, an offer on a menu, a fresh choice and time actually spent. The choice establishes the purpose. Catching supper while fishing for pleasure still counts as a pastime. Leave the purpose unknown where the record is silent.</div></li>
+      <li data-s="done"><div class="what"><strong>Let routine provisioning run quietly.</strong> <a href="../engine/standing.mjs">Standing instructions</a> let an ordinary meal repeat when it still fits. An urgent meal can interrupt the routine. In <a href="../engine/exchanges.mjs">requests</a> and <a href="../engine/request-review.mjs">reviews</a>, another count of the same shortage can confirm what a resident knows. A miller can explain why the mill is idle without losing trust. New stock, conflicting evidence, deadlines and a household in need can bring the choice back.</div></li>
+      <li data-s="done"><div class="what"><strong>Let residents choose a pursuit.</strong> The existing <a href="../goal-reviews.mjs">goal review</a> can add one optional <a href="../engine/pursuits.mjs">personal pursuit</a> alongside ordinary goals. Store its origin, private purpose, last outcome and reasons to wait. Residents can pass, start, keep, revise, pause, resume, finish or abandon an idea. Changing direction leaves a versioned record. Old saves start with no invented ambition.</div></li>
+      <li data-s="done"><div class="what"><strong>Recall the part of a life that matters now.</strong> A resident’s own <a href="../knowledge.mjs">archived observations</a> and <a href="../engine/personal-recall.mjs">recent experiences</a> can replace one redundant memory with a relevant, equally short or shorter one. Keep the witness and date, protect urgent commitments and record the selection. The full archive stays out of the prompt.</div></li>
+      <li data-s="done"><div class="what"><strong>Give the day some direction.</strong> At the first suitable funded choice of a village day, the action model can weigh a plan against work, rest, company and other interests. Stamina informs effort and morale informs ambition. A resident can pass. A plan earns no progress until the resident actually follows it. The <a href="knowledge-graph.md">goal model, action model and engine</a> retain their separate roles.</div></li>
+      <li data-s="done"><div class="what"><strong>Let an explorer follow a question.</strong> A hunt, a walk or a neighbour’s account can suggest a place to <a href="../engine/exploration.mjs">revisit</a>. Check the route home, daylight, reserves, weather, health and responsibilities. A resident can turn back and try another day. Record what actually happened. <a href="saltworks.md">Saltworks</a> keeps its search limits and odds. No hidden brine guides a suggestion.</div></li>
+      <li data-s="done"><div class="what"><strong>Give neighbours a reason to talk.</strong> Residents can <a href="../engine/walk-stories.mjs">share an outing</a>, ask a witness about the route, answer, decline or go later. Heard accounts and personal visits are distinct. An interrupted walk, a completed outing or a shared experience can affect wellbeing or relationships once. Ordinary visits and chance encounters continue.</div></li>
+      <li data-s="done"><div class="what"><strong>Make a life easy to follow.</strong> Watching explains the connection between a walk and a chosen question. The resident pane and permanent record show dated visits, changes of mind and interruptions. Private reflections stay private. <a href="admin-control-panel.md#village-welfare">Village Welfare</a> compares two weeks of opportunity, participation, practical decisions, wellbeing and food safety.</div></li>
+      <li data-s="part"><div class="what"><strong>Introduce the changes in stages.</strong> Under way. The <a href="personal-agency.md">offline study</a> covers recorded requests, matched winter and summer villages, a reviewer who always declines and villages where salt cannot be discovered. <a href="../agency.test.mjs">Engine tests</a> and <a href="../agency-db.test.mjs">database tests</a> cover interruptions, forgetting, reloads, stale choices, duplicate replies, scarce tokens and switching off. The hosted pilot uses VILLAGE_PERSONAL_AGENCY=1. New installations default to off. Review the first two full weeks of choices, pursuits and welfare before extending this to other interests.</div></li>
+    </ol>
+    <h5>How to judge the pilot</h5>
+    <p><strong>Follow a life.</strong> In the controlled story, a resident goes exploring, chooses to return, breaks off the trip when the children need food and gets another chance after a night and a reload. The original experience has left working memory. A neighbour learns nothing until told. In the <a href="personal-agency.md">paired trials</a>, compare who comes back on different days, who changes direction and who stops. A scripted reviewer can show that a path works. It cannot tell us how many live residents would choose it.</p>
+    <p><strong>Count where the time went.</strong> Separate a choice with an interest available from time spent on that interest. Look at quiet company, play, other hobbies, rest and practical work too. Compare the distribution across households and check for people who never had a free afternoon. Track salt discoveries separately.</p>
+    <p><strong>Before expanding</strong>, compare actual decisions, <a href="#cost">tokens and waits</a>, cold, rest, stamina, morale, hungry mornings, missed breakfasts, prolonged hunger and broken promises with the same village before the pilot. Investigate any deterioration. If nobody takes up a pursuit, look at the opportunities they saw. Extend what works to crafts, music, relationships and village projects.</p>
+    <p class="donewhen"><b>Done when</b> a returning viewer can explain what a resident wanted, why it mattered, how life intervened and what the resident chose next. Look for freely chosen stories across multiple residents while the village continues to meet everyday needs within its existing budgets.</p>
   </article>
 
   <!-- ============ Stage 8 ============ -->
@@ -1224,10 +1264,11 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     </ul>
     <h5>8B.1. The Dalecrest Salmon Fair</h5>
     <p><strong>Available in administration.</strong> Residents can propose a communal stall, develop woodworking, basketry and cooperage, keep equipment for village use and barter their work with festival visitors. <a href="salmon-fair.md">Fair settings and rehearsal</a> · <a href="fair-study.md">Adoption study</a></p>
-    <h5>8B.2. Salt discovery, extraction and production</h5>
+    <h5 id="saltworks">8B.2. Salt discovery, extraction and production</h5>
     <ul class="checks">
       <li data-s="done"><div class="what"><strong>Available in administration.</strong> Residents can discover brine on the lower fell, prospect uphill and propose a boiling house, timber-supported mine and better tools and carts. Completed walks wear footpaths into the grass. Salt reaches the storehouse by hand and can improve fish curing. <a href="saltworks.md">Settings and trials</a> · <a href="salt-study.md">Adoption study</a></div></li>
     </ul>
+    <p>The <a href="#exploration">Exploration pilot</a> adds another way to find the spring. Residents still decide whether to pursue production and propose a mine.</p>
     <h5>8B.3. Spring shad migration and seasonal preservation</h5>
     <ul class="checks">
       <li data-s="todo"><div class="what"><strong>Proposed.</strong> Give twaite shad their own spring run, with April to June as the starting window. Residents can catch fish, eat them fresh or choose among barrel salting, smoking and sousing. Configure the run, catch limits, recipes, salt use, curing times, losses and shelf life. Keep existing fish curing available while villages develop a salt supply.</div></li>
@@ -1306,6 +1347,8 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
     <li>Stage 7 measures how clock speed affects decision waits and costs in a single village.</li>
     <li>Stage 7D uses Stage 3h’s scores, Stage 3i’s fishing season, Stage 7B’s shared experiences and the existing Daily. Winter provisioning continues throughout.</li>
     <li><strong>Stage 7E begins with the piper.</strong> Build on Stage 2’s goals and memories, Stage 3h’s stamina and morale and Stage 7B’s shared experiences. Prove the pipe pilot before widening the crafts. Use Stage 3c’s lessons for teaching. Use Stage 4’s ballots to decide village priorities. Stage 6a’s admin panel privately identifies gaps for Stage 3b’s process for adding new activities.</li>
+    <li>Stage 7F uses Stage 7E’s interests, Stage 2’s personal observations, Stage 3h’s stamina and morale and the existing Stage 8B.2 search rules. Start with individual walks on the current map. Group expeditions, new resources and new skills can wait for the results.</li>
+    <li><strong><a href="#personal-agency">Stage 7G. Personal Agency</a> is in a live pilot.</strong> Use Stage 6b to compare ordinary days with the pilot before widening Exploration or adding more resource systems. A salt discovery is never a prerequisite.</li>
     <li>Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.</li>
     <li>Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.</li>
   </ul>
@@ -1313,6 +1356,10 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
 
 <section id="cost">
   <h2><span class="sec">§ 8</span>Cost and pacing</h2>
+  <p><strong><a href="#personal-agency">Personal Agency</a> baseline · 23–29 December 2026, Eastern time.</strong> The live village recorded 15,748 charged action requests using 23,181,635 tokens. Of 15,628 applied choices, 7,918 (50.7%) concerned oven checks, practical conversations or request reviews. These occupied about 7% of village time, including travel. The busiest rolling hour used 399,154 of 480,000 action tokens.</p>
+  <p><strong>Try better recall first.</strong> In the 27–29 December sample, all three recalled memories mentioned flour in 1,617 of 6,750 applied choices. In 1,224 of those, an offline replay replaced a closed request already listed elsewhere with a recent pastime, gift or lesson involving that resident. The revised prompts fit within the original byte counts. This tests what fits. The effect on choices and billed tokens remains to be measured.</p>
+  <p><strong>Pilot budget.</strong> Adding 500 tokens to each resident’s first action request per village day in the replay would add 297,000 tokens over the week (1.3%). Adding them to every request would push peak demand to 517,635 tokens in an hour. The pilot gives a resident at most one additional daily briefing on an existing funded choice between 06:00 and the next 06:00. Goal reviews keep their separate budget. Compare <a href="personal-agency.md">offline estimates</a> with actual tokens by model, individual limits, peak demand and waits before expanding.</p>
+
   <p class="aside"><b>Since this was written</b>The hosted village now keeps at least ten residents, with 48,000 decision tokens per resident per rolling real hour and 60,000 for Robin under a village ceiling of 480,000 (<a href="design.md">design decision 3</a>). The figures below are the plan's original eight-resident estimate against 168,000 a real day and have not been reworked. One live reading exists: in the first 30 real minutes after the expansion the planner applied 17 decisions on 12,688 input tokens, about 750 a decision. <a href="decision-tracing.md#first-village-hour-after-the-expansion">First village hour after the expansion</a></p>
 
   <h4>Pre-Stage 0 baseline</h4>
@@ -1496,7 +1543,7 @@ footer { margin-top: 56px; padding-top: 16px; border-top: 3px double var(--ink);
 </section>
 
 <footer>
-  Dalecrest roadmap · HTML edition of <a href="roadmap.md">docs/roadmap.md</a> · Reviewed 18 December 2026.
+  Dalecrest roadmap · HTML edition of <a href="roadmap.md">docs/roadmap.md</a> · Reviewed 30 December 2026.
 </footer>
 
 </main>
