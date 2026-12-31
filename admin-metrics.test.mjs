@@ -6,6 +6,7 @@ import { readAdminMetrics, readDecisionReports, readTrace, reasonGroup, summariz
 import { readAleReport, readBasketReport, readBreadReport, readCommodityMonitoring, readLeatherReport, readSuppliesReport,
   readWildFoodReport } from './admin-commodities.mjs';
 import { runCatalogCommand } from './admin-catalog.mjs';
+import { readAiSpending } from './ai-spending.mjs';
 import { countPageLoad, readPageLoads } from './page-loads.mjs';
 import { EventEmitter } from 'node:events';
 import { craftCommodities } from './engine/commodities.mjs';
@@ -73,6 +74,23 @@ test('decision reports read the activity log and stored decisions in PostgreSQL'
     db = await import('./db.mjs');
     await db.initialize();
     const { pool } = db;
+    // Published metadata can identify the final legacy Daily request. A retry,
+    // unpublished day or a different provider cannot borrow the editor's price.
+    const check = await pool.connect();
+    try {
+      await check.query('BEGIN');
+      await check.query(`INSERT INTO dalecrest.daily_editions(day,attempts,model,edition,published_at,editor_provider) VALUES
+        (901,2,'claude-sonnet-5-5','{}',now(),null), (902,1,'claude-sonnet-5-5',null,null,null),
+        (903,1,'gpt-6.1-terra','{}',now(),'openai'), (904,1,'claude-sonnet-5-5','{}',now(),'anthropic')`);
+      await check.query(`INSERT INTO dalecrest.daily_model_usage(day,attempt,requested_at,token_charge,model) VALUES
+        (901,1,now(),111,null), (901,2,now(),1000000,null), (902,1,now(),222,null),
+        (903,1,now(),333,null), (904,1,now(),1000000,'claude-haiku-5-5')`);
+      const totals = (await readAiSpending(check)).anthropic.monthToDate;
+      assert.deepEqual(totals, { tokens: 2000666, blendedTokens: 2000000, unpricedTokens: 666, usd: 3.95 });
+    } finally {
+      await check.query('ROLLBACK');
+      check.release();
+    }
     const log = (actor, minute, basis, action, reason, ago) => pool.query(`INSERT INTO dalecrest.activity_log(actor_id,minute,basis,action,reason,recorded_at)
       VALUES ($1,$2,$3,$4,$5,now() - make_interval(secs => $6))`, [actor, minute, basis, action, reason, ago]);
     const mill = { kind: 'work', job: 'mill', target: 'mill' }, green = { kind: 'leisure', target: 'green' };

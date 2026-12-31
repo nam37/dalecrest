@@ -73,7 +73,13 @@ export async function readAiSpending(db, timeZone='America/New_York') {
     UNION ALL SELECT 'anthropic', ${jobModel}, 'remark', requested_at, token_charge, NULL FROM dalecrest.remarks ${range}
     UNION ALL SELECT 'anthropic', ${jobModel}, 'song', requested_at, token_charge, NULL FROM dalecrest.song_drafts ${range}
     UNION ALL SELECT 'anthropic', model, 'civic', requested_at, token_charge, NULL FROM dalecrest.civic_accounts ${range}
-    UNION ALL SELECT provider, model, 'daily', requested_at, token_charge, estimated_usd FROM dalecrest.daily_model_usage ${range}
+    -- Before per-call model logging, the Daily recorded its editor on the
+    -- published edition. Only that successful attempt can inherit the model.
+    UNION ALL SELECT u.provider, coalesce(u.model,e.model), 'daily', u.requested_at, u.token_charge, u.estimated_usd
+      FROM dalecrest.daily_model_usage u LEFT JOIN dalecrest.daily_editions e
+        ON u.model IS NULL AND u.day=e.day AND u.attempt=e.attempts AND e.edition IS NOT NULL
+        AND u.requested_at <= e.published_at AND u.provider=coalesce(e.editor_provider,'anthropic')
+      ${range}
   ), grouped AS (
     SELECT provider, model, task,
       coalesce(sum(token_charge) FILTER (WHERE requested_at>=first_day),0) AS "monthTokens",
