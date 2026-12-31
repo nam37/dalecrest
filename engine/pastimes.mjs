@@ -3,7 +3,7 @@
 // whittles; Elena shoots at the butts), offered when the hour, season and weather allow. A sitting has
 // an outcome the engine decides: a fish, a finished spoon, a tune that finally comes right. Things made
 // can be given away, and some pastimes build over many sittings. See happenings.mjs for shared rules.
-import { roll, chance, pick, draw, first, has, bond, trust, feel, feels, unfeel, talk, told, tally, keep, vary, openMatter, closeMatter, defineMatter, matterBetween,
+import { roll, chance, pick, draw, first, has, bond, trust, feel, feels, unfeel, talk, told, tally, keep, vary, prepareGift, closeMatter, defineMatter, matterBetween,
   byId, quirk, book, relieve, whereabouts } from './happenings.mjs';
 import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
@@ -244,11 +244,9 @@ function make(actor, state, emit, key, verb) {
   const item = MAKES[key][job.item];
   if (++job.done < item.sittings) return say(state, emit, actor, actor.name + ' sat ' + verb + ' at ' + item.name + (job.done === 1 ? ', newly begun.' : job.done * 2 >= item.sittings ? ', now more than half made.' : '.'), job.done === 1 ? 2 : 1);
   delete p.work[key];
-  keep(actor, item.name, world.minute, 'made with my own hands');
+  prepareGift(state, actor, item.name, 'made with my own hands', { pastime: key });
   feel(actor, 'proud', world.minute, 8, 'finishing ' + item.name);
   say(state, emit, actor, actor.name + ' finished ' + item.name + ' after ' + item.sittings + ' sittings.', 3, { tone: 'warm' });
-  // Something made is something that can be given.
-  openMatter(state, 'gift', { owner: actor, hours: 120, data: { item: item.name, pastime: key } });
 }
 
 // Four starting interests, fixed for the resident.
@@ -425,11 +423,21 @@ export function pastimeContext(actor, world, menu) {
 
 // ---------------------------------------------------------------- giving
 
+// Older saves recorded the offer and its keepsake in the same minute. Never substitute
+// a gift from somebody else or guess between indistinguishable older items.
+function offeredKeepsake(actor, m) {
+  if (actor.id !== m.owner) return;
+  const { item, keepsakeId } = m.data;
+  const matches = (actor.keepsakes ?? []).filter(k => k.name === item && k.from == null &&
+    (keepsakeId != null ? k.id === keepsakeId : k.id == null && k.since === m.since));
+  if (matches.length === 1) return matches[0];
+}
+
 // Something made or come by can be given. A gift to someone you are at odds with is a peace offering.
 defineMatter('gift', {
-  says: (actor, m) => m.owner === actor.id ? 'I have ' + m.data.item + ' I could give to someone.' : null,
+  says: (actor, m) => offeredKeepsake(actor, m) ? 'I have ' + m.data.item + ' I could give to someone.' : null,
   choices(actor, m, state) {
-    if (m.owner !== actor.id || !actor.keepsakes?.some(k => k.name === m.data.item)) return [];
+    if (!offeredKeepsake(actor, m)) return [];
     const rift = Object.values(book(state.world).matters).find(r => r.kind === 'rift' && (r.owner === actor.id || r.other === actor.id));
     const estranged = rift && byId(state, rift.owner === actor.id ? rift.other : rift.owner);
     const dear = state.actors.filter(a => a !== actor && a !== estranged && warmthOf(actor, a.id) >= 35).sort((x, y) => (y.id === actor.spouse) - (x.id === actor.spouse) || warmthOf(actor, y.id) - warmthOf(actor, x.id)).slice(0, 2);
@@ -439,10 +447,11 @@ defineMatter('gift', {
       score: 36 + (has(actor, 'generous') ? 12 : 0) + (to === estranged ? 6 : 0), reason: 'It would please ' + first(to) + '.' }));
   },
   finish(actor, m, action, state, emit) {
-    const { world } = state, to = byId(state, action.peerId), i = actor.keepsakes?.findIndex(k => k.name === m.data.item);
-    if (!to || i < 0) return closeMatter(world, m);
-    actor.keepsakes.splice(i, 1);
-    keep(to, m.data.item, world.minute, 'a gift from ' + actor.name, actor.id);
+    const { world } = state, to = byId(state, action.peerId), piece = offeredKeepsake(actor, m);
+    if (!to || !piece) return closeMatter(world, m);
+    actor.keepsakes.splice(actor.keepsakes.indexOf(piece), 1);
+    const received = keep(to, piece.name, world.minute, 'a gift from ' + actor.name, actor.id);
+    if (piece.id != null) received.id = piece.id;
     if (MAKES[m.data.pastime]) introduce(to, m.data.pastime, world.minute, actor.name + ' gave me ' + m.data.item + '.');
     const rift = matterBetween(world, actor, to, 'rift');
     bond(state, to, actor, rift ? 12 : 8, { earned: true, text: actor.name + ' gave me ' + m.data.item + '.', back: 3 });

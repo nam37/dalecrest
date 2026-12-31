@@ -9,13 +9,15 @@
 
 ## State of the plan
 
+**Next major overhaul · [7I. Mind Rebuild](#7i-mind-rebuild).** Start with a wish a resident already has. Give them the means to act on it, remember how it went and choose what comes next. Pilot purposeful projects before adding dialogue. The current village and its history stay.
+
 **Live pilot · [7H. Commitment](#7h-commitment).** Follow what happens after a resident sees something worth sharing. The [matched trials](commitment.md) separate the effects of the salt food rule, personal commitments and morning ballot collection.
 
 **Live pilot · [7G. Personal Agency](#7g-personal-agency).** Give residents lives of their own. Keeping everyone fed should leave them time to wonder, make things, care for one another and change their minds. The [Exploration pilot](personal-agency.md) follows what becomes of a resident’s idea over 90 village days.
 
-**Reviewed 30 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
+**Reviewed 31 December 2026.** The stage table tracks what has been built, what is under way and what remains proposed. A checked item has implementation and tests. Each stage’s live measurements are listed separately. Dated observations below describe the village at the time they were recorded.
 
-**Admin priority · [6b. Village welfare](#stage-6b-village-welfare).** Make food, housing and daily life the first things an operator can check. The read-only preview keeps the existing tools under Reports.
+**Live · [6b. Village welfare](#stage-6b-village-welfare).** Use the read-only admin overview to follow food, housing, firewood and how residents spend their time. Keep the operational tools under Reports.
 
 **Under way · [7E. Interests, skills and invention](#7e-interests-skills-and-invention).** Let residents choose what they want to learn, use their skills to make something of their own and pass it on. The first pilot lets a piper invite neighbours to dance.
 
@@ -41,12 +43,12 @@
 | 5. Worth watching | In hand | 8 | 0 | 0 |
 | 6. Worth following | In hand | 1 | 1 | 2 |
 | 6a. Admin control panel | First release on the live site | 5 | 0 | 4 |
-| 6b. Village welfare | Read-only panel in preview | 5 | 0 | 1 |
-| 7. A living village culture (A–H) | Exploration, Personal Agency and Commitment live | 25 | 7 | 9 |
+| 6b. Village welfare | Read-only panel live | 5 | 0 | 1 |
+| 7. A living village culture (A–I) | Mind Rebuild next. Personal Agency and Commitment live | 26 | 7 | 16 |
 | 8. The world comes to Dalecrest (A–C) | First visitors and barter built, Salmon Fair and Saltworks configurable in administration | 1 | 2 | 8 |
 | 9. Taking part | Groundwork only | 0 | 1 | 4 |
 | 10. A wider world | Not begun | 0 | 0 | 1 |
-| All stages | | 123 | 22 | 34 |
+| All stages | | 124 | 22 | 41 |
 
 **Reading the live village.** `readout.mjs` reads every "Done when" measure the database can answer, stage by stage, and marks it met, not met, no data or needing a viewer. On the server: `docker exec dalecrest-app node readout.mjs`, for the last 168 real hours by default. It does not replace `tools/pilot-report.mjs`, which breaks Stage 0 down further.
 
@@ -723,7 +725,7 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 
 ### Stage 6b. Village welfare
 
-**Read-only preview · 16 December 2026.** Make it easy to see whether Dalecrest has enough to eat, whether newcomers can settle and whether residents still have time to enjoy village life. Use the existing records and simulation rules. Viewing a report must never advance the clock, run an arrival roll or change a resident.
+**Read-only panel live · reviewed 31 December 2026.** Make it easy to see whether Dalecrest has enough to eat, whether newcomers can settle and whether residents still have time to enjoy village life. Use the existing records and simulation rules. Viewing a report must never advance the clock, run an arrival roll or change a resident.
 
 - [x] **Make welfare the landing page.** Open `/admin` on a read-only overview for monitors and operators. Keep the existing status, clock, commodity controls and reports together under Reports.
 - [x] **Count meals and hardship.** Separate shared shelves, private larders and unprepared ingredients. Show hunger, illness, cold hearths and missed breakfasts. Flag low reserves and repeated hungry dawns before someone leaves.
@@ -732,7 +734,7 @@ Commodity inspection, reporting and operator editing are tracked in [Stage 3g](#
 - [x] **Check daily life.** Review thirty village days of meals, spoilage, housing outcomes, stamina, morale and time for company, interests, creative work and celebrations. Identify gaps in the record.
 - [ ] **Verify after rollout.** Compare a dawn count, the next arrival check and a cottage move with the village record. Review alert frequency through winter before considering any controls.
 
-### Stage 7. A living village culture (A–H)
+### Stage 7. A living village culture (A–I)
 
 **Status · 12 December 2026.** The variable clock is in use. Happenings and Interests can run continuously. The Chronicle’s Happenings view links current activities to the people involved, and Village affairs lists customs and craft orders. These changes use the existing decision process. Generated remarks have a separate allowance that is set to zero for the live village.
 
@@ -885,7 +887,7 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 
 #### 7H. Commitment
 
-**Next stage of Personal Agency.** What happens when something a resident cares about needs other people? [Commitment](commitment.md) follows a discovery from a walk through conversation, a public decision and shared work. A resident can lose interest. A village can say no.
+**Live pilot · 30 December 2026.** What happens when something a resident cares about needs other people? [Commitment](commitment.md) follows a discovery from a walk through conversation, a public decision and shared work. A resident can lose interest. A village can say no.
 
 - [x] **Let people decide what to do with a discovery.** A witness can explain how brine could help preserve fish or keep the find private. A listener can check the report on a later walk. Only a witness can propose the boiling house. Salt work uses the village’s ready food, including household stores, adjusted for children and cold.
 - [x] **Give a position consequences.** A resident may make the case for or against a motion in person, plan to attend one particular moot, cancel or change their mind. Health, food and existing obligations still matter. Show the resident what they said when they weigh a ballot or a building shift.
@@ -893,6 +895,60 @@ The [poor-harvest study](skill-poor-harvest.md) traced lost peas to cottage lard
 - [x] **Follow the outcome.** Keep a short public record of what a resident chose and separate hall attendance from ballots returned by messenger. Compare the same winter and summer starts through discovery, debate, construction and use. Count time, food, promises and the cost of decisions too.
 
 **Done when** a viewer can follow an idea through a change of mind, a setback or a completed project and see whose choices mattered. Judge the pilot by follow-through, freedom to disagree and the cost to ordinary life. A mine is one possible outcome.
+
+#### 7I. Mind Rebuild
+
+**Next major overhaul · 31 December 2026 · L.** Give residents a life they can shape over months and years. Keep this village, its 18 adults, eight children, households, work, memories, promises and history. Build on [Personal Agency](#7g-personal-agency) and [Commitment](#7h-commitment). The order here takes precedence over the original proposal *Keep the world, replace the mind*. Character and action come before dialogue.
+
+[Work in order](#work-in-order) · [How choices change](#how-choices-change) · [Tests](#tests-and-release-decisions) · [Recovery](#reversing-a-pilot)
+
+**Start with Agnes.** Martin Turner gave Agnes Reed knitted mittens. The 25 January 1313 save at 10:09 records the gift, her wish to thank Martin and ask how he is faring, and four of six sittings on a pair of her own. The engine picked what to stitch at random. We have no evidence she planned those mittens for Martin. The first test is whether she can make that connection for herself, choose a different gift, visit him empty-handed or keep knitting for pleasure.
+
+**Why now.** That save held 45 open-ended goals among 53 active goals. In the [three paired firewood years](firewood.md), completed cuts fell from 1,108 to 527 a year while active interest time rose from 38.0 to 41.6 minutes per adult per day. The simulated residents tried to cut wood for a full pile much more often than the live villagers did. The runs tell us how the rules work. We need live choices to learn what people do with the time they gain.
+
+##### Work in order
+
+- [x] **Protect the original gift.** The [keepsake fix](../engine/pastimes.mjs) links an offer to the exact object from creation through delivery. [Regression tests](../interests.test.mjs) cover identical mittens, honey, reloads, old saves and a missing item. This repair stands on its own. All changes to how residents think remain planned.
+- [ ] **7I.0 · Establish the baseline and rehearse recovery.** Record two complete village weeks after the food and firewood changes at the same clock pace. Use the [decision trace](decision-tracing.md), [own time](../engine/own-time.mjs) and [Village Welfare](#stage-6b-village-welfare) to separate what a resident could do, what they saw, what they chose and what they completed. Trace repeated appeals through withdrawal, review and re-asking. Keep the existing checks for grain before asking the miller or prioritising an oven visit. Reopen a settled question on new information, a real deadline or fresh hardship. Keep routine counts out of personal recall unless something changed. Test that switching the pilot off restores ordinary behaviour.
+- [ ] **7I.1 · Give each resident a history and a voice.** Add a versioned private character sheet as a `sheet` part in [resident storage](../resident-store.mjs). Seed all 18 adults from their own dated experiences, family, skills, gifts, setbacks and existing goals. Store preferences, habits, voice, concerns, opinions about particular neighbours and a few wants, with evidence IDs and confidence. Separate impressions from witnessed facts. Leave gaps in the past open. Keep children’s existing routines and build a new adult’s sheet from what they actually know. Running the backfill twice must leave the same history. Review the sheets privately before they can influence a choice.
+- [ ] **7I.2 · Turn a want into a project.** Extend [goals](../engine/goals.mjs) and [pursuits](../engine/pursuits.mjs) beyond walks. The reviewer may propose a purpose, person, piece of work and next step. The resident can pass, start, pause, resume, revise, finish or let go. Extend the existing pursuit record with a project ID, goal version, source, intended recipient if any, progress, obstacle and next opportunity. Offer a specific object and recipient before the first stitch or cut, including a person outside the usual two closest friends. Preserve work in progress. Record the intended purpose only if the resident chose it. A finished piece remains the maker’s until someone actually receives it. Pilot stitching and whittling, then test another kind of aim such as a reconciliation, a song or a return to the fell.
+- [ ] **7I.3 · Give conversations a reason and a consequence.** Add a topic and optional words to an eligible visit or encounter. Recheck presence and willingness when they meet. Let either resident decline, disagree, say little or act later. A scene worker modelled on [remarks](../remarks.mjs) with its own allowance can draft short exchanges using each speaker’s permitted context. Save one scene event per encounter with the speaker, listeners, time, place and exact words. Let each participant remember it differently. A remark can be mistaken, playful or gossip. A listener may form an opinion. Only witnessed events and validated actions can transfer goods, change a promise, settle a vote or establish a discovery.
+- [ ] **7I.4 · Reflect and remember.** Extend the existing [goal review](../goal-reviews.mjs) at the first suitable rest after a consequential day. Recall a few memories relevant to the people present and unfinished work. Record what changed, a revised opinion or aim, and an optional intention for tomorrow. Preserve the old version and its sources. Distil repeated evidence into a few durable beliefs at a weekly review when useful. Keep the bounded working memory and the full archive separate. Publish only a short diary passage the resident elects to share. Keep private reflections out of the feed, other residents’ prompts and Robin’s reporting.
+- [ ] **7I.5 · Let a visitor follow a life.** Index existing event IDs, participants and project versions by thread. Build on [ongoing matters](../engine/threads.mjs). Show what began it, the last meaningful step and what remains open on Watching cards, resident pages, Map, Walk and the Chronicle. Keep stamina and morale visible. Show only motives residents have shared. Let a quiet thread leave the front page and return months or years later. Close on a real outcome or a decision to stop. Let Robin quote lines he heard or can attribute and follow up on developments. Let meaningful gifts, jokes, setbacks and reconciliations outrank repeated requests. Preserve the full operational record in admin.
+- [ ] **7I.6 · Open the door to visitors last.** Hand off to [Stage 9](#stage-9-taking-part-l) after residents sustain stories of their own. Pilot one moderated, rate-limited letter through the carrier or a question Robin may pursue. Treat visitor text as untrusted correspondence. Record delivery once. The recipient can ignore it, answer privately or share a reply. Visitors cannot set goals, give commands or confer skills.
+
+##### How choices change
+
+**Make room for a third sitting.** In [pastimes](../engine/pastimes.mjs), replace the two-sittings-per-day limit and fixed 150-minute gap during the pilot. Let the likely effort, time available, recent repetition, daylight, stamina, morale and the resident’s own preference shape the choice. Completing one sitting can make continuing attractive. Each further sitting costs real village time and requires a fresh opportunity to stop. Guard against zero-time loops, repeated rewards and endless practice. Rest, solitude and an afternoon spent on nothing in particular remain good outcomes.
+
+**Keep care in the background.** Hunger, fatigue, cold and loneliness still matter. Reuse valid [standing instructions](../engine/standing.mjs) for routine meals, sleep and work. Surface urgent needs, missed child meals, cold homes and promises at risk immediately. A shortfall must be real and known to the speaker before it can crowd out another subject. Retire the random shortage conversation in [chance meetings](../sim.mjs) during the pilot. Let belonging, pride, curiosity, ease and mischief influence what appeals to each person without creating five new chores. Retain Stamina for capacity and Morale for outlook. Leave the pace of family life and the clock alone. Add no scheduled famines or extra deliveries.
+
+**Keep the [three roles](knowledge-graph.md) intact.** The reviewer shapes goals. The action model chooses among feasible options from [the menu](../engine/action-menu.mjs). The engine rechecks them at start and completion. Carry resident, goal version, project, object, choice and event IDs through interruptions and retries. Award skill, wellbeing and relationship changes once for the outcome. Keep countable goals separate from personal aims the resident judges. A practice the village cannot yet support follows [7E’s moot process](#7e-interests-skills-and-invention). Residents vote on bringing it to Dalecrest. Any development review stays private.
+
+**Separate speech, belief and fact.** Give a shared scene only information the speakers may disclose. Keep a separate record of who heard a claim and from whom. A private belief can be wrong and later corrected. A promise needs the ordinary offer and acceptance. Screen for invented participants, private disclosures and unsupported physical changes. Use plain, readable speech. If a reply is late, repeated, invalid or over budget, the meeting can stay quiet. Never delay the clock or fabricate a result.
+
+##### Tests and release decisions
+
+| Test | Evidence required before expanding |
+| --- | --- |
+| Agnes and the mittens | In a controlled test, choose a recipient, interrupt work for a household need, reload, resume, finish and deliver the correct pair once. Repeat with a changed recipient, a missed visit and a decision to keep the piece. In an unprompted run leave both the motive and outcome open. |
+| A life beyond errands | Compare the same saves, population, weather and choice seeds with the feature off and on for 30 village days in winter and summer. Trace at least one solitary pursuit and one involving a neighbour across different days. Compare feasible, offered, chosen, resumed, completed and abandoned steps per resident. Include people who had no chance to start. Test a voluntary third sitting, an urgent interruption and a resident who prefers rest. |
+| A conversation with consequences | Trace a claim through a listener, a later choice and a correction. An absent neighbour learns nothing. A rumour about salt cannot open a mine. Inspect ten randomly chosen scenes for relevance and distinct voices with names hidden. Count changes in later choices separately from lines spoken. |
+| An ordinary winter | Repeat a paired full year from a private copy before widening changes to work or free time. Compare the lowest food and wood reserves, hungry hours, missed breakfasts, cold homes, broken promises, rest, stamina and morale. Investigate deterioration before proceeding. Track household extremes as well as village averages. |
+| A live pilot | Start with read-only comparisons, then a small group including a maker, a potential recipient and a resident with a solitary interest. Review two complete village weeks alongside the baseline. Ask a returning reader what someone wanted, what interrupted them and what they chose next. Widen to the full cast only when the record supports the answer across several residents. No scene count, completed gift or salt discovery is required. |
+
+**Cost and safety.** Reuse existing action calls and reviews first. Compare [actual token charges](#cost-and-pacing), peak rolling-hour demand, waits and latency by resident and worker. Reserve before calling. Keep scenes and optional diary work separately capped and first to pause. Detect a quiet resident losing all their turns. Halt expansion on leaked private knowledge, duplicate effects, sustained budget waits or worsening welfare. A scripted success proves the path works. A live resident must still choose it.
+
+##### Reversing a pilot
+
+The annotated tag [`pre-mind-rebuild-2026-12-31`](https://github.com/nam37/dalecrest/tree/pre-mind-rebuild-2026-12-31) marks [the firewood release](https://github.com/nam37/dalecrest/commit/9c18111f3ae1cf8ac79ccd114f12942d1878db5a) before the separate gift repair. A private database snapshot taken 31 December 2026 at 00:27 UTC accompanies it. The tag identifies code. The snapshot contains the village at that time. Take a fresh pair immediately before each rollout and record the effective settings and separately installed admin version.
+
+1. Default every phase to off. Add versioned records alongside existing data. Test reading an old save and running the previous engine on a copy after the pilot has written new records. Check that switching off leaves the current clock, residents, promises, stock, earned progress and history intact.
+2. Disable the affected phase and its dependants first. Stop reservations, reject stale replies and let verified actions finish safely. Resume ordinary menus and reviews. Preserve the records for diagnosis. Prefer a compatible release that keeps the gift repair.
+3. If a code rollback is needed, reproduce the tagged release in an isolated checkout, check it against a copy of the current save, and use a reviewed revert through the normal deployment path. Keep the live branch history intact. Verify the clock advances, admin loads and a saved action completes once.
+4. Restore a database only for damaged state. Stop writers, preserve a fresh copy, verify the selected backup and rehearse the restore in isolation. Compare village time, people, events, promises and stores. Get explicit approval for any lost history before replacing live data. Never repeat the food refund or grain delivery.
+
+**Done when** a visitor can follow several residents pursuing different things they chose, including a project that survives a setback and someone who freely changes course. The village keeps meeting ordinary needs, private knowledge stays private and turning the pilot off preserves the lives already lived.
 
 ### Stage 8. The world comes to Dalecrest (A–C)
 
@@ -992,10 +1048,13 @@ More than one village with a road between them. This multiplies everything above
 - Stage 7F uses Stage 7E’s interests, Stage 2’s personal observations, Stage 3h’s stamina and morale and the existing Stage 8B.2 search rules. Start with individual walks on the current map. Group expeditions, new resources and new skills can wait for the results.
 - **[Stage 7G. Personal Agency](#7g-personal-agency) is in a live pilot.** Use Stage 6b to compare ordinary days with the pilot before widening Exploration or adding more resource systems. A salt discovery is never a prerequisite.
 - **[Stage 7H. Commitment](#7h-commitment) builds on 7G.** Check the full history of a motion, including failed attempts, before drawing conclusions about a village’s willingness to act.
+- **[Stage 7I. Mind Rebuild](#7i-mind-rebuild) comes next.** Build on 7E’s skills, 7G’s pursuits, 7H’s commitments and 6b’s welfare checks. Prove a resident can pursue a personal aim across interruptions before giving conversations more space. Visitor letters follow only after the story pilot.
 - Stage 8 pilots travelers, courier letters and trade within one village before broader visitor participation in Stage 9 and multiple villages in Stage 10.
 - Stage 9 needs Stage 4's ballots and positions, which are what make a visitor's petition something residents can answer.
 
 ## Cost and pacing
+
+**[Mind Rebuild](#7i-mind-rebuild) estimate.** The proposal allows roughly 4.4 million tokens per real day for choices, 0.3 million for scenes and 0.4 million for reflections. That adds up to 5.1 million, about 46% above its 3.5 million baseline. These are estimates. Measure again after the winter changes, including peak demand, per-resident waits and billed cost by model. Trial a short character summary on existing funded turns first. Keep optional workers off by default and agree a ceiling before increasing spend.
 
 **[Personal Agency](#7g-personal-agency) baseline · 23–29 December 2026, Eastern time.** The live village recorded 15,748 charged action requests using 23,181,635 tokens. Of 15,628 applied choices, 7,918 (50.7%) concerned oven checks, practical conversations or request reviews. These occupied about 7% of village time, including travel. The busiest rolling hour used 399,154 of 480,000 action tokens.
 
@@ -1088,7 +1147,7 @@ The central test: **can someone follow Mabel, return the next day, and tell whet
 8. **Mortality and continuity.** The live village kept its existing save when Stage 3 launched on 22 November 2026. Mortality was initially disabled there. The live village now uses the same mortality rules as the Sandbox.
 9. **How far visitors may reach.** Stage 9 can stop at any step. The courier trial in Stage 8 is the first to require moderation.
 10. **How long a year is.** Stage 3 proposes a year of about 48 village days. The calendar and the weather now keep the real year of 365, which at two village days to a real day takes six real months. One of the two has to give. *Decided, 22 November 2026: the real year. Stage 3 was built on it.*
-11. **Whether the wood store grows with the village.** It holds 32 bundles at any size. With winter fuel that is about a day's burning for thirty hearths in frost, so a large village cannot lay in wood for a cold spell.
+11. **Whether the wood store grows with the village.** *Decided, 30 December 2026.* [Firewood](firewood.md) now has covered space for at least 64 bundles, scaled with demand. Residents keep overflow. A seasonal target guides future work.
 12. **What the common store's building is called.** It was proposed as a commissary. "Storehouse" is the working name here, because the word fits 1312 and the plan already speaks of the common store. *Decided, 22 November 2026: the Storehouse.*
 13. **Whether households keep a larder and a woodpile.** Stage 3a keeps them as the place a day's allowance is carried to. A stricter commune would have everyone eat at a common table in the hall, and would undo part of Stage 3's households. *Decided, 22 November 2026: households keep both, and the allowance is carried to the larder.*
 14. **Whether the oven's flour and firewood move to the storehouse.** The promise pilot rests on Mabel counting them at the oven, and acceptance tests 4 and 9 name that count. Stage 3a leaves both where they are, and leaves household firewood at the woodpile. *Decided, 22 November 2026: they stay at the oven.*

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { availableActions, createVillage, startChosen, stepVillage } from './sim.mjs';
 import { reserveAction, startChosenAction } from './action-turns.mjs';
-import { clearHappenings, configureHappenings, finishMatter, mattersOf } from './engine/happenings.mjs';
+import { clearHappenings, configureHappenings, finishMatter, happeningsContext, keep, mattersOf, openMatter } from './engine/happenings.mjs';
 import { interestMenu, localInterest, recordChoice } from './engine/interests.mjs';
 import { finishPastime, pastimeContext, pastimeProfile } from './engine/pastimes.mjs';
 import { publicVillage } from './village-feed.mjs';
@@ -172,6 +172,89 @@ test('a real gift can suggest a craft, and an unfinished piece can outlast that 
   world.minute += 7 * DAY;
   assert.ok(!offer(untried, village).shown.includes('whittle'));
   assert.ok(offer(to, village).shown.includes('whittle'));
+});
+
+const mittens = 'a pair of knitted mittens';
+
+function finishMittens() {
+  const { actor, village, world } = fixture('agnes', DAY + 950);
+  const other = village.actors[1];
+  keep(actor, mittens, world.minute - DAY, 'a gift from ' + other.name, other.id);
+  actor.pastimes = { n: {}, best: {}, work: { stitch: { item: 3, done: 5 } } };
+  actor.action = { kind: 'pastime', pastime: 'stitch', target: actor.home };
+  finishPastime(actor, village, () => {});
+  return JSON.parse(JSON.stringify(village));
+}
+
+test('after a reload Agnes gives the mittens she made and keeps the pair she was given', () => {
+  const village = finishMittens(), { world, actors: [agnes, other] } = village;
+  const [original, made] = agnes.keepsakes, [gift] = mattersOf(world, agnes, 'gift');
+  assert.equal(made.name, mittens);
+  assert.equal(original.from, other.id);
+  agnes.action = { kind: 'matter', matterId: gift.id, peerId: other.id, met: world.minute };
+  const events = [];
+  finishMatter(agnes, village, (_, message) => events.push(message));
+  finishMatter(agnes, village, (_, message) => events.push(message));
+  assert.deepEqual(agnes.keepsakes, [original]);
+  assert.equal(events.length, 1);
+  assert.match(events[0], /knitted mittens, made with her own hands/);
+  assert.ok(made.id);
+  assert.equal(other.keepsakes.at(-1).id, made.id);
+  assert.equal(other.keepsakes.at(-1).from, agnes.id);
+});
+
+test('losing the exact gift withdraws the offer and invalidates a delivery already started', () => {
+  const village = finishMittens(), { world, actors: [agnes, other] } = village;
+  const [gift] = mattersOf(world, agnes, 'gift'), choice = 'matter:' + gift.id + ':to-' + other.id;
+  agnes.relationships[other.id] = 99;
+  other.action = { kind: 'idle', target: agnes.home, phase: 'working', remaining: 180 };
+  agnes.action = { kind: 'waiting', since: world.minute, target: agnes.home };
+  agnes.position = { ...other.position };
+  assert.ok(availableActions(agnes, village).has(choice));
+  const before = structuredClone(other);
+  // The keepsake list is bounded. Even an identical replacement is a different object.
+  for (let i = 0; i < 7; i++) keep(agnes, 'a token ' + i, world.minute);
+  keep(agnes, mittens, world.minute, 'made with my own hands');
+  assert.equal(availableActions(agnes, village).has(choice), false);
+  assert.ok(!happeningsContext(agnes, world).openMatters?.some(s => s.includes(mittens)));
+  agnes.action = { kind: 'matter', matterId: gift.id, peerId: other.id, met: world.minute };
+  finishMatter(agnes, village, () => assert.fail('no gift took place'));
+  assert.equal(agnes.keepsakes.at(-1).name, mittens);
+  assert.deepEqual(other, before);
+  assert.equal(mattersOf(world, agnes, 'gift').length, 0);
+});
+
+test('legacy gift offers match by origin and minute, and leave ambiguous pairs alone', () => {
+  for (const count of [0, 1, 2]) {
+    const { actor, village, world } = fixture('agnes'), other = village.actors[1];
+    keep(actor, mittens, world.minute - 1, 'made with my own hands');
+    keep(actor, mittens, world.minute, 'a gift from ' + other.name, other.id);
+    const prior = structuredClone(actor.keepsakes);
+    for (let i = 0; i < count; i++) keep(actor, mittens, world.minute, 'made with my own hands');
+    const gift = openMatter(village, 'gift', { owner: actor, data: { item: mittens, pastime: 'stitch' } });
+    actor.action = { kind: 'matter', matterId: gift.id, peerId: other.id, met: world.minute };
+    const before = structuredClone(actor.keepsakes);
+    finishMatter(actor, village, () => {});
+    assert.deepEqual(actor.keepsakes, count === 1 ? prior : before);
+    assert.equal(other.keepsakes?.length ?? 0, count === 1 ? 1 : 0);
+  }
+});
+
+test('gathering honey makes the new crock available without giving away an earlier gift', () => {
+  const { actor, village, world } = fixture('agnes'), other = village.actors[1];
+  const honey = 'a crock of wild honey';
+  keep(actor, honey, world.minute - 1, 'a gift from ' + other.name, other.id);
+  const original = actor.keepsakes[0];
+  const nest = openMatter(village, 'honey', { owner: actor, data: { place: 'wood' } });
+  world.haps.seed = 1; // The first draw succeeds.
+  actor.action = { kind: 'matter', matterId: nest.id, response: 'take' };
+  finishMatter(actor, village, () => {});
+  const [gift] = mattersOf(world, actor, 'gift');
+  assert.ok(gift.data.keepsakeId);
+  actor.action = { kind: 'matter', matterId: gift.id, peerId: other.id, met: world.minute };
+  finishMatter(actor, village, () => {});
+  assert.deepEqual(actor.keepsakes, [original]);
+  assert.equal(other.keepsakes.at(-1).id, gift.data.keepsakeId);
 });
 
 test('local choices can reflect the last outcome, without borrowing a mood from an unrelated event', () => {

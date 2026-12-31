@@ -4,7 +4,7 @@
 // (see happenings.mjs) that named residents can act on, with an outcome the engine decides and a cost for
 // leaving it. Most leave something behind: a keepsake, a debt of thanks, a tale that goes round.
 import { roll, chance, pick, draw, first, has, affinity, bond, trust, feel, unfeel, talk, told, tally, keep, openMatter, closeMatter, defineMatter,
-  byId, nudge, quirk, book, relieve, owe } from './happenings.mjs';
+  byId, nudge, quirk, book, relieve, owe, prepareGift } from './happenings.mjs';
 import { personAtVisitSite } from './visits.mjs';
 import { warmthOf, trustOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
@@ -309,8 +309,7 @@ defineMatter('honey', {
   finish(actor, m, action, state, emit) {
     const { world } = state;
     if (chance(world, 0.55 + (has(actor, 'steadfast') ? 0.12 : 0) + (has(actor, 'meticulous') ? 0.1 : 0))) {
-      keep(actor, 'a crock of wild honey', world.minute, 'taken from a bees’ nest in the coppice');
-      openMatter(state, 'gift', { owner: actor, hours: 120, data: { item: 'a crock of wild honey' }, nudge: false });
+      prepareGift(state, actor, 'a crock of wild honey', 'taken from a bees’ nest in the coppice', { nudge: false });
       feel(actor, 'proud', world.minute, 8, 'bringing home wild honey');
       told(state, emit, { text: actor.name + ' smoked out the bees’ nest in the coppice and brought home a crock of wild honey.', ids: [actor.id], kind: 'honey', tone: 'warm', notable: 4, thread: m.id });
     } else {

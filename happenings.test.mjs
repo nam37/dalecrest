@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionBody } from './decisions.mjs';
 import { shapeActionMenu } from './engine/action-menu.mjs';
-import { book, byId, matterChoices, mattersOf, openMatter, tickMatters, feel, bond, fresh, talk, configureHappenings } from './engine/happenings.mjs';
+import { book, byId, matterChoices, mattersOf, openMatter, prepareGift, tickMatters, feel, bond, fresh, talk, configureHappenings } from './engine/happenings.mjs';
 import { judge, PUBLIC } from './engine/chronicle.mjs';
 import { beginIncident } from './engine/incidents.mjs';
 import { meet } from './engine/encounters.mjs';
@@ -140,7 +140,7 @@ test('feelings and open matters reach the model, and nothing is offered to the i
   feel(a, 'sore', world.minute, 12, 'a short-weight loaf', b);
   bond(state, a, b, -5);
   configureHappenings(world, 'pilot');
-  const gift = openMatter(state, 'gift', { owner: a, data: { item: 'a wooden spoon' } });
+  const gift = prepareGift(state, a, 'a wooden spoon', 'made with my own hands');
   const { menu } = shapeActionMenu(a, state, availableActions(a, state));
   const audit = {}, names = locationsOf(map, actors);
   const body = actionBody(a, world, menu, names, undefined, {}, audit);

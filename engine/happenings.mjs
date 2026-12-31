@@ -151,9 +151,19 @@ export function relieve(actor, amount) {
 // ---------------------------------------------------------------- things kept, things said
 
 export function keep(actor, name, minute, note, from) {
+  const keepsake = { name, since: minute, ...(note && { note }), ...(from && { from }) };
   actor.keepsakes ??= [];
-  actor.keepsakes.push({ name, since: minute, ...(note && { note }), ...(from && { from }) });
+  actor.keepsakes.push(keepsake);
   if (actor.keepsakes.length > 8) actor.keepsakes.shift();
+  return keepsake;
+}
+
+// The offer and the physical item share a stable identity across saves and changes of owner.
+export function prepareGift(state, owner, item, note, { pastime, nudge = true } = {}) {
+  const gift = openMatter(state, 'gift', { owner, hours: 120, data: { item, ...(pastime && { pastime }) }, nudge });
+  gift.data.keepsakeId = 'gift:' + gift.id;
+  keep(owner, item, gift.since, note).id = gift.data.keepsakeId;
+  return gift;
 }
 
 // Something worth telling. how completes "X told Y how ...". heard lists who already knows.
