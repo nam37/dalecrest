@@ -15,6 +15,8 @@ import { sheetContext, sheetStamp } from './engine/character-sheet.mjs';
 import { personalArchive } from './knowledge.mjs';
 import { personalRecall } from './engine/personal-recall.mjs';
 import { choosePursuit, offerPursuit } from './engine/pursuits.mjs';
+import { offerCraft, chooseCraft } from './engine/craft-projects.mjs';
+import { likes } from './engine/pastimes.mjs';
 
 export const goalModel = process.env.DALECREST_GOAL_MODEL?.trim() || 'claude-haiku-5-5';
 export const goalBudget = Number(process.env.GOAL_REVIEW_TOKENS_PER_HOUR || 30000);
@@ -120,13 +122,22 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
       pursuit: { type: 'string', enum: personal.options.map(o => o.id) }, purpose: { type: 'string' } } };
     system += '\nYou have one optional personal interest outside the four ordinary goals. Choose a pursuit id from personalTime. A place can matter simply because you love being there. For a new or changed walk, use purpose for a short first-person intention in your own words grounded in that experience. Invent no facts. Otherwise leave purpose empty. Keeping time open is a real choice. Do not publish private reflections in your statement.';
   }
+  const craft = offerCraft(actor, village, likes);
+  if (craft) {
+    input.handwork = craft.input;
+    const string = { type: 'string' };
+    const project = { type: 'object', additionalProperties: false, required: ['action', 'piece', 'recipient', 'goalId', 'purpose'],
+      properties: { action: { type: 'string', enum: craft.actions }, piece: string, recipient: string, goalId: string, purpose: string } };
+    schema = { ...schema, required: [...schema.required, 'project'], properties: { ...schema.properties, project } };
+    system += '\nHandwork is optional. Pass to leave things as they are. For start or revise choose a listed piece ID, self or a neighbour ID as recipient, and a short private first-person purpose. Optionally link an unchanged personal evidence goal by goalId. Leave unused fields empty. A gift creates no debt. The numbers show completed sittings. Pause leaves work intact. Let_go drops the intention. Keep retains a finished piece. Never claim an outcome or publish a private aim.';
+  }
   const offered = [...new Set([...recalled.map(m => memoryKey(actor, m)), ...input.evidence.map(e => e.key),
     ...[personal?.current?.origin, personal?.current?.last, personal?.current?.interrupted].filter(Boolean).map(m => m.key),
     ...(personal?.options.flatMap(o => o.source ? [o.source.key] : []) ?? [])])];
   const body = JSON.stringify({ model, max_tokens: REVIEW_REPLY_TOKENS, system,
     messages: [{ role: 'user', content: JSON.stringify(input) }],
     output_config: { format: { type: 'json_schema', schema } } });
-  return { body, offered, planOffer, personal };
+  return { body, offered, planOffer, personal, craft };
 }
 
 // Under the clock's lock: picks the resident whose review has waited longest, if the hour's cap allows,
@@ -148,12 +159,12 @@ export async function claimReview(db, village, { budget = goalBudget, model = go
     // A review that failed for this same call waits ten minutes before it is tried again.
     if (prior && prior.status !== 'applied' && Number(prior.observed_minute) >= actor.reviewDue.since && prior.recent) continue;
     const archive = agencyLevel(village.world) >= 2 ? await personalArchive(db, actor, village.world.minute) : [];
-    const { body, offered, planOffer, personal } = reviewRequest(actor, village, names, archive, model);
+    const { body, offered, planOffer, personal, craft } = reviewRequest(actor, village, names, archive, model);
     const estimate = reviewReserve(body);
     if (spend.spent + estimate > budget) return { budgetLimited: true };
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
-    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal,
+    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal, craft,
       ...(quietPilot(village.world, actor) && { mindRebuild: 'quiet', sheetStamp: sheetStamp(actor, village.world) }) };
   }
   return null;
@@ -210,6 +221,10 @@ export async function settleReview(db, village, claim, reply, recordEvents) {
         const decision = choosePursuit(actor, village.world, claim.personal, read.review.pursuit, claim.id,
           screenStatement(read.review.purpose));
         if (decision) result.pursuit = decision;
+      }
+      if (claim.craft) {
+        const project = chooseCraft(actor, village, claim.craft, read.review.project, claim.id);
+        if (project) result.project = project;
       }
       status = 'applied';
       const changed = result.applied.filter(a => a.action !== 'keep');

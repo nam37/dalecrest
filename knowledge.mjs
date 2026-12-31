@@ -90,6 +90,7 @@ export async function writeGoals(db, actors) {
   const rows = [];
   for (const actor of actors) {
     const personal = actor.agency?.pursuit ? [...(actor.agency.versions ?? []), actor.agency.pursuit] : [];
+    if (actor.agency?.craft) personal.push(...(actor.agency.craftVersions ?? []), actor.agency.craft);
     for (const g of [...(actor.goalBook || []), ...(actor.goalHistory || []), ...personal]) {
       if (g.stored) continue;
       rows.push({ actor_id: actor.id, goal_id: g.id, version: g.version, kind: g.kind, text: g.text, focus: g.focus ?? null,

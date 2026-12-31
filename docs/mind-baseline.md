@@ -54,7 +54,7 @@ The combined charge was **1,015,769 tokens** across those two workers in ten rea
 
 ## Village-wide pilot
 
-The live setting is `VILLAGE_MIND_REBUILD=quiet` for every adult. Full Personal Agency, Interests and Happenings were already running. The first three-resident setting lasted 14 village minutes on 28 January, followed by the whole village at minute 260177. Use the earlier two-day window for the comparison. Shared work and relationships make residents within one village an unreliable control group for each other.
+Full Personal Agency, Interests and Happenings were all active in the live village before Mind Rebuild began. The first three-resident setting lasted 14 village minutes on 28 January. At minute 260177, `VILLAGE_MIND_REBUILD=quiet` applied the new rules to all 18 adults. At minute 260231, all 18 [private histories](mind-characters.md) were enabled. Use the earlier two-day window for the comparison. Shared work and relationships make residents within one village an unreliable control group for each other.
 
 - **Requests.** Remember the latest declined or withdrawn request for each ordinary provision privately. A new witness or helper on its own leaves the question settled. An actual change in the count, news that the required input has arrived, urgent hunger or cold, a short household breakfast or a newly short public wood tally can reopen it. A delivery of the requested item retires the old low reading. A fresh shortage must be observed before asking again. Still require actual grain to request grinding or protect the oven check.
 - **Reviews.** An open request can be reconsidered once as its deadline approaches, even if only the original dated evidence exists. New information remains eligible. Urgent needs keep ordinary care options available. An attempt to withdraw that fails to reach the helper leaves the request open.
@@ -106,7 +106,7 @@ node --test mind-rebuild.test.mjs tools/mind-baseline.test.mjs tools/mind-pilot-
 
 The integration test uses `DALECREST_TEST_ADMIN_URL` to create a temporary database on a test server. Without it, the integration test skips. Never point this variable at the live service.
 
-If the pilot is later enabled, set `VILLAGE_MIND_REBUILD=0` and restart the affected service on the compatible release first. Confirm the clock advances, pending replies from the prior mode are superseded, active work resolves once and fresh menus return. Keep the gift repair where possible. The tag predates that repair. Follow the [recovery procedure](roadmap.md#reversing-a-pilot) before any code or database rollback.
+To stop the pilot, set `VILLAGE_MIND_REBUILD=0` and restart the affected service on the compatible release first. Confirm the clock advances, pending replies from the prior mode are superseded, active work resolves once and fresh menus return. Keep the gift repair where possible. The tag predates that repair. Follow the [recovery procedure](roadmap.md#reversing-a-pilot) before any code or database rollback.
 
 ## Before advancing
 

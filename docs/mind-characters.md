@@ -22,7 +22,7 @@ The [backfill](../character-sheets.mjs) runs when the existing Mind Rebuild swit
 
 ## Using a sheet
 
-The first release stores sheets before using them. Review the evidence checks together. The village-wide review applies to the current version only. Later adults use that version after their own checks pass.
+The first release stores sheets before using them. All 18 adults passed the in-place check at village minute 260229 on 28 January 1313. Their histories began at minute 260227 and were enabled together at 260231. All 18 had an interest, a voice cue and a current personal aim. Seven had enough evidence of a recurring time of day. The first completed live goal review included its owner's cues. The village-wide review applies to this version only. Later adults use that version after their own checks pass.
 
 On an eligible morning or afternoon choice the resident can see a short voice cue, an interest, the usual time for that interest if supported, an active personal aim and a relevant impression. The same cues may appear during the existing goal review. The action request uses the once-a-day outlook allowance. Short cues count against the existing reservations. An unsupported sheet contributes nothing. The engine still checks the actual menu, presence, stock, promises, object identity and action completion.
 

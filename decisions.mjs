@@ -173,6 +173,12 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   if (p && audit && (outlook || follow)) {
     audit.pursuit = { goal: pursuitKey(actor, p), basis: p.basis, outlook, follow };
   }
+  const project = [...menu.values()].find(a => a.projectKey);
+  if (project) {
+    const p = actor.agency.craft;
+    observation.handwork = { purpose: p.purpose, next: p.next, ...(p.about && { intendedFor: names[p.about]?.name ?? p.about }) };
+    if (audit) audit.project = { goal: project.projectKey, done: p.done, basis: p.basis };
+  }
   const options = Array.from(menu, ([value, action]) => ({
     value, description: actionDescription(action, names)
   }));

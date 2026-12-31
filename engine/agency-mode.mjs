@@ -14,11 +14,11 @@ export function configureAgency(world, value) {
   return before !== world.personalAgency;
 }
 
-// Stage 7I.0 uses the existing agency rules as its control. An allowlist
-// limits the pilot to the residents making those decisions.
+// The quiet and projects modes run village-wide. The older quiet-only
+// allowlist remains readable for rehearsals of the first release.
 export function configureMindRebuild(world, value) {
   const before = world.mindRebuild;
-  if (agencyLevel(world) === 3 && typeof value === 'string' && /^quiet(?::[a-z0-9_-]+(?:,[a-z0-9_-]+)*)?$/.test(value)) {
+  if (agencyLevel(world) === 3 && typeof value === 'string' && /^(?:projects|quiet(?::[a-z0-9_-]+(?:,[a-z0-9_-]+)*)?)$/.test(value)) {
     world.mindRebuild = value;
   } else delete world.mindRebuild;
   return before !== world.mindRebuild;
@@ -27,5 +27,5 @@ export function configureMindRebuild(world, value) {
 export function quietPilot(world, actor) {
   const mode = world?.mindRebuild;
   if (typeof mode !== 'string' || agencyLevel(world) !== 3) return false;
-  return mode === 'quiet' || (mode.startsWith('quiet:') && mode.slice(6).split(',').includes(actor.id));
+  return mode === 'projects' || mode === 'quiet' || (mode.startsWith('quiet:') && mode.slice(6).split(',').includes(actor.id));
 }

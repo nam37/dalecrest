@@ -18,6 +18,14 @@ const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodH
 // private assessments out of both paths, including after switching it off.
 export function residentData(actor) {
   const { interestHistory, sheet, ...shown } = actor;
+  if (shown.agency?.craft) {
+    const { craft, craftVersions, craftRevision, ...agency } = shown.agency;
+    shown.agency = agency;
+  }
+  if (shown.action?.projectKey) {
+    const { projectKey, projectStep, describe, choiceId, ...action } = shown.action;
+    shown.action = action;
+  }
   if (shown.observations?.settledAppeals) {
     const { settledAppeals, ...observations } = shown.observations;
     shown.observations = observations;

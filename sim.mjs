@@ -65,6 +65,7 @@ import * as happenings from './engine/happenings.mjs';
 import { meet } from './engine/encounters.mjs';
 import { dawnIncidents, tickIncidents } from './engine/incidents.mjs';
 import { finishPastime, pastimeChoices } from './engine/pastimes.mjs';
+import { interruptCraft } from './engine/craft-projects.mjs';
 import { walkStoryChoices, finishWalkStory } from './engine/walk-stories.mjs';
 import { deferred, notePlace, pursuitsOn } from './engine/pursuits.mjs';
 import { finishPerformance, performMinute, skillChoices } from './engine/skill-actions.mjs';
@@ -651,6 +652,9 @@ function choose(actor, state, menu, diagnostics) {
   let pastimes;
   if (!ill && happenings.on(world)) {
     const add = (id, action, score, reason) => {
+      // A directed delivery may be offered outside leisure hours. Keep
+      // the piece with its maker while the same care rule would stop it.
+      if (action.projectKey && personalInterruption(actor, world)) return;
       if (menu) menu.set(id, action);
       else choices.push({ ...action, score: score - weary + 4 * random(world), reason });
     };
@@ -1280,6 +1284,12 @@ function shareTable(actor, state, emit) {
   if (site === 'hall') shareCustom(state, emit, site, 'meal', a, b);
 }
 
+function personalInterruption(actor, world) {
+  if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return 'The household needed food for the children.';
+  if (actor.illness || Math.max(actor.needs.hunger, actor.needs.cold, actor.needs.fatigue) >= standing.PILOT.urgent)
+    return 'They needed to look after their health.';
+}
+
 function interruptWalk(actor, state, emit, reason) {
   const { action } = actor;
   action.remaining = 0;
@@ -1290,9 +1300,8 @@ function interruptWalk(actor, state, emit, reason) {
 }
 
 function walkInterruption(actor, world, sky) {
-  if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return 'The household needed food for the children.';
-  if (actor.illness || Math.max(actor.needs.hunger, actor.needs.cold, actor.needs.fatigue) >= standing.PILOT.urgent)
-    return 'They needed to look after their health.';
+  const care = personalInterruption(actor, world);
+  if (care) return care;
   if (sky.rain > 0.7 || sky.snow > 0.55) return 'The weather closed in.';
   if (Object.values(actor.helpBook ?? {}).some(r => r.helperId === actor.id && r.status === 'accepted' &&
       r.due <= world.minute + 120)) return 'A promise needed keeping.';
@@ -1382,6 +1391,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     if (actor.action.pastime === 'explore' && pursuitsOn(world)) {
       interruptWalk(actor, state, emit, 'The village moot interrupted the walk.');
     }
+    if (actor.action.projectKey) interruptCraft(actor, state, 'The village moot was about to begin.');
     endShiftEarly(actor, state, emit, 'interrupted', 'the village moot was about to begin');
     if (actor.action.kind === 'conversation') missedConversation(actor, minute, emit, 'the village moot was about to begin');
     if (actor.action.kind === 'compose') finishSongSession(actor, minute, emit, true);
@@ -1406,6 +1416,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     n.loneliness = clamp(n.loneliness + (resting ? 0.006 : 0.043 * (petAtHome(world, actors, actor) ? PET_COMPANY : 1)));
     if (happenings.on(world)) happenings.tickTedium(actor, minute);
     sustain(actor);
+    if (action.projectKey && action.remaining > 0) {
+      const care = personalInterruption(actor, world);
+      if (care) interruptCraft(actor, state, care);
+    }
     if (action.pastime === 'explore' && action.remaining > 0 && pursuitsOn(world)) {
       const reason = walkInterruption(actor, world, sky);
       if (reason) interruptWalk(actor, state, emit, reason);

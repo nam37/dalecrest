@@ -187,7 +187,7 @@ export function sheetReady(actor, world) {
 
 export function sheetStamp(actor, world) {
   const s = actor.sheet;
-  return sheetReady(actor, world) ? [s.version, s.asOf, s.reviewRevision].join('.') : null;
+  return sheetReady(actor, world) ? [s.version, s.asOf, s.reviewRevision].join('.') + (world.mindRebuild === 'projects' ? '.projects' : '') : null;
 }
 
 // Give the owner a few cues on an existing funded turn. No raw archive,

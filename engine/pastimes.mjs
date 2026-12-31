@@ -6,7 +6,8 @@
 import { roll, chance, pick, draw, first, has, bond, trust, feel, feels, unfeel, talk, told, tally, keep, vary, prepareGift, closeMatter, defineMatter, matterBetween,
   byId, quirk, book, relieve, whereabouts } from './happenings.mjs';
 import { warmthOf } from './bonds.mjs';
-import { weatherAt } from './seasons.mjs';
+import { daylight, weatherAt } from './seasons.mjs';
+import { lowMorale, lowStamina, wellbeingOf } from './wellbeing.mjs';
 import { place, placesOf, route, walkingSpeed } from './roads.mjs';
 import { enjoysFishing } from './foraging.mjs';
 import { canExplore, extraInterests, interestMenu, interestNotes, interestProfile, introduce, localInterest, recordSitting } from './interests.mjs';
@@ -19,6 +20,8 @@ import { pastimesFor, nextSteps, progress, recordSkill, skillsOn } from './skill
 import { completedWalk, explorationWalk, finishWalk } from './exploration.mjs';
 import { agencyLevel } from './agency-mode.mjs';
 import { notePlace } from './pursuits.mjs';
+import { goalKey } from './goals.mjs';
+import { MAKES, plannedWork, validSitting, craftProgress, craftDelivery, given, pauseDelivery } from './craft-projects.mjs';
 
 const DAY = 1440;
 const near = (a, b, reach = 5) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y) <= reach;
@@ -38,13 +41,6 @@ const mine = actor => actor.pastimes ??= { n: {}, work: {}, best: {} };
 const TALES = ['Havelok the Dane', 'the fox and the cheeses', 'how the Devil built the mill bridge in a night', 'the green knight who kept his head under his arm', 'the three dead kings'];
 const TUNES = ['“The Cuckoo’s Nest”', '“Sumer Is Icumen In”', '“The Miller’s Daughter”'];
 
-// Things made over several sittings. give marks what can be given away.
-const MAKES = {
-  whittle: [{ name: 'a spoon of cherry wood', sittings: 4 }, { name: 'a toy horse on wheels', sittings: 6 }, { name: 'a set of ninepins', sittings: 8 }, { name: 'a comb of boxwood', sittings: 5 },
-    { name: 'a whistle of elder', sittings: 3 }, { name: 'a three-legged stool', sittings: 7 }, { name: 'a ladle with a hooked handle', sittings: 5 }],
-  stitch: [{ name: 'an embroidered kerchief', sittings: 5 }, { name: 'a purse worked with a border of leaves', sittings: 7 }, { name: 'a cap with a band of blue thread', sittings: 5 },
-    { name: 'a pair of knitted mittens', sittings: 6 }, { name: 'a girdle woven in three colours', sittings: 8 }],
-};
 
 // where returns the place a resident would do it, or null if they cannot now. suits are the traits it
 // appeals to. fair means it wants dry weather. Each done() tells what came of one sitting.
@@ -240,11 +236,14 @@ export const PASTIMES = {
 // One sitting at something made by hand. When it is finished it becomes a keepsake that can be given.
 function make(actor, state, emit, key, verb) {
   const { world } = state, p = mine(actor);
-  const job = p.work[key] ??= { item: Math.floor(roll(world) * MAKES[key].length), done: 0 };
+  const project = actor.action.projectKey && actor.agency.craft;
+  const job = p.work[key] ??= { item: project ? project.item : Math.floor(roll(world) * MAKES[key].length), done: 0 };
   const item = MAKES[key][job.item];
-  if (++job.done < item.sittings) return say(state, emit, actor, actor.name + ' sat ' + verb + ' at ' + item.name + (job.done === 1 ? ', newly begun.' : job.done * 2 >= item.sittings ? ', now more than half made.' : '.'), job.done === 1 ? 2 : 1);
+  job.done++;
+  if (project) craftProgress(actor, state, job.done);
+  if (job.done < item.sittings) return say(state, emit, actor, actor.name + ' sat ' + verb + ' at ' + item.name + (job.done === 1 ? ', newly begun.' : job.done * 2 >= item.sittings ? ', now more than half made.' : '.'), job.done === 1 ? 2 : 1);
   delete p.work[key];
-  prepareGift(state, actor, item.name, 'made with my own hands', { pastime: key });
+  if (!project) prepareGift(state, actor, item.name, 'made with my own hands', { pastime: key });
   feel(actor, 'proud', world.minute, 8, 'finishing ' + item.name);
   say(state, emit, actor, actor.name + ' finished ' + item.name + ' after ' + item.sittings + ' sittings.', 3, { tone: 'warm' });
 }
@@ -258,20 +257,36 @@ for (const key of pastimesFor().keys()) {
   if (!Object.hasOwn(PASTIMES, key)) throw Error('Unknown skill pastime: ' + key);
 }
 
-export function leisureTime(actor, world) {
+function freeTime(actor, world) {
   const h = world.minute % DAY / 60, today = Math.floor(world.minute / DAY), mine_ = actor.pastimes ?? {};
   // Leisure comes after the day's work: on a day of rest, late in the afternoon, or once a shift is done.
-  // Two sittings a day is plenty, with a few hours between.
   if (actor.needs.hunger >= 55 || actor.needs.fatigue >= 70 || actor.needs.cold >= 70) return;
   if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return;
   // A free morning need not depend on a completed shift, especially for
   // someone whose trade is out of season. Leave the second sitting for later.
   const ownTime = agencyLevel(world) === 3 && h >= 7 && h < 15.5 &&
     canExplore(actor, world) && (mine_.day !== today || !mine_.sat);
-  if (!(ownTime || restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today)) return;
-  if (mine_.day === today && mine_.sat >= 2) return;
-  if (world.minute - (mine_.at ?? -Infinity) < 150) return;
-  return true;
+  return ownTime || restDay(world.minute) || h >= 15.5 || actor.lastWorkDay === today;
+}
+
+export function leisureTime(actor, world) {
+  const p = actor.pastimes ?? {};
+  if (!freeTime(actor, world) || (p.day === Math.floor(world.minute / DAY) && p.sat >= 2)) return;
+  if (world.minute - (p.at ?? -Infinity) >= 150) return true;
+}
+
+// Only the work the resident actually chose can get an extra sitting.
+// Continuing still needs a fresh decision, travel and a full working period.
+function canContinue(actor, world, project) {
+  const p = actor.pastimes, last = project.last, now = world.minute;
+  if (!p || !last || last.interrupted || last.minute !== p.at || p.day !== Math.floor(now / DAY) ||
+      p.sat >= 3 || actor.illness || !canExplore(actor, world) || !freeTime(actor, world) ||
+      !wellbeingOf(actor) || lowStamina(actor) || lowMorale(actor)) return false;
+  const preferred = actor.sheet.impressions.preferences.some(r => r.pastime === project.key);
+  const effort = PASTIMES[project.key].minutes;
+  const afterDark = now % DAY + effort > daylight(now).sunset;
+  const breakMinutes = effort + (p.sat - 1) * 30 + (afterDark ? 30 : 0) + (preferred ? 0 : 15);
+  return now - p.at >= breakMinutes;
 }
 
 // Generic sessions use the same leisure budget, menu, evidence and memory
@@ -291,20 +306,25 @@ function pastime(key, world) {
 
 export function pastimeChoices(actor, state, add, scout) {
   const { world, map } = state, h = world.minute % DAY / 60, sky = weatherAt(world.minute, map.seed), mine_ = actor.pastimes ?? {};
-  if (!leisureTime(actor, world)) return;
+  const craft = actor.agency?.craft;
+  const project = craft && plannedWork(actor, state, craft.key);
+  const extra = !leisureTime(actor, world);
+  if (extra && !(project && canContinue(actor, world, project))) return;
   const month = dateOf(world.minute).month;
   const starting = likes(actor), possible = new Map();
   function consider(key) {
     if (key === 'explore') return; // The route, time and destination are chosen together below.
+    if ((extra && key !== project.key) || (key === craft?.key && (project === null || (project && actor.illness)))) return;
     const p = pastime(key, world);
     if (!p || h < p.hours[0] || h > p.hours[1] || (p.fair && (sky.rain || sky.snow)) || (p.months && (month < p.months[0] || month > p.months[1]))) return;
     const target = p.where(state, actor);
     const path = target && route(map, [actor.position.x, actor.position.y], target);
-    if (path && (!p.pose || h * 60 + Math.ceil(path.length / walkingSpeed(actor)) + p.minutes <= p.hours[1] * 60))
+    if (path && (!(p.pose || key === project?.key) || h * 60 + Math.ceil(path.length / walkingSpeed(actor)) + p.minutes <= p.hours[1] * 60))
       possible.set(key, target);
   }
   for (const key of starting) consider(key);
-  const explore = canExplore(actor, world);
+  if (project && !starting.includes(project.key)) consider(project.key);
+  const explore = !extra && canExplore(actor, world);
   const walk = explore && explorationWalk(actor, state, sky, scout);
   const trees = skillsOn(world) ? pastimesFor(world) : null;
   if (explore) {
@@ -343,6 +363,13 @@ export function pastimeChoices(actor, state, add, scout) {
     }
     if (offer.shown.includes('explore')) offer.pursuit = walk.pursuitKey;
   }
+  if (project && possible.has(project.key) && !offer.shown.includes(project.key)) {
+    const free = offer.shown.findLastIndex(key => key !== 'explore' && !mine_.work?.[key]);
+    if (free >= 0) {
+      offer.shown[free] = project.key;
+      if (free === 1) delete offer.swapped;
+    }
+  }
   if (walk) offer.exploration = walk.target;
   const firstRank = starting.indexOf(offer.shown[0]);
   const baseWeight = firstRank < 0 ? 0 : 4 * (3 - firstRank);
@@ -355,7 +382,14 @@ export function pastimeChoices(actor, state, add, scout) {
     const version = spec?.practice ? ':r' + world.skillRevision : '';
     const activity = key === 'explore' ? walk : { label: p.label, target, remaining: p.minutes, ...(p.indoors && { indoors: true }), ...(p.pose && { skillPose: p.pose }),
       describe: p.label + (rank < 0 ? ', something to try' : ', a pastime of yours') + (mine_.work?.[key]?.done ? ' with a piece of work already begun' : '') + ', which eases tedium' };
-    const plan = activity.pursuitKey ? ':' + activity.pursuitKey : '';
+    if (project?.key === key) {
+      activity.projectKey = goalKey(actor, project);
+      activity.projectStep = project.done;
+      if (extra) activity.continuation = true;
+      const piece = MAKES[key][project.item];
+      activity.describe = (project.done ? 'Continue ' : 'Begin ') + piece.name + ' (' + project.done + '/' + piece.sittings + ' sittings).';
+    }
+    const plan = activity.projectKey ? ':' + activity.projectKey + ':' + activity.projectStep : activity.pursuitKey ? ':' + activity.pursuitKey : '';
     add('pastime:' + key + ':' + target + version + plan, { kind: 'pastime', pastime: key, ...activity, ...(goal && { skillGoal: goal }) },
       18 + weight + (has(actor, 'restless') ? 3 : 0) + (actor.needs.tedium ?? 30) * 0.4 - Math.max(0, actor.needs.hunger - 45) * 0.6 - Math.max(0, actor.needs.loneliness - 55) * 0.3, activity.reason ?? 'I have an hour to myself.');
   }
@@ -373,6 +407,7 @@ export function finishPastime(actor, state, emit) {
   if (!state.world.happenings) return;
   const p = pastime(actor.action.pastime, state.world);
   if (!p || actor.pastimes?.at >= state.world.minute) return;
+  if (Object.hasOwn(MAKES, actor.action.pastime) && !validSitting(actor, state)) return;
   if (actor.action.pastime === 'explore') {
     if (!completedWalk(actor, state)) return;
   } else actor.needs.fatigue = Math.max(0, actor.needs.fatigue - 6);
@@ -434,24 +469,28 @@ function offeredKeepsake(actor, m) {
 }
 
 // Something made or come by can be given. A gift to someone you are at odds with is a peace offering.
-defineMatter('gift', {
+const gift = {
   says: (actor, m) => offeredKeepsake(actor, m) ? 'I have ' + m.data.item + ' I could give to someone.' : null,
   choices(actor, m, state) {
     if (!offeredKeepsake(actor, m)) return [];
     const rift = Object.values(book(state.world).matters).find(r => r.kind === 'rift' && (r.owner === actor.id || r.other === actor.id));
     const estranged = rift && byId(state, rift.owner === actor.id ? rift.other : rift.owner);
     const dear = state.actors.filter(a => a !== actor && a !== estranged && warmthOf(actor, a.id) >= 35).sort((x, y) => (y.id === actor.spouse) - (x.id === actor.spouse) || warmthOf(actor, y.id) - warmthOf(actor, x.id)).slice(0, 2);
-    // A gift is put into the hands of the one it is for.
-    return [...(estranged ? [estranged] : []), ...dear].filter(to => whereabouts(state, to)).map(to => ({ key: 'to-' + to.id, label: 'Giving ' + to.name + ' ' + m.data.item, target: whereabouts(state, to).id, minutes: 8, peerId: to.id,
+    const intended = m.kind === 'projectGift' && craftDelivery(actor, state, m);
+    const recipients = m.kind === 'projectGift' ? (intended ? [intended] : []) : [...(estranged ? [estranged] : []), ...dear];
+    return recipients.filter(to => whereabouts(state, to)).map(to => ({ key: 'to-' + to.id, label: 'Giving ' + to.name + ' ' + m.data.item, target: whereabouts(state, to).id, minutes: 8, peerId: to.id,
+      ...(intended && { projectKey: m.data.projectKey }),
       describe: 'Take ' + m.data.item + ' to ' + to.name + ' as a gift' + (to === estranged ? ', to make peace after your quarrel' : ''),
       score: 36 + (has(actor, 'generous') ? 12 : 0) + (to === estranged ? 6 : 0), reason: 'It would please ' + first(to) + '.' }));
   },
   finish(actor, m, action, state, emit) {
     const { world } = state, to = byId(state, action.peerId), piece = offeredKeepsake(actor, m);
+    if (m.kind === 'projectGift' && (!to || !piece || action.projectKey !== m.data.projectKey || craftDelivery(actor, state, m) !== to)) return;
     if (!to || !piece) return closeMatter(world, m);
     actor.keepsakes.splice(actor.keepsakes.indexOf(piece), 1);
     const received = keep(to, piece.name, world.minute, 'a gift from ' + actor.name, actor.id);
     if (piece.id != null) received.id = piece.id;
+    if (m.kind === 'projectGift') given(actor, state);
     if (MAKES[m.data.pastime]) introduce(to, m.data.pastime, world.minute, actor.name + ' gave me ' + m.data.item + '.');
     const rift = matterBetween(world, actor, to, 'rift');
     bond(state, to, actor, rift ? 12 : 8, { earned: true, text: actor.name + ' gave me ' + m.data.item + '.', back: 3 });
@@ -463,4 +502,7 @@ defineMatter('gift', {
     } else told(state, emit, { text: actor.name + ' gave ' + to.name + ' ' + m.data.item + (m.data.item.startsWith('a crock') ? '.' : ', made with ' + (actor.sex === 'f' ? 'her' : actor.sex === 'm' ? 'his' : 'their') + ' own hands.'), ids: [actor.id, to.id], kind: 'gift', tone: 'warm', notable: 4, thread: m.id, importance: 6 });
     closeMatter(world, m);
   },
-});
+};
+defineMatter('gift', gift);
+// Older engines do not treat a directed gift as an open offer.
+defineMatter('projectGift', { choices: gift.choices, finish: gift.finish, lapse: pauseDelivery });

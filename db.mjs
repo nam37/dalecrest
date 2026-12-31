@@ -497,6 +497,10 @@ export async function reviewGoalsOnce({ key = process.env.CLAUDE_KEY?.trim(), re
     const settled = await settleReview(db, village, claim, reply, recordEvents);
     const actor = village.actors.find(a => a.id === claim.actorId);
     if (settled.status === 'applied' && actor) {
+      // A revision can close or replace an offer for an already finished
+      // piece. Commit the village offer and its owner's plan together.
+      if (settled.result.project && actor.agency?.craft?.object)
+        await db.query('UPDATE dalecrest.world SET state=$1 WHERE id=1', [village.world]);
       await writeGoals(db, [actor]);
       await writeObservations(db, [actor]);
       await writeResident(db, actor);

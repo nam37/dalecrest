@@ -154,7 +154,11 @@ export function keep(actor, name, minute, note, from) {
   const keepsake = { name, since: minute, ...(note && { note }), ...(from && { from }) };
   actor.keepsakes ??= [];
   actor.keepsakes.push(keepsake);
-  if (actor.keepsakes.length > 8) actor.keepsakes.shift();
+  if (actor.keepsakes.length > 8) {
+    const p = actor.agency?.craft;
+    const held = p && ['active', 'paused'].includes(p.status) ? p.object : null;
+    actor.keepsakes.splice(held && actor.keepsakes[0].id === held ? 1 : 0, 1);
+  }
   return keepsake;
 }
 
