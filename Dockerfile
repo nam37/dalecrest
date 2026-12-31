@@ -18,7 +18,7 @@ COPY public/ ./public/
 COPY --from=client /app/.local/client/ ./public/
 COPY --from=client /app/.local/geo/ ./.local/geo/
 COPY admin-ui/ ./admin-ui/
-COPY tools/pilot-report.mjs tools/preview-wellbeing.mjs ./tools/
+COPY tools/pilot-report.mjs tools/preview-wellbeing.mjs tools/mind-sheets.mjs ./tools/
 USER node
 RUN npm test
 ENV HOST=0.0.0.0 PORT=4173 NODE_ENV=production

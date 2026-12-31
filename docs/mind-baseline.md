@@ -52,9 +52,9 @@ This is why the [report](../tools/mind-baseline.mjs) follows the person, provisi
 
 The combined charge was **1,015,769 tokens** across those two workers in ten real hours. The workers can peak at different times. Charge totals include replies that did not lead to a fresh action. Residents waited 36 village minutes across started actions, at most four minutes for any one start. The study makes no additional model requests. Other workers and monetary costs are outside this count.
 
-## Local pilot
+## Village-wide pilot
 
-The default is off. Full Personal Agency, Interests and Happenings are prerequisites. The first group uses `VILLAGE_MIND_REBUILD=quiet:agnes,martin,hugh`. Agnes and Martin both stitched during the control period. Hugh went angling and whittled. The unqualified value `quiet` applies the rules to all adults in an isolated copy.
+The live setting is `VILLAGE_MIND_REBUILD=quiet` for every adult. Full Personal Agency, Interests and Happenings were already running. The first three-resident setting lasted 14 village minutes on 28 January, followed by the whole village at minute 260177. Use the earlier two-day window for the comparison. Shared work and relationships make residents within one village an unreliable control group for each other.
 
 - **Requests.** Remember the latest declined or withdrawn request for each ordinary provision privately. A new witness or helper on its own leaves the question settled. An actual change in the count, news that the required input has arrived, urgent hunger or cold, a short household breakfast or a newly short public wood tally can reopen it. A delivery of the requested item retires the old low reading. A fresh shortage must be observed before asking again. Still require actual grain to request grinding or protect the oven check.
 - **Reviews.** An open request can be reconsidered once as its deadline approaches, even if only the original dated evidence exists. New information remains eligible. Urgent needs keep ordinary care options available. An attempt to withdraw that fails to reach the helper leaves the request open.

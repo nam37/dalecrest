@@ -14,6 +14,7 @@ import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews
 import { claimSongDraft, queueSongDrafts, settleSongDraft, songDraftSchema } from './song-drafts.mjs';
 import { configureHappenings, clearHappenings } from './engine/happenings.mjs';
 import { configureAgency, configureMindRebuild } from './engine/agency-mode.mjs';
+import { seedMissingSheets, seedNewAdults } from './character-sheets.mjs';
 import { restoreLandmarks } from './engine/landmarks.mjs';
 import { claimRemark, queueRemarks, settleRemark, remarkBudget, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
@@ -212,6 +213,7 @@ export async function initialize() {
       const running = configureHappenings(world, process.env.VILLAGE_HAPPENINGS, interests);
       const agencyChanged = configureAgency(world, process.env.VILLAGE_PERSONAL_AGENCY);
       const mindChanged = configureMindRebuild(world, process.env.VILLAGE_MIND_REBUILD);
+      await seedMissingSheets(db, world);
       if (running.stopped) await clearLiveHappenings(db, world);
       if (migrate || running.changed || agencyChanged || mindChanged || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
         if (songwriting) world.songwritingPilot = true;
@@ -243,6 +245,7 @@ export async function initialize() {
     const foundingRevision = village.map.revision;
     await saveMap(db, village.map, village.world.minute);
     if (process.env.PLANNER_PROVIDER !== 'openai') village.events.push(...stepVillage(village, { minutes: 105, observe: presence.observe }));
+    seedNewAdults(village);
     await db.query('INSERT INTO dalecrest.world(id, state, clock_pace) VALUES (1, $1, $2)',
       [village.world, clockPace(village.world.minute, process.env)]);
     await saveActors(db, village.actors);
@@ -330,6 +333,7 @@ async function tick(db) {
   timer.mark('events');
   await writeGoals(db, actors);
   await writeObservations(db, actors, chronicle);
+  seedNewAdults(village);
   timer.mark('knowledge');
   await saveActors(db, actors);
   timer.mark('residents');

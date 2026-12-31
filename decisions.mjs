@@ -9,6 +9,7 @@ import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
 import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
+import { sheetContext } from './engine/character-sheet.mjs';
 import { commitmentContext } from './engine/commitments.mjs';
 import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs';
 import { activeGoals, goalContext } from './engine/goals.mjs';
@@ -162,6 +163,11 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   };
   const p = activePursuit(actor, world);
   const outlook = hasOutlook(actor, world, menu);
+  const character = outlook && sheetContext(actor, world);
+  if (character) {
+    observation.personalCues = character.data;
+    if (audit) audit.sheetBasis = character.basis;
+  }
   const follow = p && [...menu.values()].some(a => a.pursuitKey === pursuitKey(actor, p));
   if (outlook && p) observation.personalPlan = pursuitContext(actor, world);
   if (p && audit && (outlook || follow)) {

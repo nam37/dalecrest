@@ -11,6 +11,7 @@ import { acceptEveningPlan, offerEveningPlan, songwritingContext } from './engin
 import { villageTime } from './engine/exchanges.mjs';
 import { r2 } from './engine/geom.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
+import { sheetContext, sheetStamp } from './engine/character-sheet.mjs';
 import { personalArchive } from './knowledge.mjs';
 import { personalRecall } from './engine/personal-recall.mjs';
 import { choosePursuit, offerPursuit } from './engine/pursuits.mjs';
@@ -100,6 +101,8 @@ function recalledForReview(actor, world) {
 export function reviewRequest(actor, village, names, archive = [], model = goalModel) {
   const recalled = personalRecall(actor, village.world, recalledForReview(actor, village.world), archive);
   const input = reviewInput(actor, village, names, recalled);
+  const character = sheetContext(actor, village.world);
+  if (character) input.personalCues = character.data;
   const songwriting = songwritingContext(actor, village.world);
   if (songwriting) input.songwriting = songwriting;
   const planOffer = offerEveningPlan(actor, village.world);
@@ -109,6 +112,7 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
   const personal = offerPursuit(actor, village.world);
   let schema = planOffer ? eveningPlanSchema : reviewSchema;
   let system = reviewInstructions + (planOffer ? eveningPlanInstructions : '');
+  if (character) system += '\nYour personal cues are private. Use them as hints for your own aims and voice. An impression proves nothing about a neighbour. Leave private impressions out of your public statement.';
   if (agencyLevel(village.world)) system += '\nLeave room for things this person enjoys for their own sake. A repeated count of one scarce ingredient tells you little about available meals. Respect a neighbour who explained why work must wait.';
   if (personal) {
     input.personalTime = { current: personal.current, options: personal.options };
@@ -150,7 +154,7 @@ export async function claimReview(db, village, { budget = goalBudget, model = go
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
     return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal,
-      ...(quietPilot(village.world, actor) && { mindRebuild: 'quiet' }) };
+      ...(quietPilot(village.world, actor) && { mindRebuild: 'quiet', sheetStamp: sheetStamp(actor, village.world) }) };
   }
   return null;
 }
@@ -196,6 +200,7 @@ export async function settleReview(db, village, claim, reply, recordEvents) {
   if (read.status === 'valid') {
     if (!actor) status = 'actor_missing';
     else if ((claim.mindRebuild === 'quiet') !== quietPilot(village.world, actor)) status = 'superseded';
+    else if ((claim.sheetStamp ?? null) !== sheetStamp(actor, village.world)) status = 'superseded';
     else if (!actor.reviewDue || actor.reviewDue.since !== claim.since) status = 'superseded';
     else {
       const offered = (await db.query('SELECT offered FROM dalecrest.goal_reviews WHERE id=$1', [claim.id])).rows[0].offered;

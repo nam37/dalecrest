@@ -2,6 +2,7 @@ import { DECISIONS_MODEL, DECISIONS_URL, actionBody, actionDescription, recalled
 import { activeGoals, goalKey } from './engine/goals.mjs';
 import { memoryKey } from './engine/memory.mjs';
 import { quietPilot } from './engine/agency-mode.mjs';
+import { sheetStamp } from './engine/character-sheet.mjs';
 import { civicObservationKeys } from './engine/civic-news.mjs';
 import { ballotOffers, mootAttendanceOpen } from './engine/civic.mjs';
 import { collectionVisit } from './engine/moot-round.mjs';
@@ -64,6 +65,8 @@ export async function reserveAction(db, village, hourlyBudget) {
     const feasible = availableActions(actor, village, diagnostics);
     const { menu, audit, context } = shapeActionMenu(actor, village, feasible, diagnostics.ownTrade);
     if (!menu.size) continue;
+    const stamp = sheetStamp(actor, village.world);
+    if (stamp) audit.sheetStamp = stamp;
     const outlook = hasOutlook(actor, village.world, menu);
     const archive = outlook ? await personalArchive(db, actor, village.world.minute) : [];
     const recalled = recalledFor(actor, village.world, archive, audit);
@@ -123,6 +126,7 @@ export async function startChosenAction(db, trace, choice, village, recordEvents
   const actor = village.actors.find(a => a.id === trace.actor_id);
   if (!actor) return { status: 'actor_missing' };
   if ((trace.menu_audit?.mindRebuild === 'quiet') !== quietPilot(village.world, actor)) return { status: 'superseded' };
+  if ((trace.menu_audit?.sheetStamp ?? null) !== sheetStamp(actor, village.world)) return { status: 'superseded' };
   const doorstep = trace.menu_audit?.doorstep;
   if (doorstep ? collectionVisit(actor, village)?.since !== Number(trace.decision_since) :
       actor.action.kind !== 'waiting' || actor.action.since !== Number(trace.decision_since)) return { status: 'superseded' };

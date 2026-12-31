@@ -10,5 +10,6 @@
 !admin-ui/**
 !tools/pilot-report.mjs
 !tools/preview-wellbeing.mjs
+!tools/mind-sheets.mjs
 !tools/build-client.mjs
 !tools/build-country.mjs

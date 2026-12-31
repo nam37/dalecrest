@@ -92,6 +92,7 @@ export function publicVillage(state) {
   delete world.saltPlan;
   delete world.personalAgency;
   delete world.mindRebuild;
+  delete world.reviewedSheetVersion;
   delete world.commitmentsEnabled;
   delete world.ballotRoundsEnabled;
   delete world.ballotRound;
