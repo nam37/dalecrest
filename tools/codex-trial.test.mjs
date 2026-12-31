@@ -6,10 +6,18 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createVillage, stepVillage } from '../sim.mjs';
 import { buildSheet } from '../engine/character-sheet.mjs';
-import { simulate, validateReply } from './codex-trial.mjs';
+import { simulate, validateReply, validRole } from './codex-trial.mjs';
+import { tiers } from '../deliberation.mjs';
 import { codexInput, journal, runSession } from './codex-run.mjs';
 import { compare, markdown } from './codex-report.mjs';
 import { forecastTrial } from './codex-forecast.mjs';
+
+test('trial stand-ins are limited to the models approved for each role', () => {
+  assert.ok(validRole('action',tiers.action.model));
+  assert.ok(!validRole('review',tiers.review.model));
+  assert.ok(!validRole('action','unlisted'));
+  assert.ok(!validRole('toString',undefined));
+});
 
 function example() {
   const v = createVillage(26111, { happenings:true, interests:true, personalAgency:'full', mindRebuild:'projects' });

@@ -5,7 +5,6 @@ import { connectedMemories } from './engine/personal-recall.mjs';
 import { createVillage, locationsOf } from './sim.mjs';
 import { buildSheet } from './engine/character-sheet.mjs';
 import { reviewRequest, goalBudget, goalDailyBudget } from './goal-reviews.mjs';
-import { validRole } from './tools/codex-trial.mjs';
 
 const menu = (...choices) => new Map(choices.map((choice,n)=>[String(n),choice]));
 const rest = { kind:'rest' };
@@ -57,10 +56,6 @@ test('both upgrades respect the ratio, per-person cooldown and remaining daily p
     row.premium_tokens++;
     assert.equal(await allowed(),false);
   }
-  assert.ok(validRole('action',tiers.action.model));
-  assert.ok(!validRole('review',tiers.review.model));
-  assert.ok(!validRole('action','unlisted'));
-  assert.ok(!validRole('toString',undefined));
 });
 
 test('extra recall preserves appointments and selects dated, distinct experiences belonging to the resident',()=>{
