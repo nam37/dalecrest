@@ -48,7 +48,7 @@ export function skillsPanel(api, onExpired) {
   const message = document.getElementById('skills-message');
   const version = document.getElementById('skills-version');
   let data, skill, selected, dirty, busy, generation = 0;
-  let graph, editor, status, review, observer;
+  let graph, editor, status, review, observer, libraryGroup;
   const draft = () => data.drafts.find(d => d.definition.id === skill?.id);
   const source = () => skill.practice ? { name: 'Custom practice' } : data.pastimes.find(p => p.id === skill.pastime);
   const canLeave = () => !dirty || confirm('Discard the unsaved changes to this tree?');
@@ -62,6 +62,7 @@ export function skillsPanel(api, onExpired) {
     data = skill = selected = graph = editor = status = review = dirty = busy = null;
     root.inert = false;
     root.replaceChildren();
+    libraryGroup = null;
     message.textContent = version.textContent = '';
   }
 
@@ -139,7 +140,7 @@ export function skillsPanel(api, onExpired) {
   }
 
   function preview(target) {
-    if (target.restore != null && !canLeave()) return;
+    if ((target.restore != null || target.library) && !canLeave()) return;
     const payload = { expected: data.revision, ...target };
     review.replaceChildren();
     return request('Testing progression and checking resident impact…', async () => {
@@ -151,16 +152,23 @@ export function skillsPanel(api, onExpired) {
   function showResults(result, payload) {
     const { trials, impact, changes, warnings, residents, minute, token } = result;
     const passed = trials.filter(t => t.passed).length;
-    const restore = payload.restore != null;
-    review.append(el('h2', '', restore ? 'Restore the entire catalog to version ' + payload.restore : 'Review ' + skill.name),
+    const restore = payload.restore != null, batch = payload.library;
+    const names = changes.map(c => c.name).join(', ');
+    const count = changes.length + (changes.length === 1 ? ' skill' : ' skills');
+    review.append(el('h2', '', restore ? 'Restore the entire catalog to version ' + payload.restore :
+      batch ? 'Review ' + count : 'Review ' + skill.name),
       note('Village minute ' + minute + ' · ' + residents + ' residents checked'),
-      ...changes.map(c => el('p', '', c.name + ' · ' + c.kind)),
+      ...(batch ? [el('p', '', names), note('One revision adds these trees and keeps recorded practice. No time passes and no goods are created.')] :
+        changes.map(c => el('p', '', c.name + ' · ' + c.kind))),
       ...warnings.map(w => el('p', 'sk-warn', w)),
       el('h3', '', trials.length ? passed + ' of ' + trials.length + ' milestone tests passed' : 'Catalog validated'),
       note('This rehearsal uses simulated evidence and supplies any guests or equipment needed. It leaves the village unchanged.'));
-    for (const t of trials) review.append(el('p', '', (t.passed ? 'Passed' : 'Failed') + ' · ' + t.skill + ' / ' + t.milestone +
+    const results = trials.length > 6 ? fold('Milestone details') : review;
+    if (results !== review) review.append(results);
+    for (const t of trials) (t.passed ? results : review).append(el('p', t.passed ? '' : 'sk-warn',
+      (t.passed ? 'Passed' : 'Failed') + ' · ' + t.skill + ' / ' + t.milestone +
       ' · ' + t.steps + (t.steps === 1 ? ' step' : ' steps') + (t.actions.length ? ' · Rehearsed ' + t.actions.join(', ') : '')));
-    if (!restore && data.benefits) {
+    if (!restore && !batch && data.benefits) {
       const live = data.definitions.find(s => s.id === skill.id);
       const benefits = skill.nodes.filter(n => n.benefit);
       const removed = live?.nodes.filter(n => n.benefit && !benefits.some(m => m.id === n.id)) ?? [];
@@ -169,14 +177,16 @@ export function skillsPanel(api, onExpired) {
         ...benefits.map(n => el('p', '', el('strong', '', n.name), ' · ' + describeBenefit(n.benefit))),
         ...removed.map(n => el('p', 'sk-warn', 'Removed from ' + n.name + ' · ' + n.benefit.name)));
     }
-    review.append(el('h3', '', 'Resident changes (' + impact.length + ')'),
-      ...impact.map(i => el('p', '', el('strong', '', i.name + ' · ' + i.skill), ' · ' + i.before + ' → ' + i.after)));
+    const updates = impact.map(i => el('p', '', el('strong', '', i.name + ' · ' + i.skill), ' · ' + i.before + ' → ' + i.after));
+    const title = 'Resident changes (' + impact.length + ')';
+    if (impact.length > 6) review.append(fold(title, ...updates));
+    else review.append(el('h3', '', title), ...updates);
     if (!changes.length) review.append(note('No changes to publish.'));
     if (changes.length && passed === trials.length && token) {
       const reason = el('input');
       reason.maxLength = 300;
       reason.required = true;
-      const publish = el('button', 'primary', restore ? 'Publish restored catalog' : 'Publish skill');
+      const publish = el('button', 'primary', restore ? 'Publish restored catalog' : batch ? 'Publish ' + count : 'Publish skill');
       const form = el('form', '', el('label', '', 'Reason for publishing', reason), publish);
       form.onsubmit = event => {
         event.preventDefault();
@@ -184,7 +194,7 @@ export function skillsPanel(api, onExpired) {
         request('Publishing…', async () => {
           const result = await api('skills/publish', { ...payload, token, reason: reason.value.trim() });
           return () => {
-            use(result, skill?.id, 'Published catalog version ' + result.revision + '.');
+            use(result, batch?.[0] ?? skill?.id, 'Published catalog version ' + result.revision + '.');
             version.scrollIntoView({ block: 'nearest' });
           };
         });
@@ -201,6 +211,103 @@ export function skillsPanel(api, onExpired) {
     status.textContent = 'Unsaved changes';
     review.replaceChildren();
     drawTree();
+  }
+
+  function libraryPanel() {
+    const options = [...data.library], free = options.filter(o => o.status === 'available');
+    for (const tree of data.definitions) {
+      if (options.some(o => o.existingId === tree.id)) continue;
+      options.push({ definition: tree, group: tree.id === 'pipe' ? 'Song & story' : 'Other skills',
+        status: 'published', existingId: tree.id });
+    }
+    const groups = [...new Set(options.map(o => o.group))];
+    const room = 32 - data.definitions.length;
+    const chosen = new Set();
+    if (!groups.includes(libraryGroup)) libraryGroup = groups[0];
+    const tabs = el('div', 'sk-groups');
+    const cards = el('div', 'sk-cards');
+    const tools = el('div', 'sk-library-tools');
+    const library = fold('Skill library · ' + data.definitions.length + ' active' +
+      (free.length ? ' · ' + free.length + ' to add' : ''), tabs, cards, tools);
+    library.className = 'card sk-library';
+    library.open = !dirty && !draft() && !skill?.id?.startsWith('custom-') && skill?.id === data.definitions[0]?.id;
+    const reviewButton = button('Review selection', () => preview({ library: [...chosen] }), 'primary');
+    const selectAll = button('Select all ' + free.length, () => {
+      for (const option of free) chosen.add(option.definition.id);
+      refresh();
+    });
+    const clearAll = button('Clear', () => { chosen.clear(); refresh(); });
+    const count = note('');
+    count.setAttribute('aria-live', 'polite');
+    function update() {
+      review.replaceChildren();
+      count.textContent = chosen.size + ' selected across all groups · ' + room + ' open slots';
+      reviewButton.disabled = !chosen.size || chosen.size > room;
+      clearAll.disabled = !chosen.size;
+      selectAll.disabled = free.length > room || chosen.size === free.length;
+    }
+    if (free.length) tools.append(count, row(selectAll, clearAll, reviewButton));
+    else tools.hidden = true;
+
+    function open(item) {
+      if (!canLeave()) return;
+      if (item.existingId) use(data, item.existingId);
+      else {
+        skill = structuredClone(item.definition);
+        selected = skill.nodes[0];
+        dirty = true;
+        render();
+        message.textContent = 'Library copy · Save a draft to keep your changes.';
+      }
+      root.querySelector('.sk-library').open = false;
+      root.querySelector('.sk-meta').scrollIntoView({ block: 'start' });
+    }
+
+    function card(item) {
+      const { definition: spec, description, existingId, status } = item;
+      const current = data.definitions.find(s => s.id === existingId) ??
+        data.drafts.find(d => d.definition.id === existingId)?.definition ?? spec;
+      const stats = data.stats[current.id];
+      const available = status === 'available';
+      const checkBox = check(spec.name, chosen.has(spec.id), value => {
+        if (value) chosen.add(spec.id);
+        else chosen.delete(spec.id);
+        update();
+      });
+      const name = available && room ? checkBox : el('strong', '', current.name);
+      const context = current.practice ? current.practice.minutes + ' min · ' + (current.practice.place === 'home' ? 'At home' :
+        data.places.find(p => p.id === current.practice.place)?.name ?? current.practice.place) :
+        data.pastimes.find(p => p.id === current.pastime)?.name;
+      const card = el('article', 'sk-preset', name, note(context));
+      if (description && current.name === spec.name && current.pastime === spec.pastime) card.append(el('p', '', description));
+      const unlocks = current.nodes.flatMap(n => [n.activity?.label, n.benefit?.name].filter(Boolean));
+      if (unlocks.length) card.append(el('p', 'sk-unlock', unlocks.join(' · ')));
+      if (stats) card.append(note(stats.practising + ' practised this week · ' +
+        ((stats.hobbyist ?? 0) + stats.skilled + stats.mastered) + ' ranked'));
+      if (stats?.residents?.length) card.append(fold('Resident progress (' + stats.residents.length + ')',
+        ...stats.residents.map(person => el('div', 'sk-learner',
+          el('strong', '', person.name), ' · ' + (person.level ?? 'Learning'),
+          note(person.sessions + (person.sessions === 1 ? ' session' : ' sessions') +
+            (person.finished ? ' · ' + person.finished + ' finished' : '')),
+          ...(person.next ? [note('Next · ' + person.next)] : [])))));
+      if (available && !room) card.append(note('Catalog full'));
+      else if (status === 'reserved') card.append(note('Practice reserved by another tree'));
+      else {
+        const label = status === 'draft' ? 'Open draft' : available ? 'Customise' : 'View tree';
+        const action = button(label, () => open(item));
+        action.setAttribute('aria-label', label + ' · ' + current.name);
+        card.append(action);
+      }
+      return card;
+    }
+    function refresh() {
+      for (const [i, tab] of [...tabs.children].entries()) tab.setAttribute('aria-pressed', groups[i] === libraryGroup);
+      cards.replaceChildren(...options.filter(o => o.group === libraryGroup).map(card));
+      update();
+    }
+    for (const name of groups) tabs.append(button(name, () => { libraryGroup = name; refresh(); }));
+    refresh();
+    return library;
   }
 
   function render() {
@@ -233,12 +340,14 @@ export function skillsPanel(api, onExpired) {
         dirty = true;
         render();
         message.textContent = 'New tree. Name the skill and set its first milestone.';
-        root.querySelector('input').select();
+        root.querySelector('.sk-meta input').select();
       }));
     }
     bar.append(button('Reload', load));
     review = el('section', 'card sk-review');
-    root.replaceChildren(bar, review);
+    root.replaceChildren();
+    if (data.library?.length) root.append(libraryPanel());
+    root.append(review, bar);
     if (skill) renderSkill();
     const history = fold('Version history & rollback',
       note('Restoring an earlier version replaces the entire catalog. Trees added since that version will be hidden. Residents keep their evidence.'));
@@ -269,7 +378,7 @@ export function skillsPanel(api, onExpired) {
     }));
     const meta = el('div', 'card sk-meta', row(textField('Skill name', skill, 'name', 60), actions),
       note('Practice source · ' + source().name + (stats ? '   /   ' + stats.practising + ' practised this week · ' +
-        stats.skilled + ' skilled · ' + stats.mastered + ' mastered' : '')), status);
+        (stats.hobbyist ?? 0) + ' hobbyists · ' + stats.skilled + ' skilled · ' + stats.mastered + ' mastered' : '')), status);
     if (skill.practice) {
       const p = skill.practice;
       meta.append(group('Practice routine',

@@ -72,6 +72,33 @@
 .sk-review { border-top: 4px solid var(--green); }
 .sk-review h3 { color: var(--green); font-size: 1.05rem; }
 .sk-review form { margin: 0; }
+.sk-library summary { font-size: 1.06rem; }
+.sk-groups, .sk-library-tools { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.sk-groups { margin: .85rem 0; }
+.sk-groups button, .sk-preset button { font-size: .88rem; padding: .45rem .7rem; }
+.sk-groups [aria-pressed=true] { background: var(--green); color: white; border-color: var(--green); }
+.sk-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: .75rem; }
+.sk-cards:has(details[open]) { align-items: start; }
+.sk-learner { padding: .45rem 0; border-top: 1px solid var(--border); }
+.sk-preset details { margin-bottom: .4rem; }
+.sk-preset {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  padding: .85rem;
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  font-size: .92rem;
+  background: #fafbf6;
+}
+.sk-preset .sk-check { display: flex; cursor: pointer; }
+.sk-preset > strong, .sk-preset .sk-check { font-size: 1rem; font-weight: 650; color: var(--green); }
+.sk-preset:has(:checked) { background: #eaf4eb; border-color: #427466; }
+.sk-preset button { width: auto; align-self: start; margin-top: auto; }
+.sk-preset .sk-unlock { font-weight: 600; color: var(--green); }
+.sk-preset > p:last-of-type { margin-bottom: .35rem; }
+.sk-library-tools { justify-content: space-between; margin-top: .9rem; }
+.sk-review details p { font-size: .91rem; padding-block: .25rem; }
 @media (max-width: 47rem) {
   #skills-content > .sk-row > label { flex-basis: 100%; }
   .sk-layout { grid-template-columns: minmax(0, 1fr); }

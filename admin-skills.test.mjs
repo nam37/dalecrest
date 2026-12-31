@@ -6,6 +6,8 @@ import { runCatalogCommand } from './admin-catalog.mjs';
 import { validateDefinition, validateCatalog, places } from './admin-skill-rules.mjs';
 import { trialTree } from './admin-skill-trials.mjs';
 import { skillDefinitions } from './engine/skill-catalog.mjs';
+import { skillLibrary } from './skill-library.mjs';
+import { progress, recordSkill } from './engine/skills.mjs';
 import { createVillage, availableActions, startChosen, stepVillage } from './sim.mjs';
 import { publicVillage } from './village-feed.mjs';
 import { writeResident, readResident } from './resident-store.mjs';
@@ -20,6 +22,34 @@ const carving = { id: 'whittle', name: 'Carving', pastime: 'whittle', nodes: [
       join: 'Watching', pose: 'carve', guestPose: 'watch', minutes: 30, round: 10, hours: [9, 20], reach: 10 } },
   { id: 'master', name: 'Master carver', needs: { show: 3 }, after: ['show'], rank: 'Mastered' },
 ] };
+
+test('the library extends the piper, with solo mastery and optional shared practice', () => {
+  const { map, world } = createVillage(26111);
+  const trees = skillLibrary.map(l => l.definition);
+  const all = [...skillDefinitions, ...trees];
+  validateCatalog(all);
+  assert.ok(trees.length >= 20 && trees.filter(t => t.practice).length >= 7);
+  for (const tree of trees) {
+    validateDefinition(tree, places(map), world);
+    const actor = {};
+    for (let i = 1; i <= 25; i++) recordSkill(actor, tree, i, 'practice', i % 4 === 0);
+    const { earned, level } = progress(actor, tree);
+    assert.equal(level, 'Mastered', tree.id);
+    assert.ok(!earned.has('shared'));
+    assert.ok(trialTree(map, tree, all).every(t => t.passed), tree.id);
+  }
+  const carving = trees.find(t => t.id === 'whittle');
+  const actor = {};
+  for (let i = 1; i <= 18; i++) recordSkill(actor, carving, i, 'practice');
+  assert.equal(progress(actor, carving).level, 'Hobbyist');
+  recordSkill(actor, carving, 19, 'practice', true);
+  assert.equal(progress(actor, carving).level, 'Skilled');
+  recordSkill(actor, carving, 20, 'hand');
+  recordSkill(actor, carving, 20, 'hand');
+  assert.ok(!progress(actor, carving).earned.has('shared'));
+  recordSkill(actor, carving, 21, 'hand');
+  assert.ok(progress(actor, carving).earned.has('shared'));
+});
 
 test('a custom pastime can be discovered, completed and remembered after rollback', () => {
   const state = createVillage(26111, { happenings: true, interests: true });
@@ -336,7 +366,51 @@ test('PostgreSQL skill drafts, tests, activation, stale versions and whole-tree 
     assert.deepEqual((await readResident(pool, 'agnes')).interestHistory, saved.interestHistory);
     await assert.rejects(run('save', { ...input, expected: 3, definition: { ...carving, id: 'reused' } }), { status: 409 });
     const again = await run('save', { ...input, expected: 3 });
+    assert.equal(again.library.find(item => item.definition.id === 'whittle').status, 'draft');
+    await assert.rejects(run('test', { expected: 3, library: ['whittle', 'stitch'] }), { status: 409 });
     assert.equal((await run('discard', { id: 'whittle', version: again.drafts[0].version, expected: 3 })).drafts.length, 0);
+
+    const recent = await readResident(pool, 'agnes');
+    recent.interestHistory.sessions = Array.from({ length: 6 }, (_, i) => ({
+      key: 'stitch', minute: 390 + i, ...(i === 4 && { finished: 'a purse' }),
+    }));
+    await writeResident(pool, recent);
+    const library = initial.library.map(l => l.definition.id);
+    const batch = { expected: 3, library };
+    for (const invalid of [[], ['bad'], ['stitch','stitch'], null, 'stitch']) {
+      await assert.rejects(run('test', { ...batch, library: invalid }), { status: 400 });
+    }
+    await assert.rejects(run('test', { ...batch, ...draft, expected: 3 }), { status: 400 });
+    const rehearsalAll = await run('test', batch);
+    assert.ok(rehearsalAll.token && rehearsalAll.trials.every(t => t.passed));
+    assert.ok(rehearsalAll.impact.some(i => i.name === saved.name && i.after.includes('6 sessions · 1 finished')));
+    assert.deepEqual(await readResident(pool, 'agnes'), recent);
+    const add = { ...batch, token: rehearsalAll.token, reason: 'Make room for leisure' };
+    await assert.rejects(run('publish', { ...add, library: ['stitch'] }), { status: 409 });
+    const applied = await run('publish', add);
+    assert.equal(applied.revision, 4);
+    assert.equal(applied.definitions.length, initial.definitions.length + library.length);
+    assert.ok(applied.library.every(item => item.status === 'published'));
+    assert.equal(applied.stats.stitch.skilled, 1);
+    assert.deepEqual(applied.stats.stitch.residents[0], { name: saved.name, level: 'Skilled', sessions: 6, finished: 1,
+      next: 'Hide the ends of a seam (9 practice sessions, 2 finished pieces to go)' });
+    assert.deepEqual((await db.snapshot()).world.supplies, start.world.supplies);
+    await assert.rejects(run('test', { ...batch, expected: 4 }), { status: 409 });
+    const experienced = await readResident(pool, 'agnes');
+    assert.deepEqual(experienced.skillProgress.stitch, { counts: { practice: 6, finished: 1 }, minute: 395 });
+    assert.deepEqual(experienced.skillProgress.whittle, recent.skillProgress.whittle);
+    experienced.interestHistory.sessions = [];
+    await writeResident(pool, experienced);
+    const reversion = { expected: 4, restore: 0 };
+    const back = await run('test', reversion);
+    const undone = await run('publish', { ...reversion, token: back.token, reason: 'One-step rollback' });
+    assert.deepEqual(undone.definitions, initial.definitions);
+    assert.ok(undone.library.every(l => l.status === 'available'));
+    const retry = { expected: 5, library: ['stitch'] };
+    const checked = await run('test', retry);
+    const readded = await run('publish', { ...retry, token: checked.token, reason: 'One tree' });
+    assert.equal(readded.stats.stitch.skilled, 1);
+    assert.deepEqual((await readResident(pool, 'agnes')).skillProgress, experienced.skillProgress);
   } finally {
     if (db) await db.pool.end();
     if (created) await admin.query('DROP DATABASE ' + database);

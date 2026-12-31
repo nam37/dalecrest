@@ -183,7 +183,7 @@ defineMatter('skillRequest', {
   choices(actor, m, state) {
     if (actor.id !== m.owner || !skillsOn(state.world) || !activity(state.world, m.data)) return [];
     return [{ key: 'decline', onSpot: true, minutes: 1, target: actor.action.target, score: 12,
-      label: 'Setting aside ' + m.otherName + '’s request for another performance' }];
+      label: 'Setting aside ' + m.otherName + '’s request for more ' + catalogFor(state.world).get(m.data.skill).name.toLowerCase() }];
   },
   finish(actor, m, action, state) {
     if (actor.id === m.owner) closeMatter(state.world, m);
@@ -202,7 +202,8 @@ export function finishPerformance(actor, state, emit) {
   const label = actor.action.label;
   const text = joined.length ? actor.name + ' finished ' + label[0].toLowerCase() + label.slice(1) + '. ' +
     joined.length + (joined.length === 1 ? ' guest took part.' : ' guests took part.') :
-    actor.name + ' finished a solo performance. Nobody joined in.';
+    skill === 'pipe' ? actor.name + ' finished a solo performance. Nobody joined in.' :
+      actor.name + ' spent some time on ' + spec.name.toLowerCase() + ' alone.';
   told(state, emit, { text, ids: [actor.id], kind: 'performance', thread: m.id,
     tone: joined.length ? 'warm' : 'plain', notable: joined.length ? 4 : 2,
     details: { skill, node, guests: joined.length, milestones: earned.map(n => n.id) } });

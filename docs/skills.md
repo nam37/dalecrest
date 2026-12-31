@@ -2,9 +2,27 @@
 
 Sign in as an operator at **Admin → Skills** (`/admin/#skills`). The running village reads its published catalog from its own save. The [original catalog](../engine/skill-catalog.mjs) supplies the starting piper tree until the first publication. Editing and testing a draft leaves the village clock, resident records and active rules alone.
 
+## Browse and publish the skill library
+
+**Skill library** groups the 22 options in [skill-library.mjs](../skill-library.mjs) alongside active trees. Open **Resident progress** on a card to see recorded sessions, finished pieces, current ranks and the next rank where applicable. The weekly count measures recent activity. Earned ranks can last much longer.
+
+| Group | Skills drawn from existing pastimes | New leisure routines |
+| --- | --- | --- |
+| Wood, wool & willow | Woodcarving, needlework | Drop-spindle spinning, tablet weaving, willow basketry |
+| Hearth & workshop | Small-ale brewing | Clay modelling, net making, tally cutting |
+| River, wood & sky | Wayfinding, woodland lore, angling, bird lore, hedgerow lore, star lore | |
+| Games & field sports | Archery, green games, bowls, hound training | [Merrills](https://www.english-heritage.org.uk/learn/histories/board-games/), a board game played with counters |
+| Song & story | Storytelling, singing, plus the original pipe tree | |
+
+Choose across groups or use **Select all**, then **Review selection**. One rehearsal checks the selection together and shows which residents would gain credit. Give a publication reason to publish the set as a single revision. To change one preset first, use **Customise** and save a draft. A conflicting draft, previously assigned practice ID or published tree prevents replacement. **Version history & rollback** can restore the preceding catalog in one publication.
+
+Each new tree allows a resident to reach **Mastered** through their own practice. Woodcarving and needlework also require completed pieces. For instance, a woodcarver needs five sittings and a finished piece to become Skilled, then sixteen sittings and three completed pieces in total for mastery. Twelve trees offer a separate milestone for sharing a skill twice. Each occasion needs a guest who completes a round. Watching can introduce a pastime to a neighbour. The neighbour earns practice by trying it themselves.
+
+Publication copies any retained practice and finished pieces into the resident's persistent counters once. It leaves existing counters in place. Sessions that already fell out of the history cannot be reconstructed. No one receives a retrospective mood boost, an invented discovery or new stock. New leisure routines use the usual discovery rotation. Net making is practice with knots, for example, and does not raise salmon catches.
+
 ## Create and edit
 
-1. Choose **New custom practice** or an unused pastime such as **Whittling by the fire**, then **Create tree**. To change a published skill, select it under **Skill tree**. A saved draft takes priority in the editor. Expand **Published tree** to compare it with the active version.
+1. Choose **New custom practice** or an unused pastime, then **Create tree**. To change a published skill, select **View tree** or use **Skill tree**. A saved draft takes priority in the editor. Expand **Published tree** to compare it with the active version.
 2. Name the skill. For custom practice choose a location, pose, duration, opening and closing hours, and weather. Residents can discover a new routine in their ordinary leisure choices. Nobody is assigned to it. A custom session uses time and creates no inventory.
 3. Select a milestone and set its rank and requirements. Use **Add branch here** twice on the same parent to create siblings. Check multiple earlier milestones to bring branches back together. Use **Earlier** and **Later** to adjust the order. Remove references before deleting a milestone.
 4. Set thresholds for total completed practice, finished pieces for whittling or stitching, or meetings hosted with guests. Each checked requirement must be met. Ranks are optional. An unlocked invitation can be for a friend or a nearby audience. Choose guest and host poses, duration and labels. The optional announcement describes a milestone earned through practice.
