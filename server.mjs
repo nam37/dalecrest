@@ -13,7 +13,7 @@ import { createVillageStream } from './village-stream.mjs';
 import { mapRevisions, mapRevision, residentHeat } from './village-history.mjs';
 import { leadResidents, recordPage } from './record-pages.mjs';
 import { recordPath } from './public/record-links.js';
-import { FEED_PARTS, publicVillage } from './village-feed.mjs';
+import { FEED_PARTS, publicVillage, residentData } from './village-feed.mjs';
 import { readResident } from './resident-store.mjs';
 import { startStorageSampling } from './tick-telemetry.mjs';
 import { googleSettings, isDirectory, robots, sitePage, sitemap } from './site-pages.mjs';
@@ -135,8 +135,7 @@ const server = http.createServer(async (req, res) => {
     } else if (whole) {
       // A resident's whole record, as the village feed once carried it, for the page's Data tab.
       const resident = await readResident(pool, whole[1]);
-      if (resident) delete resident.interestHistory;
-      json(res, resident ? 200 : 404, resident ?? { error: 'Resident not found.' });
+      json(res, resident ? 200 : 404, resident ? residentData(resident) : { error: 'Resident not found.' });
     } else if (heat) {
       const raw = url.searchParams.get('days') ?? '7';
       if (!['7', '30', 'all'].includes(raw)) { json(res, 400, { error: 'Invalid lookback.' }); return; }

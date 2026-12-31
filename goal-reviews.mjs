@@ -10,7 +10,7 @@ import { activeGoals, applyReview, reviewInput, screenStatement } from './engine
 import { acceptEveningPlan, offerEveningPlan, songwritingContext } from './engine/songwriting.mjs';
 import { villageTime } from './engine/exchanges.mjs';
 import { r2 } from './engine/geom.mjs';
-import { agencyLevel } from './engine/agency-mode.mjs';
+import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
 import { personalArchive } from './knowledge.mjs';
 import { personalRecall } from './engine/personal-recall.mjs';
 import { choosePursuit, offerPursuit } from './engine/pursuits.mjs';
@@ -90,15 +90,15 @@ The plan is a personal intention that can give way to something more pressing.`;
 
 // The memories a review is shown: what bears on the people the resident's goals concern and on the
 // resident's own place, and what matters most.
-function recalledForReview(actor, minute) {
+function recalledForReview(actor, world) {
   const people = [...new Set([...activeGoals(actor).map(g => g.about), actor.spouse].filter(Boolean))];
-  return recall(actor, { minute, people, place: actor.home, limit: 10 });
+  return recall(actor, { minute: world.minute, people, place: actor.home, limit: 10, omitRoutine: quietPilot(world, actor) });
 }
 
 // Keep the request builder free of I/O so the offline cost check can use
 // the same evidence, instructions, schema and reservation as a live review.
 export function reviewRequest(actor, village, names, archive = [], model = goalModel) {
-  const recalled = personalRecall(actor, village.world, recalledForReview(actor, village.world.minute), archive);
+  const recalled = personalRecall(actor, village.world, recalledForReview(actor, village.world), archive);
   const input = reviewInput(actor, village, names, recalled);
   const songwriting = songwritingContext(actor, village.world);
   if (songwriting) input.songwriting = songwriting;
@@ -149,7 +149,8 @@ export async function claimReview(db, village, { budget = goalBudget, model = go
     if (spend.spent + estimate > budget) return { budgetLimited: true };
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
-    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal };
+    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal,
+      ...(quietPilot(village.world, actor) && { mindRebuild: 'quiet' }) };
   }
   return null;
 }
@@ -194,6 +195,7 @@ export async function settleReview(db, village, claim, reply, recordEvents) {
   let status = read.status, result = null, statement = null, eventId = null;
   if (read.status === 'valid') {
     if (!actor) status = 'actor_missing';
+    else if ((claim.mindRebuild === 'quiet') !== quietPilot(village.world, actor)) status = 'superseded';
     else if (!actor.reviewDue || actor.reviewDue.since !== claim.since) status = 'superseded';
     else {
       const offered = (await db.query('SELECT offered FROM dalecrest.goal_reviews WHERE id=$1', [claim.id])).rows[0].offered;

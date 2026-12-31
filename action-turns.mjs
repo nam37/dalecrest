@@ -1,6 +1,7 @@
 import { DECISIONS_MODEL, DECISIONS_URL, actionBody, actionDescription, recalledFor } from './decisions.mjs';
 import { activeGoals, goalKey } from './engine/goals.mjs';
 import { memoryKey } from './engine/memory.mjs';
+import { quietPilot } from './engine/agency-mode.mjs';
 import { civicObservationKeys } from './engine/civic-news.mjs';
 import { ballotOffers, mootAttendanceOpen } from './engine/civic.mjs';
 import { collectionVisit } from './engine/moot-round.mjs';
@@ -121,6 +122,7 @@ export const sameOffer = (now, then) => now === then || withoutMinutes(now) === 
 export async function startChosenAction(db, trace, choice, village, recordEvents) {
   const actor = village.actors.find(a => a.id === trace.actor_id);
   if (!actor) return { status: 'actor_missing' };
+  if ((trace.menu_audit?.mindRebuild === 'quiet') !== quietPilot(village.world, actor)) return { status: 'superseded' };
   const doorstep = trace.menu_audit?.doorstep;
   if (doorstep ? collectionVisit(actor, village)?.since !== Number(trace.decision_since) :
       actor.action.kind !== 'waiting' || actor.action.since !== Number(trace.decision_since)) return { status: 'superseded' };

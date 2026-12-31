@@ -7,6 +7,9 @@ import { dist } from './geom.mjs';
 import { place } from './roads.mjs';
 import { addPlace, pickLot } from './sites.mjs';
 import { remember } from './memory.mjs';
+import { quietPilot } from './agency-mode.mjs';
+import { observeAppeals } from './appeals.mjs';
+import { noticeForRequests } from './request-review.mjs';
 import { basketryCommodities, breadCommodities, leatherCommodities, materialCommodities, provisionCommodities } from './commodities.mjs';
 
 // What a cottage larder holds. Kept here so the larder and the allowance agree on it.
@@ -103,6 +106,12 @@ function dueWords(actor, world) {
 
 export const shelves = world => Object.fromEntries(STORED.map(item => [item, world.supplies[item] || 0]));
 
+export function sameShelves(actor, stock) {
+  const own = actor.observations?.storehouse, heard = actor.reports?.store?.fact;
+  const previous = (!own || heard?.minute > own.minute ? heard : own)?.stock;
+  return previous && STORED.every(item => previous[item] === stock[item]);
+}
+
 export function shelfWords(stock) {
   const n = (count, one, many) => count === 0 ? 'no ' + many : count === 1 ? 'one ' + one : count + ' ' + many;
   return n(stock.bread, 'loaf', 'loaves') + ', ' + n(stock.cloth, 'length of linen', 'lengths of linen') + ', '
@@ -120,20 +129,25 @@ export function storeFact(actor, seen) {
 // Anyone at the storehouse sees what is on its shelves. Returns what they saw.
 export function seeShelves(actor, world, source) {
   const seen = { source, site: STOREHOUSE, minute: world.minute, stock: shelves(world) };
+  if (quietPilot(world, actor))
+    noticeForRequests(actor, storeFact(actor, seen), world.minute, null, actor.action.basis?.trace, true);
   actor.observations ??= {};
   actor.observations.storehouse = seen;
+  observeAppeals(actor, world, seen);
   return seen;
 }
 
 // The storekeeper's count. A short bread count is news the keeper acts on.
 export function keepShelves(actor, world, actors) {
+  const unchanged = quietPilot(world, actor) && sameShelves(actor, shelves(world));
   const seen = seeShelves(actor, world, 'storekeeper’s count');
   const short = seen.stock.bread < Math.max(BREAD_LOW, Math.ceil(actors.length * 0.6));
   const previous = actor.lastShelfCount;
   if (short && !(previous?.short)) actor.lastLowCount = { minute: world.minute, item: 'bread' };
   actor.lastShelfCount = { minute: world.minute, short };
   const text = actor.name + ' counted the shelves at the storehouse: ' + shelfWords(seen.stock) + '.';
-  remember(actor, world.minute, text, [actor.id], 'observation', { site: STOREHOUSE, ...(short && { shortage: 'bread' }) });
+  remember(actor, world.minute, text, [actor.id], 'observation', { site: STOREHOUSE, ...(short && { shortage: 'bread' }),
+    ...(unchanged && previous?.short === short && { routineCount: true }) });
   return 'counted the shelves at the storehouse: ' + shelfWords(seen.stock);
 }
 

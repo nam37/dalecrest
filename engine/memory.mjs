@@ -44,8 +44,13 @@ function forgetOne(actor, minute) {
 
 // The memories that bear on a moment: what concerns these people or this place, what matters, and
 // what is recent. Returned oldest first.
-export function recall(actor, { minute, people = [], place = null, limit = 6 } = {}) {
-  const scored = (actor.memories || []).map(m => {
+export function recall(actor, { minute, people = [], place = null, limit = 6, omitRoutine = false } = {}) {
+  // Filter before ranking so a recount cannot displace a personal memory.
+  // The dated record, and the count used to do the work, are still intact.
+  const memories = actor.memories || [];
+  const eligible = omitRoutine ? memories.filter(m => m.requestId || m.missedMeeting || m.concern ||
+    m.importance >= 8 || !(m.routineCount ?? m.observation?.unchanged)) : memories;
+  const scored = eligible.map(m => {
     const recency = Math.exp(-(minute - m.minute) / (2 * DAY));
     const relevance = (people.some(id => m.actorIds?.includes(id) && id !== actor.id) ? 0.6 : 0) + (place && m.place === place ? 0.3 : 0);
     return { m, score: (m.importance ?? 2) / 10 + recency + relevance };

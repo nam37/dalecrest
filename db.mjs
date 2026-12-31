@@ -13,7 +13,7 @@ import { knowledgeSchema, writeGoals, writeObservations } from './knowledge.mjs'
 import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews.mjs';
 import { claimSongDraft, queueSongDrafts, settleSongDraft, songDraftSchema } from './song-drafts.mjs';
 import { configureHappenings, clearHappenings } from './engine/happenings.mjs';
-import { configureAgency } from './engine/agency-mode.mjs';
+import { configureAgency, configureMindRebuild } from './engine/agency-mode.mjs';
 import { restoreLandmarks } from './engine/landmarks.mjs';
 import { claimRemark, queueRemarks, settleRemark, remarkBudget, remarkSchema } from './remarks.mjs';
 import { initializeTraces, advanceWithTraces, writeSteps, writeActivities, residentState } from './decision-trace.mjs';
@@ -211,8 +211,9 @@ export async function initialize() {
       }
       const running = configureHappenings(world, process.env.VILLAGE_HAPPENINGS, interests);
       const agencyChanged = configureAgency(world, process.env.VILLAGE_PERSONAL_AGENCY);
+      const mindChanged = configureMindRebuild(world, process.env.VILLAGE_MIND_REBUILD);
       if (running.stopped) await clearLiveHappenings(db, world);
-      if (migrate || running.changed || agencyChanged || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
+      if (migrate || running.changed || agencyChanged || mindChanged || Boolean(world.songwritingPilot) !== songwriting || Boolean(world.songLeadsPilot) !== songLeads) {
         if (songwriting) world.songwritingPilot = true;
         else delete world.songwritingPilot;
         if (songLeads) world.songLeadsPilot = true;
@@ -236,6 +237,7 @@ export async function initialize() {
     const village = createVillage(seed, { songwriting, songLeads });
     configureHappenings(village.world, process.env.VILLAGE_HAPPENINGS, interests);
     configureAgency(village.world, process.env.VILLAGE_PERSONAL_AGENCY);
+    configureMindRebuild(village.world, process.env.VILLAGE_MIND_REBUILD);
     village.world.landmarks = [];
     const presence = collectPresence();
     const foundingRevision = village.map.revision;

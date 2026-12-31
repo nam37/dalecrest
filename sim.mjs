@@ -22,7 +22,7 @@ import { rememberHall } from './engine/hall.mjs';
 import { restoreLandmarks, useLandmarks } from './engine/landmarks.mjs';
 import { dawnLives, finishLifeConversation, lifeChoices, lifeVerbs, maybeCourt, normalizeLife, tickLives, tooIll } from './engine/lives.mjs';
 import * as standing from './engine/standing.mjs';
-import { agencyLevel, configureAgency } from './engine/agency-mode.mjs';
+import { agencyLevel, configureAgency, configureMindRebuild, quietPilot } from './engine/agency-mode.mjs';
 import { hasOutlook, outlookDay, rememberMoment } from './engine/personal-recall.mjs';
 import { recordHunger } from './engine/own-time.mjs';
 import { atOven, BATCH_COUNT, inspectOven, knownWood, observeGrain } from './engine/observations.mjs';
@@ -202,7 +202,7 @@ function normalize({ world, actors, map }) {
   syncCobblerBench({ actors, map });
 }
 
-export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false, interests = false, personalAgency = false } = {}) {
+export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLeads = false, happenings: lively = false, interests = false, personalAgency = false, mindRebuild } = {}) {
   const map = generateMap(seed);
   const world = { minute: 420, barn: true, seed: (62491 + Math.imul(seed - DEFAULT_SEED, 7919)) >>> 0,
     supplies: { ...breadStartingStock, cloth: cloth.initial, repair: repair.initial, water: leatherCommodities.water.initial } };
@@ -211,6 +211,7 @@ export function createVillage(seed = DEFAULT_SEED, { songwriting = false, songLe
   if (lively) world.happenings = true;
   if (lively && interests) world.interests = true;
   configureAgency(world, personalAgency);
+  configureMindRebuild(world, mindRebuild);
   const actors = households.map(([id, name, role, site, backstory, traits, goal, trade, friend], i) => {
     const home = 'cottage-' + (i + 1), workplace = site === 'cottages' ? home : site, at = place(map, workplace).at;
     return {
@@ -1482,7 +1483,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     } else if (action.kind === 'civic') {
       enactCivicChoice(actor, state, emit);
     } else if (action.kind === 'review') {
-      recordPrivateReview(actor, minute, emit);
+      recordPrivateReview(actor, minute, emit, world);
     } else if (action.kind === 'song_lead' || action.verb === 'ask_song_lead') {
       finishSongLead(actor, state, emit);
     } else if (action.kind === 'conversation') {
@@ -1587,7 +1588,8 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     let text = speaker + ' exchanged news ' + where + '.';
     let bond = 3, type = 'social', raised;
     const details = {};
-    const shortage = shortTalk(state);
+    // A passing meeting need not invent a conversation from village-wide stock.
+    const shortage = quietPilot(world, actor) || quietPilot(world, other) ? null : shortTalk(state);
     // With happenings on, a meeting is one of many kinds and tells its own tale. A third of meetings in
     // a shortage, and any that raise a civic concern, still go the ordinary way.
     const varied = lively && !(shortage && happenings.chance(world, 0.35));

@@ -1,12 +1,15 @@
 import { remember } from './civic.mjs';
 import { villageTime } from './calendar.mjs';
-import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen, reviewUpdate } from './request-review.mjs';
-import { agencyLevel } from './agency-mode.mjs';
+import { currentUpdate, noticeForRequests, ovenFact, requestIsOpen } from './request-review.mjs';
+import { appealReview, observeAppeals, reopenAppeal, settleAppeal } from './appeals.mjs';
+import { agencyLevel, quietPilot } from './agency-mode.mjs';
+import { breakfastStillShort } from './households.mjs';
+import { PILOT } from './standing.mjs';
 import { woodShortage } from './firewood.mjs';
 import { knownStores, knownWood } from './observations.mjs';
 import { bedJob, bedRepairRequest } from './village-work.mjs';
 import { rely, standingWith, warm } from './bonds.mjs';
-import { BREAD_LOW, storeFact } from './storehouse.mjs';
+import { BREAD_LOW, sameShelves, storeFact } from './storehouse.mjs';
 import { canOrderShoes, canPromiseShoes, cobblerJob, cobblerOf, shoeCustomer, shoeJob, shoeOrder, shoePickupJob } from './footwear.mjs';
 import { knownWildPatch } from './wild-forage.mjs';
 import { knownEastFishingBank } from './foraging.mjs';
@@ -50,6 +53,7 @@ export function noteWork(actor, world, text, delta) {
   const fact = firsthand(actor, 'work', world.minute, text + count,
     { stock, produced, ...(actor.action.commitmentId && { requestId: actor.action.commitmentId }) });
   noticeForRequests(actor, fact, world.minute, null, actor.action.basis?.trace, agencyLevel(world));
+  observeAppeals(actor, world, fact);
   actor.observations ??= {};
   actor.observations.lastWork = fact;
 }
@@ -77,19 +81,20 @@ export function socialContext(actor, minute, menu, world) {
   // counts on every errand. Include explicit evidence for a late confirmation.
   const offers = menu && [...menu.values()];
   const needed = new Set(offers?.map(a => a.fact?.id).filter(Boolean));
-  const heard = Object.values(actor.reports || {}).filter(({ fact, heardAt }) =>
-    !menu || needed.has(fact.id) || heardAt > (actor.decidedAt ?? minute - 180) ||
-    (minute - heardAt <= 180 && minute - fact.minute <= 1440)).map(({ fact, from, heardAt }) => ({
+  const heard = Object.values(actor.reports || {}).filter(({ fact, heardAt, routineCount }) =>
+    !menu || needed.has(fact.id) || (!(routineCount && quietPilot(world, actor)) &&
+      (heardAt > (actor.decidedAt ?? minute - 180) || (minute - heardAt <= 180 && minute - fact.minute <= 1440)))).map(({ fact, from, heardAt }) => ({
     account: fact.text, witnessedBy: fact.observer, observed: villageTime(fact.minute), toldBy: from, heard: villageTime(heardAt)
   }));
   const requests = Object.values(actor.helpBook || {}).filter(r => minute <= r.due &&
     (!quiet || requestIsOpen(r) || r.proof || r.confirmation || r.answeredAt > (actor.decidedAt ?? -1))).map(r => {
-    const news = reviewUpdate(actor, r, minute, quiet);
+    const news = appealReview(actor, r, minute, quiet, hardship(actor, world, r.item));
     return { requester: r.asker, helper: r.helper, terms: r.terms, status: r.status, due: villageTime(r.due),
       ...(r.obstacle && { obstacle: r.obstacle }),
       ...(r.helperId === actor.id && r.status === 'accepted' && { minutesLeftToFinish: r.due - minute }),
       standing: standingWith(actor, r.askerId === actor.id ? r.helperId : r.askerId),
       ...(news && { reasonToReconsider: {
+        ...(news.reason && { changed: news.reason }),
         item: r.item, ...(r.basedOn && { originalCount: r.basedOn.count, originalReading: villageTime(r.basedOn.minute) }),
         account: news.account, witnessedBy: news.observer, witnessed: villageTime(news.observedAt),
         ...(news.toldBy && { toldBy: news.toldBy, heard: villageTime(news.learnedAt) }),
@@ -200,6 +205,20 @@ function obstacle(actor, request, world) {
   }
 }
 
+function hardship(actor, world, item) {
+  // Undefined opts out of the pilot. Null means the resident is comfortable.
+  if (!quietPilot(world, actor)) return;
+  if (item === 'wood') {
+    if (actor.needs.cold >= PILOT.urgent) return 'urgent cold';
+    if (world.woodPlan && world.minute - world.woodPlan.minute <= 1440 && woodShortage(world.woodPlan)) return 'short woodpile';
+  }
+  if (['grain', 'flour', 'bread'].includes(item)) {
+    if (breakfastStillShort(world.cottages?.[actor.home], world.minute)) return 'missed breakfast ' + Math.floor(world.minute / 1440);
+    if (actor.needs.hunger >= PILOT.urgent) return 'urgent hunger';
+  }
+  return null;
+}
+
 function recentlyAsked(actor, item, fact, minute) {
   const prior = actor.observations?.lastAppeal?.[item];
   if (!prior || minute - prior.minute >= 1440) return false;
@@ -229,6 +248,7 @@ function needsReport(fact, recipient, requests) {
 export function conversationChoices(actor, state, menu) {
   const { actors, world, map } = state;
   const quiet = agencyLevel(world);
+  const pilot = quietPilot(world, actor);
   const facts = knownFacts(actor).sort((a, b) => b.minute - a.minute);
   // markSpoken only records a delivered conversation. A missed meeting
   // leaves the report available. A new reading gets its own opportunity.
@@ -261,6 +281,11 @@ export function conversationChoices(actor, state, menu) {
       const report = actor.reports?.[fact.topic];
       const relevant = quiet && needsReport(fact, other.id, requests);
       if (!relevant && delivered && delivered.has(fact.id)) continue;
+      // Ordinary accounts can come up in passing. A special trip needs
+      // a current shortage relevant to that trade, or a direct obligation.
+      if (pilot && !relevant && ['work', 'store', 'oven'].includes(fact.topic) &&
+          (world.minute - fact.minute > 1440 || (!nearby &&
+            !shortages.some(s => s.fact === fact && s.spec.job === other.trade)))) continue;
       if (!relevant && quiet && fact.topic === 'oven') {
         const last = actor.observations?.ovenNews?.[other.id];
         if (world.minute - fact.minute > 1440 || (!nearby && !['bake', 'mill', 'cut'].includes(other.trade)) ||
@@ -285,11 +310,12 @@ export function conversationChoices(actor, state, menu) {
     for (const { fact, item, spec } of shortages) {
       if (!(item === 'wood' && recruiting && nearby) &&
           ((!nearby && other.trade !== spec.job) || (tradeOnly.has(spec.job) && other.trade !== spec.job))) continue;
+      const renewed = pilot ? reopenAppeal(actor, item, fact, hardship(actor, world, item)) : undefined;
       if (quiet && ((tradeOnly.has(spec.job) && actor.trade === spec.job && obstacle(actor, spec, world)) ||
-          recentlyAsked(actor, item, fact, world.minute))) continue;
+          renewed === false || (renewed == null && recentlyAsked(actor, item, fact, world.minute)))) continue;
       if (requests.some(r => r.askerId === actor.id && r.item === item && requestIsOpen(r)) ||
           requests.some(r => r.askerId === other.id && r.helperId === actor.id && r.item === item && requestIsOpen(r)) ||
-          actor.askedAbout?.[other.id]?.[item] === fact.id) continue;
+          (!renewed && actor.askedAbout?.[other.id]?.[item] === fact.id)) continue;
       const offeredSupply = supplyTerms(spec, item);
       const offerId = item + '-' + fact.id + (Object.hasOwn(breadJobs, spec.job) ? '-' + offeredSupply.quantity : '');
       offer('ask', 'Ask ' + other.name + ' (' + other.role + ') to ' + offeredSupply.terms +
@@ -308,13 +334,13 @@ export function conversationChoices(actor, state, menu) {
       }
     }
     for (const r of requests.filter(r => r.askerId === actor.id && r.helperId === other.id)) {
-      const update = reviewUpdate(actor, r, world.minute, quiet);
-      if (!update || r.reviewedFact === update.factId) continue;
-      const key = [r.id, r.status, update.factId].join(':');
+      const update = appealReview(actor, r, world.minute, quiet, hardship(actor, world, r.item));
+      if (!update || (!update.reason && r.reviewedFact === update.factId)) continue;
+      const key = [r.id, r.status, update.factId, ...(update.reason ? [update.reason] : [])].join(':');
       const review = { requestId: r.id, requestStatus: r.status, update };
       const here = { kind: 'review', onSpot: true, target: actor.action.target, remaining: 1, ...review };
       menu.set('retain:' + key, { ...here, verb: 'retain', label: 'Keep asking ' + other.name + ' to ' + r.terms });
-      if (r.consideredFact !== update.factId) {
+      if (r.consideredFact !== update.factId || update.reason) {
         menu.set('defer:' + key, { ...here, verb: 'defer', label: 'Set the request to ' + other.name + ' aside and decide about it later' });
       }
       offer('release', 'Tell ' + other.name + ' I no longer need help to ' + r.terms, review, key);
@@ -361,13 +387,19 @@ function receive(actor, speaker, fact, minute, world) {
     }
   }
   noticeForRequests(actor, fact, minute, speaker.name, speaker.action.basis?.trace, agencyLevel(world));
+  observeAppeals(actor, world, fact);
   const prior = actor.reports?.[fact.topic];
   if (prior && prior.fact.minute >= fact.minute) return;
   const known = fact.topic === 'oven' && knownStores(actor);
+  const sameOven = known && known.flour === fact.flour && known.wood === fact.wood;
+  const routineCount = quietPilot(world, actor) && !fact.requestId &&
+    (sameOven || (fact.topic === 'store' && sameShelves(actor, fact.stock)));
   actor.reports ??= {};
-  actor.reports[fact.topic] = { fact, from: speaker.name, fromId: speaker.id, heardAt: minute };
-  if (!(agencyLevel(world) && known && known.flour === fact.flour && known.wood === fact.wood))
+  actor.reports[fact.topic] = { fact, from: speaker.name, fromId: speaker.id, heardAt: minute,
+    ...(routineCount && { routineCount: true }) };
+  if (!routineCount && !(agencyLevel(world) && sameOven))
     learn(actor, minute, 'heard news from ' + speaker.name);
+  return routineCount;
 }
 
 function saveRequest(actor, request) {
@@ -376,6 +408,7 @@ function saveRequest(actor, request) {
   actor.helpBook[request.id] = { ...request,
     ...(requestIsOpen(request) && prior?.update && { update: prior.update }),
     ...(requestIsOpen(request) && prior?.consideredFact && { consideredFact: prior.consideredFact }),
+    ...(requestIsOpen(request) && prior?.appealReview && { appealReview: prior.appealReview }),
     ...(requestIsOpen(request) && prior?.reviewedFact && { reviewedFact: prior.reviewedFact }) };
 }
 
@@ -392,10 +425,11 @@ function markSpoken(actor, recipient, bucket, key, id) {
   actor[bucket][recipient.id][key] = id;
 }
 
-function recordExchange(speaker, listener, minute, text, outcome, emit) {
+function recordExchange(speaker, listener, minute, text, outcome, emit, routineForListener) {
   const ids = [speaker.id, listener.id];
   for (const participant of [speaker, listener]) {
-    remember(participant, minute, text, ids, 'social', { exchange: outcome.verb, requestId: outcome.requestId });
+    remember(participant, minute, text, ids, 'social', { exchange: outcome.verb, requestId: outcome.requestId,
+      ...(participant === listener && routineForListener && { routineCount: true }) });
     participant.lastChat = minute;
   }
   emit('social', text, ids, outcome);
@@ -423,6 +457,8 @@ export function finishConversation(actor, state, emit) {
     if (!reviewStillApplies(actor, minute) || (!alreadyKept && request?.status !== actor.action.requestStatus)) {
       return missedConversation(actor, minute, emit, 'the request or the information behind the decision had changed');
     }
+    const original = actor.helpBook[requestId];
+    settleAppeal(actor, original, world, hardship(actor, world, original.item), actor.action.update);
     if (request) {
       request.status = 'released';
       saveRequest(actor, request);
@@ -443,9 +479,9 @@ export function finishConversation(actor, state, emit) {
   }
   if (verb === 'ask' && item === 'flour' && world.supplies.grain < breadJobs.mill.takes.grain)
     return missedConversation(actor, minute, emit, 'the last barley was already gone');
-  let text, agreement;
+  let text, agreement, routineForListener;
   if (fact) {
-    receive(other, actor, fact, minute, world);
+    routineForListener = receive(other, actor, fact, minute, world);
     if (agencyLevel(world) && fact.topic === 'oven') {
       ((actor.observations ??= {}).ovenNews ??= {})[other.id] = { minute, flour: fact.flour, wood: fact.wood };
     }
@@ -549,25 +585,34 @@ export function finishConversation(actor, state, emit) {
   if (agreement) {
     saveRequest(actor, agreement);
     saveRequest(other, agreement);
+    if (agreement.basedOn && verb === 'ask' && quietPilot(world, actor)) {
+      actor.helpBook[agreement.id].appealReview = { hardship: hardship(actor, world, item) };
+      if (actor.observations.settledAppeals) delete actor.observations.settledAppeals[item];
+    }
+    if (verb === 'decline') settleAppeal(other, agreement, world, hardship(other, world, agreement.item));
     learn(other, minute, verb === 'ask' ? 'was asked for help' : 'heard a reply');
     if (!requestIsOpen(agreement)) delete world.helpRequests[agreement.id];
   }
   recordExchange(actor, other, minute, text, { verb, delivered: true, traceId, ...(fact && { fact }),
     ...(verb === 'share' && fact.kept && { requestId: fact.requestId }),
-    ...(agreement && { requestId: agreement.id, terms: { ...agreement } }) }, emit);
+    ...(agreement && { requestId: agreement.id, terms: { ...agreement } }) }, emit, verb === 'share' && routineForListener);
 }
 
 function reviewStillApplies(actor, minute) {
   const { requestId, requestStatus, update } = actor.action;
   const r = actor.helpBook?.[requestId];
-  return r && r.status === requestStatus && minute <= r.due && currentUpdate(actor, r)?.factId === update.factId;
+  return r && r.status === requestStatus && minute <= r.due &&
+    (currentUpdate(actor, r)?.factId ?? (update.original && r.evidence)) === update.factId;
 }
 
-export function recordPrivateReview(actor, minute, emit) {
+export function recordPrivateReview(actor, minute, emit, world) {
   const { verb, requestId, update, basis } = actor.action;
   if (!reviewStillApplies(actor, minute)) return;
   const r = actor.helpBook[requestId];
-  r.update = update;
+  const { reason, ...evidence } = update;
+  if (!update.original) r.update = evidence;
+  if (quietPilot(world, actor)) r.appealReview = { factId: update.factId,
+    deadline: r.due - minute <= 90, hardship: hardship(actor, world, r.item) };
   if (verb === 'retain') r.reviewedFact = update.factId;
   const text = verb === 'retain' ? actor.name + ' decided to keep the request to ' + r.helper + ' to ' + r.terms + ' open.'
     : actor.name + ' put off deciding whether help from ' + r.helper + ' was still needed.';

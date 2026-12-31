@@ -8,7 +8,7 @@ import { visitorContext } from './engine/visitors.mjs';
 import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
 import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
-import { agencyLevel } from './engine/agency-mode.mjs';
+import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
 import { commitmentContext } from './engine/commitments.mjs';
 import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs';
 import { activeGoals, goalContext } from './engine/goals.mjs';
@@ -31,9 +31,9 @@ export function recalledFor(actor, world, archive, audit) {
       .flatMap(r => [r.askerId, r.helperId])])].filter(id => id && id !== actor.id);
   // Feelings, pending matters and the offered hobbies already supply context.
   // Keep the strongest memories (including a missed meeting) in the action
-  // request. Recall for the resident's full goal review is unchanged.
+  // request. The full goal review has a larger allowance.
   const limit = happeningsOn(world) ? 3 : 6;
-  const options = { minute: world.minute, people, place: actor.action.target, limit };
+  const options = { minute: world.minute, people, place: actor.action.target, limit, omitRoutine: quietPilot(world, actor) };
   const memories = recall(actor, options);
   const missed = recentMissedMeeting(actor, world.minute);
   const chosen = !missed || memories.includes(missed) ? memories :

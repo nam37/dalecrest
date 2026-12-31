@@ -11,11 +11,25 @@ export const FEED_PARTS = ['memories', 'goalHistory', 'goalBook', 'interestHisto
 export const SHOWN_MEMORIES = 4;
 export const SHOWN_GOALS = 2;
 const SETTLED = new Set(['met', 'missed', 'overtaken']);
-const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories', 'shoeWorn', 'songLeads', 'interestHistory', 'agency'];
+const PRIVATE = ['observations', 'instructions', 'reports', 'requestMemories', 'shoeWorn', 'songLeads', 'interestHistory', 'agency', 'sheet'];
 const WORLD_PRIVATE = ['mootHistory', 'told', 'commodityBalances', 'arrivalFoodHistory', 'woodPlan', 'foodRecovery', 'haps', 'nextHappeningId', 'gatherings', 'skillDefinitions', 'buildingPlan', 'fairPlan', 'fairSeasonPlan'];
 
+// The Data tab serves a larger record than the feed. Keep the pilot's
+// private assessments out of both paths, including after switching it off.
+export function residentData(actor) {
+  const { interestHistory, sheet, ...shown } = actor;
+  if (shown.observations?.settledAppeals) {
+    const { settledAppeals, ...observations } = shown.observations;
+    shown.observations = observations;
+  }
+  if (actor.helpBook && Object.values(actor.helpBook).some(r => r.appealReview)) {
+    shown.helpBook = Object.fromEntries(Object.entries(actor.helpBook).map(([id, { appealReview, ...r }]) => [id, r]));
+  }
+  return shown;
+}
+
 export function publicResident(actor, world) {
-  const shown = { ...actor };
+  const shown = residentData(actor);
   for (const key of PRIVATE) delete shown[key];
   delete shown.skillProgress;
   const pursuit = publicPursuit(actor, world);
@@ -57,7 +71,7 @@ export function publicResident(actor, world) {
     }
     shown.action = action;
   }
-  if (Array.isArray(actor.memories)) shown.memories = actor.memories.slice(-SHOWN_MEMORIES);
+  if (Array.isArray(actor.memories)) shown.memories = actor.memories.slice(-SHOWN_MEMORIES).map(({ routineCount, ...m }) => m);
   if (Array.isArray(actor.goalHistory)) shown.goalHistory = actor.goalHistory.filter(g => SETTLED.has(g.status)).slice(-SHOWN_GOALS);
   return shown;
 }
@@ -77,6 +91,7 @@ export function publicVillage(state) {
   }
   delete world.saltPlan;
   delete world.personalAgency;
+  delete world.mindRebuild;
   delete world.commitmentsEnabled;
   delete world.ballotRoundsEnabled;
   delete world.ballotRound;

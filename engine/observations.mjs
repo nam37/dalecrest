@@ -1,6 +1,7 @@
 import { remember } from './memory.mjs';
 import { noticeForRequests, ovenFact } from './request-review.mjs';
-import { agencyLevel } from './agency-mode.mjs';
+import { observeAppeals } from './appeals.mjs';
+import { agencyLevel, quietPilot } from './agency-mode.mjs';
 import { NEAR_FULL } from './stores.mjs';
 
 // A harvest shift puts grain in the barn and a milling shift draws it out. Only the handler
@@ -15,8 +16,10 @@ export function observeGrain(actor, state, job) {
     observation: actor.id + ':' + ((actor.memorySeq || 0) + 1) };
   actor.observations ??= {};
   actor.observations.grain = count;
+  observeAppeals(actor, world, { minute: world.minute, stock: { grain } });
   remember(actor, world.minute, actor.name + ' handled the barley and counted ' + grain +
-    ' measures in a barn with room for ' + capacity + '.', [actor.id], 'observation', { grainCount: count });
+    ' measures in a barn with room for ' + capacity + '.', [actor.id], 'observation', { grainCount: count,
+      ...(quietPilot(world, actor) && prior?.grain === grain && prior.capacity === capacity && { routineCount: true }) });
 }
 
 export function knownStores(actor) {
@@ -54,8 +57,11 @@ export function inspectOven(actor, site, world, emit, source = 'oven inspection'
     observation.recount = true;
   }
   const traceId = actor.action.basis?.trace ?? actor.action.decisionTraceId ?? null;
-  if (agencyLevel(world) && prior?.flour === observation.flour && prior?.wood === observation.wood) observation.unchanged = true;
-  noticeForRequests(actor, ovenFact(actor, observation), world.minute, null, traceId, agencyLevel(world));
+  const known = quietPilot(world, actor) ? knownStores(actor) : prior;
+  if (agencyLevel(world) && known?.flour === observation.flour && known?.wood === observation.wood) observation.unchanged = true;
+  const fact = ovenFact(actor, observation);
+  noticeForRequests(actor, fact, world.minute, null, traceId, agencyLevel(world));
+  observeAppeals(actor, world, fact);
   actor.observations ??= {};
   actor.observations.ovenStores = observation;
   const text = actor.name + ' checked the stores at ' + site.name + ' and counted ' +

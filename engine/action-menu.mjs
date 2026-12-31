@@ -20,6 +20,7 @@ import { busyForVisits, companyVenue } from './visits.mjs';
 import { familiarSeat } from './customs.mjs';
 import { breakfastStillShort } from './households.mjs';
 import { ownTimeOffer } from './own-time.mjs';
+import { quietPilot } from './agency-mode.mjs';
 import { commitmentsOn } from './commitments.mjs';
 
 const TARGET_SIZE = 12;
@@ -299,6 +300,7 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   }
   const menu = new Map(rows.filter(([id]) => selected.has(id)));
   const audit = {
+    ...(quietPilot(state.world, actor) && { mindRebuild: 'quiet' }),
     ...(state.world.interests && { ownTime: ownTimeOffer(actor, state.world, feasible, menu) }),
     target,
     feasible: feasible.size,

@@ -6,7 +6,9 @@
 //
 // A record written whole into actors.state, by an older release or a test, still reads correctly: its
 // own lists win over the stored parts, and the next write moves them out.
-export const RESIDENT_PARTS = ['memories', 'goalHistory', 'observations', 'instructions', 'reports', 'goalBook', 'requestMemories', 'interestHistory', 'agency'];
+// Recognise the private sheet before the first backfill. A rollback to this
+// version must keep later sheets separate from the public, frequently written state.
+export const RESIDENT_PARTS = ['memories', 'goalHistory', 'observations', 'instructions', 'reports', 'goalBook', 'requestMemories', 'interestHistory', 'agency', 'sheet'];
 const PART = new Set(RESIDENT_PARTS);
 
 export const residentPartsSchema = `
