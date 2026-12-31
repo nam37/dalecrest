@@ -50,7 +50,7 @@ test('the private capture matches the real database workers on the same applicat
     assert.equal(save.meta.pending,0);
     assert.equal(save.reviews.length,1);
     assert.equal(save.reviews[0].token_charge,9500);
-    assert.equal(save.meta.goalDailyBudget,720000);
+    assert.equal(save.meta.goalDailyBudget,1440000);
     assert.equal(save.meta.mode,'projects');
     assert.ok(!JSON.stringify(save).includes(url.href));
     const answers=[];
@@ -61,7 +61,7 @@ test('the private capture matches the real database workers on the same applicat
       return answer;
     }, {minutes:1});
     assert.deepEqual(await count(),before);
-    assert.equal(trial.overview.openingReviews.dayRemaining,710500);
+    assert.equal(trial.overview.openingReviews.dayRemaining,1430500);
     assert.equal(trial.overview.openingReviews.spent,0);
     assert.equal(answers.length,2);
     const reviewed=await db.reviewGoalsOnce({budget:30000,key:'local-only',request:async()=>({

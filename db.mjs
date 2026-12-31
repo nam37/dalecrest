@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { modelUsage } from './model-usage.mjs';
+import { actionModel, tiers } from './deliberation.mjs';
 import { storyFields } from './story-fields.mjs';
 import { eventRequestKey, requestIndexes } from './request-archive.mjs';
 import { dailySchema, queueEditions } from './daily.mjs';
@@ -267,13 +269,22 @@ export async function reserveDecision(seconds, actorId, minute, body) {
 }
 
 export async function recordReply(id, reply) {
-  let tokens;
-  try { tokens = JSON.parse(reply.body)?.usage?.total_tokens; } catch { /* Error replies can be plain text. */ }
+  let usage;
+  try { usage = JSON.parse(reply.body)?.usage; } catch { /* Error replies can be plain text. */ }
+  const tokens = usage?.total_tokens;
+  // Price the model on the reservation, irrespective of any returned alias.
+  const price = model => {
+    const cost = modelUsage('openai',model,usage);
+    return cost && cost.input + cost.output === tokens ? cost.usd : null;
+  };
   await pool.query(`UPDATE dalecrest.decision_traces SET
     status=CASE WHEN status='unknown' AND decision_since IS NOT NULL THEN 'late_response' ELSE 'received' END,
     token_charge=CASE WHEN token_charge IS NULL THEN NULL ELSE coalesce($6,token_charge) END, response_at=clock_timestamp(),
+    estimated_usd=CASE model WHEN $7 THEN $8::numeric WHEN $9 THEN $10::numeric END,
     http_status=$2, provider_request_id=$3, response_body=$4, credential_redacted=$5, error=NULL
-    WHERE id=$1 AND status IN ('requested','unknown')`, [id, reply.status, reply.requestId, reply.body, reply.redacted, Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 2147483647 ? tokens : null]);
+    WHERE id=$1 AND status IN ('requested','unknown')`, [id, reply.status, reply.requestId, reply.body, reply.redacted,
+      Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 2147483647 ? tokens : null,
+      actionModel, price(actionModel), tiers.action.model, price(tiers.action.model)]);
 }
 
 export async function recordTransportFailure(id) {

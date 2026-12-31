@@ -7,7 +7,8 @@ import { buildingsContext, restDay } from './engine/workday.mjs';
 import { visitorContext } from './engine/visitors.mjs';
 import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
-import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
+import { hasOutlook, personalRecall, connectedMemories } from './engine/personal-recall.mjs';
+import { actionModel } from './deliberation.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
 import { driveReadings, draws } from './engine/drives.mjs';
 import { turnSchema, turnInstructions, driveAdvice, bodilyCues, earlierThought, turnsOn, validTurn } from './engine/resident-turn.mjs';
@@ -28,7 +29,7 @@ import { wellbeingOf, lowStamina, lowMorale, quietPastime } from './engine/wellb
 
 // The memories put before the action model: what bears on the people the resident's goals, marriage and
 // open requests concern and on where they are, weighed against recency and importance.
-export function recalledFor(actor, world, archive, audit) {
+export function recalledFor(actor, world, archive = [], audit, extended = true) {
   const people = [...new Set([...activeGoals(actor).map(g => g.about), actor.spouse,
     ...(audit?.present ?? []),
     ...Object.values(actor.helpBook || {}).filter(r => agencyLevel(world) < 2 || ['asked', 'accepted'].includes(r.status))
@@ -42,10 +43,11 @@ export function recalledFor(actor, world, archive, audit) {
   const missed = recentMissedMeeting(actor, world.minute);
   const chosen = !missed || memories.includes(missed) ? memories :
     [...recall(actor, { ...options, limit: limit - 1 }), missed].sort((a, b) => a.minute - b.minute);
-  return personalRecall(actor, world, chosen, archive, audit);
+  const base = personalRecall(actor, world, chosen, archive, audit);
+  return extended && turnsOn(actor,world) ? connectedMemories(actor,world,base,archive,{people,audit}) : base;
 }
 
-export const DECISIONS_MODEL = 'gpt-6-luna';
+export const DECISIONS_MODEL = actionModel;
 
 // Give this resident the advice relevant now. Keep the offers themselves
 // stable so a reply can still be applied if their reserves have changed.
@@ -81,8 +83,8 @@ export function actionPacket(request) {
   return { observation:request.input[0].content[0].data, choices, instructions };
 }
 
-function structuredTurn(observation, choices, instructions) {
-  return JSON.stringify({ model:DECISIONS_MODEL, store:false, reasoning:{effort:'none'}, max_output_tokens:384,
+function structuredTurn(observation, choices, instructions, model) {
+  return JSON.stringify({ model, store:false, reasoning:{effort:'none'}, max_output_tokens:384,
     instructions:turnInstructions+' '+instructions, input:JSON.stringify({observation,choices}),
     text:{format:{ type:'json_schema', name:'resident_turn', strict:true, schema:turnSchema(choices) }} });
 }
@@ -117,7 +119,7 @@ export function actionDescription(action, names = {}) {
 
 // weather is what anyone out of doors can see and feel, in a few words. A resident also knows
 // whether their own hearth had firewood this morning.
-export function actionBody(actor, world, menu, names = {}, weather, menuContext = {}, audit, recalled) {
+export function actionBody(actor, world, menu, names = {}, weather, menuContext = {}, audit, recalled, model = DECISIONS_MODEL) {
   const lively = happeningsOn(world);
   const pastimes = lively && [...menu.values()].some(action => action.kind === 'pastime');
   const last = actor.action.previous, hearth = actor.observations?.hearth;
@@ -242,7 +244,7 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
       (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + (drives ? '' : resupply) + review + lead +
       (commitments ? ' Consider following through on what matters to you. You may defer or reconsider.' : '') +
       (outlook && agencyLevel(world) === 3 ? ' Consider what you want from today. Weigh your interests against duties and rest. Use stamina for effort and morale for ambition. You may leave time open.' : '');
-  if (fullTurn) return structuredTurn(observation,options,instructions);
+  if (fullTurn) return structuredTurn(observation,options,instructions,model);
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
     questions: [{ type: 'choice', name: 'next_action', choices: options, instructions }]

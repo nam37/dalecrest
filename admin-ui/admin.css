@@ -36,6 +36,14 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.6rem clamp(1rem, 5vw, 2rem) 
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
 .metrics strong { display: block; margin: .55rem 0; font-size: clamp(1.15rem, 1.8vw, 1.55rem); overflow-wrap: anywhere; }
 .metrics p { margin-top: .3rem; font-size: .91rem; line-height: 1.4; }
+#spending-providers { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+#spending-providers .heading { margin-bottom: 0; }
+#spending-providers .heading span { color: var(--green); font-weight: 600; font-size: .86rem; }
+#spending-providers [data-status=watch] span, #spending-providers [data-status=partial] span { color: #875211; }
+#spending-providers [data-status=warning] span { color: #9a3026; }
+#spending-providers strong { font-variant-numeric: tabular-nums; }
+#spending-providers .mix { border-top: 1px solid var(--border); margin-top: .8rem; padding-top: .6rem; }
+#spending-note { margin-bottom: 0; }
 form { display: grid; gap: .85rem; margin-top: 1rem; }
 .form-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
 #clock-form label, #clock-form select { min-width: 0; }

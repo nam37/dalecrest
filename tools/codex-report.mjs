@@ -244,8 +244,10 @@ export function markdown(trial, played) {
     '| Time | Adult | Hunger | Choice |','| --- | --- | ---: | --- |',
     ...actions.map(t=>'| '+formatTime(t.minute)+' | '+esc(people[t.actor].name)+' | '+t.hunger+' | '+esc(t.label)+' |'), '',
     '## Limits','',
-    'This is a single period in the village. Codex used '+o.models.action+' for isolated action choices and '+
-    o.models.review+' for reviews. The engine validated each reply before advancing. This test does not replicate provider latency or the live goal model. ' +
+    'This is a single period in the village. Codex used '+o.models.action+
+    (o.actionUpgrade ? ' and '+o.actionUpgrade+' ('+actions.filter(t=>t.model===o.actionUpgrade).length+' higher-tier turns)' : '')+
+    ' for action choices and '+o.models.review+' as a stand-in for Claude reviews. '+
+    'The engine validated each reply before advancing. This test does not replicate provider latency or the live goal model. ' +
     'The results cannot establish the effect of the rebuild relative to turning it off.', '');
   return lines.join('\n');
 }

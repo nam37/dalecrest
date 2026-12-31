@@ -26,7 +26,7 @@ Suppose Agnes has been working on a pair of mittens for Martin. She might want t
 
 A [fresh choice](../action-turns.mjs) gets one model call. The resident receives a few cues from their reviewed history, their goals, the time, weather, location, nearby people, relevant memories and the available actions. A wish can recur when its original goal is still active. The previous thought can return for up to six village hours. A standing instruction still starts without a new model call.
 
-The [request builder](../decisions.mjs) uses Luna with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API. The server sets `store: false` and allows 384 output tokens. The earlier [Decisions API](https://developers.openai.com/api/docs/guides/decisions) remains available for menu-only modes.
+The [request builder](../decisions.mjs) uses Luna or Terra with [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API. The server sets `store: false` and allows 384 output tokens. The earlier [Decisions API](https://developers.openai.com/api/docs/guides/decisions) remains available for menu-only modes.
 
 | Reply field | Meaning | Effect |
 | --- | --- | --- |
@@ -83,13 +83,31 @@ The difference was 147 adult-minutes across 3,240 available. Two immediate repea
 
 ## Goal review capacity
 
-After this trial the village adopted 120,000 tokens per rolling hour and 720,000 per rolling 24 hours. Both include pending requests. Reaching either limit keeps the oldest eligible review in the queue. A request can start when its entire reservation fits both windows. No review is sent early merely because there is room. The action planner and newspaper keep their own funding.
+The first change after the morning trial allowed 120,000 tokens per rolling hour and 720,000 per rolling 24 hours. These were the control settings for the [afternoon comparison](mind-budget-trial.md).
 
-The [admin report](admin-control-panel.md#decision-reports) shows the number due, the longest wait in village minutes, and usage in both real-time windows. To return to the earlier pacing, set `GOAL_REVIEW_TOKENS_PER_HOUR=30000` and recreate the app. The journal and earlier charges stay in place.
+## Recall and consequential decisions
+
+In `turns` mode a reviewed adult keeps their four strongest action memories and can receive up to four more that connect to an experience, intention, place or person. A goal review can draw on up to sixteen memories instead of ten. The [selector](../engine/personal-recall.mjs) checks ownership, age, duplicate text and evidence keys. It selects at most two extra memories of any one kind. Ordinary extra memories expire after fourteen village days. Evidence tied to ongoing work can stay relevant longer. The [archive lookup](../knowledge.mjs) considers up to forty relevant moments within the resident's latest 480 observations. This reuses existing observations without extending public history or copying the whole archive into a prompt.
+
+The [review worker](../goal-reviews.mjs) can now reserve 240,000 tokens per rolling real hour and 1,440,000 per rolling 24 hours. Each reservation must fit both windows. The provider's reported usage replaces the reservation upon settlement. The oldest eligible request stays queued if there is too little room. The action planner and newspaper keep their own allowances.
+
+The [model selection rules](../deliberation.mjs) operate inside the original reservation. Each fresh decision still has a single call and the same grounding checks.
+
+| Task | Default | When a higher tier is available | Rolling 24-hour allowance inside the task budget |
+| --- | --- | --- | ---: |
+| Resident turn | GPT-6 Luna | GPT-6.1 Terra for a vote, promise, personal plan, relationship or unfinished matter | 450,000 Terra tokens |
+| Goal review | Claude Haiku 5.5 | Claude Sonnet 5.5 after important news, a personal event, an active relationship goal or unfinished project | 260,000 Sonnet tokens |
+
+Each admission looks back one real hour. Counting the next call, Terra needs at least ten funded action calls per upgrade and Sonnet needs four reviews per upgrade. Each adult can use each higher tier once per rolling hour. A shorter sample can show a larger percentage because the window includes earlier calls. Pending reservations and failures count. If an upgrade would exceed its allowance the base model takes the turn, provided the ordinary request fits. A configured `DALECREST_GOAL_MODEL` pins the reviewer.
+
+Sonnet can see the adult's last four dated moods from the past village day, with their own recalled evidence. Private thought text stays out of this extra context. The deeper review has no authority to add a new action, infer another person's intentions, or change someone else's goals. Inspect the [monthly projections](admin-control-panel.md#monthly-ai-spending) in Reports.
+
+The [admin report](admin-control-panel.md#decision-reports) shows the number due, the longest wait in village minutes, and usage in both real-time windows. To restore the control's review pacing, set `GOAL_REVIEW_TOKENS_PER_HOUR=120000` and `GOAL_REVIEW_TOKENS_PER_DAY=720000` and recreate the app. The journal and earlier charges stay in place.
 
 ## Verification
 
 - [Behaviour tests](../resident-turns.test.mjs) cover event effects, fading, a change in the next choice, protected work, rifts, bodily warnings, personal context, speech, a missed visit, privacy and malformed replies.
+- [Recall and tier tests](../deliberation.test.mjs) check ownership, relevance, limits and what goes into a review. [PostgreSQL checks](../deliberation-db.test.mjs) exercise cooldowns, settlement and per-provider totals. [Forecast tests](../ai-spending.test.mjs) check the separate dollar thresholds and incomplete pricing.
 - [Storage tests](../resident-turns-db.test.mjs) exercise request reservation, settlement, old and new reports, rollback and reload against PostgreSQL. They use fixture replies.
 - [Short Codex trials](codex-trials.md) can apply `turns` to an isolated copy of a `projects` save. Inspect adult coverage, exact repeats, interest time, practical warnings, completed visits, hunger and token use. Count the visits that were still in progress separately.
 - [Decision traces](decision-tracing.md) retain the private request and response for authorised debugging. Public reporting uses the activity and any delivered line. The new replies supply no menu probability or confidence score.

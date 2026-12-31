@@ -9,7 +9,7 @@ The [runner](../tools/codex-run.mjs) is a local development tool. No part of the
 | When | Decision maker | What reaches the decision maker |
 | --- | --- | --- |
 | A routine applies | Dalecrest | The resident’s existing standing instruction, its limits and current circumstances |
-| A fresh action is due | GPT-6 Luna through Codex | The production instructions, personal observation and final list of choices |
+| A fresh action is due | GPT-6 Luna, or GPT-6.1 Terra for a selected consequential turn | The production instructions, personal observation and final list of choices |
 | A goal review is due and funded | GPT-6.1 Terra through Codex | The goal reviewer's instructions, individual evidence, optional interests and structured response schema |
 
 The [engine](../tools/codex-trial.mjs) uses the game's action reservation, review and settlement functions. It supplies an in-memory record of recent charges, personal observations, evidence and turns. Captures include the last real hour of action spending and 24 real hours of review spending. The trial ages out both review windows at the saved clock pace. Older captures lacking a daily review limit retain their original hourly rule. New trial reservations stay at the conservative estimate because the Codex session token count includes its own overhead. It advances one village minute at a time. A fresh action is rechecked against the actual menu before it starts. An ungrounded revision can be rejected by the game even if it is well-formed JSON. An unanswered turn stops the run. There is no random substitute for a missing answer.
@@ -46,6 +46,20 @@ Use Node 22, the project dependencies, and a Codex CLI supporting `--ephemeral`,
    node tools/codex-run.mjs --dir .local/evening/test --save .local/evening/start.json
    node tools/codex-report.mjs .local/evening/test/report.json > .local/evening/summary.md
    ```
+
+## Comparing the two review budgets
+
+Use the same private capture, two separate journal directories and `--mind turns` for both runs. Captures now include the last real day's Terra spending alongside the ordinary hour of actions, 24 hours of reviews, and both personal recall windows. A capture with 24-hour review history is required to override the policy. Without an override a new capture uses its configured limits and expanded recall. Archived captures retain their recorded settings.
+
+| Rule | `--policy control` | `--policy expanded` |
+| --- | --- | --- |
+| Goal review hour / day | 120,000 / 720,000 | Configured defaults of 240,000 / 1,440,000 |
+| Action / review memories | Up to 4 / 10 | Up to 8 / 16 |
+| Model upgrades | Off | [Selective](mind-turns.md#recall-and-consequential-decisions) |
+
+With a separate engine, pass the policy as its fifth argument, for example `node /app/tools/codex-trial.mjs - 180 175 turns expanded`. Use the same turn limit in the controller. Replay without `--codex` to check the journal. The report distinguishes the Codex role from the model the production request would use. A short sample can exceed the steady upgrade share when it inherits a backlog or an hour of base-model calls. The report groups newly due reviews by the event that triggered them, even when someone is still waiting at the end.
+
+To estimate live API use, run `node tools/codex-forecast.mjs report.json calibration.json 31`. Use an instrumented report with at least one ordinary call of each kind. The calibration file needs an `action` and a `review` object. Each holds aggregate `inBytes` for serialized requests, `outBytes` for compact JSON answers, provider-reported `input`, `output`, `reads` and `writes` for that sample, trailing `callsPerDay`, and the provider's `otherTokensPerDay` and `otherUsdPerDay` for work outside those calls. The [afternoon study](mind-budget-trial.md) includes sample inputs. Use a fresh calibration when pricing a different workload. Keep the private turn journals out of source control.
 
 ## Testing a later Mind Rebuild stage
 
@@ -101,7 +115,7 @@ Separately, the report checks whether the simulated resident had the live option
 
 - Each short run uses the original population and clock pace. It retains the game's day and night routines. It simulates immediate action replies, processes reviews serially and excludes immigration. It does not run the newspaper, public remarks, song drafting or other publication workers.
 - The game reserves the estimated maximum cost before calling a model. The trial retains that estimate for new calls because the production provider's actual charge is unknown. The live worker replaces its reservation with the actual charge. Counts can diverge near a budget boundary.
-- Luna gets the same in-game material through a different interface. Terra substitutes for the production goal reviewer. Replaying the same answers can reproduce a branch. New model choices can differ.
+- Both action models get the same in-game material through a different interface. Terra stands in for Haiku and Sonnet on goal reviews. Replaying the same answers can reproduce a branch. New model choices can differ.
 - Choose a period that fits the question. Starting a directed handwork session takes travel plus 45 minutes before 21:30. The projects mode normally sends character cues on the first eligible outlook between 06:00 and 21:00. The turns mode can include them at each fresh choice. Goal reviews have their own schedule.
 - A single branch gives no estimate of what enabling Mind Rebuild caused. For that question, hold the starting state fixed, compare the released rules with a specified alternative and re-evaluate new prompts after the branches diverge.
 

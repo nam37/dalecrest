@@ -9,6 +9,7 @@ import { buildSheet } from '../engine/character-sheet.mjs';
 import { simulate, validateReply } from './codex-trial.mjs';
 import { codexInput, journal, runSession } from './codex-run.mjs';
 import { compare, markdown } from './codex-report.mjs';
+import { forecastTrial } from './codex-forecast.mjs';
 
 function example() {
   const v = createVillage(26111, { happenings:true, interests:true, personalAgency:'full', mindRebuild:'projects' });
@@ -90,6 +91,58 @@ test('a saved Codex run replays through the real subprocess with no Codex execut
     q.key = '0'.repeat(64);
     return (await noCalls.respond(q)).answer;
   },{minutes:60}),/Different branch/);
+});
+
+test('the same save can measure old and expanded policies, recording the API model separately from its stand-in',async()=>{
+  const v=example();
+  stepVillage(v,{minutes:0});
+  v.meta.goalDailyBudget=1440000;
+  v.meta.goalBudget=240000;
+  v.meta.enriched=true;
+  const a=v.actors.find(a=>a.id==='thomas');
+  a.reviewDue={since:v.world.minute-75,why:'learned something consequential'};
+  v.reviews=[1,2,3].map(id=>({id:String(id),at:-60,model:'claude-haiku-5-5',actor_id:'agnes',token_charge:100,status:'applied'}));
+  v.ids={review:'3'};
+  const answer=t=>t.kind==='action'
+    ? {action:t.choices[0].value,thought:'I will do this quietly.',mood:'hopeful',topic:'',say:''}
+    : {decisions:t.observation.goals.map(keep),statement:'',
+      ...(t.observation.handwork && {project:{action:'pass',piece:'',recipient:'',goalId:'',purpose:''}})};
+  const run=policy=>simulate(v,answer,{mindMode:'turns',minutes:2,policy});
+  const before=await run('control'),after=await run('expanded');
+  assert.equal(before.overview.openingReviews.dailyBudget,720000);
+  assert.equal(after.overview.openingReviews.dailyBudget,1440000);
+  assert.equal(before.turns[0].apiModel,'claude-haiku-5-5');
+  assert.equal(after.turns[0].apiModel,'claude-sonnet-5-5');
+  assert.equal(after.turns[0].model,'gpt-6.1-terra');
+  assert.ok(after.turns.every(t=>t.requestBytes>0 && t.answerBytes>0));
+  assert.equal(after.overview.openingReviews.pending+after.reviewArrivals.length-after.totals.reviews,after.close.pendingReviews);
+  assert.doesNotMatch(JSON.stringify(after),/I will do this quietly/);
+  assert.equal(v.reviews.length,3);
+  await assert.rejects(run('invalid'),/Unknown decision policy/);
+});
+
+test('API forecasts use the measured bytes and real call volume, with separate model and review limits',()=>{
+  const call=(kind,apiModel)=>({kind,apiModel,requestBytes:4000,answerBytes:400});
+  const report={overview:{openingReviews:{dailyBudget:1440000}},turns:[
+    call('action','gpt-6-luna'),call('action','gpt-6.1-terra'),call('review','claude-haiku-5-5'),
+    call('review','claude-sonnet-5-5')]};
+  const lane={inBytes:4000,outBytes:400,input:1000,output:100,reads:0,writes:0,
+    callsPerDay:100,otherTokensPerDay:1000,otherUsdPerDay:0.01};
+  const rates={action:lane,review:lane};
+  const low=forecastTrial(report,rates,{days:30});
+  assert.equal(low.openai.trial.tokens,2200);
+  assert.equal(low.anthropic.trial.tokens,2200);
+  assert.equal(low.openai.monthly.tokens,3330000);
+  assert.equal(low.openai.monthly.upgradedTokens,330000);
+  assert.equal(low.anthropic.monthly.upgradedTokens,825000);
+  assert.equal(low.openai.monthly.usd,1.155);
+  const high=forecastTrial(report,rates,{days:30,actionCalls:6000,reviewCalls:2000});
+  assert.equal(high.openai.monthly.upgradedTokens,30*450000);
+  assert.equal(high.anthropic.monthly.upgradedTokens,30*260000);
+  assert.equal(high.anthropic.monthly.tokens,30*(1440000+1000));
+  assert.throws(()=>forecastTrial(report,rates,{days:32}));
+  report.turns[0].apiModel='unpriced';
+  assert.throws(()=>forecastTrial(report,rates),/measured/);
 });
 
 test('a bounded request includes a single owner and no archive, previous answer, or global state', async () => {

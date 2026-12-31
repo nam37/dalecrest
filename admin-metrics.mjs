@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatDate } from './engine/calendar.mjs';
 import { readPageLoads } from './page-loads.mjs';
+import { readAiSpending } from './ai-spending.mjs';
 import { readAleReport, readBasketReport, readBreadReport, readLeatherReport, readSuppliesReport, readSupplyShortages,
   readWildFoodReport } from './admin-commodities.mjs';
 
@@ -116,6 +117,7 @@ export async function readAdminMetrics(db) {
     actors.get(id).starts.push({ fresh, standing });
   }
   return { timeZone, tokens, residentTokens, remarks, waits, pageLoads: await readPageLoads(db),
+    spending: await readAiSpending(db, timeZone).catch(() => null),
     activities: { days: [...activityDays.values()], actors: [...actors.values()] },
     decisions: await readDecisionReports(db), breadReport: await readBreadReport(db).catch(() => null),
     leatherReport: await readLeatherReport(db).catch(() => null), wildFoodReport: await readWildFoodReport(db).catch(() => null),

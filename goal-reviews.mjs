@@ -12,22 +12,25 @@ import { villageTime } from './engine/exchanges.mjs';
 import { r2 } from './engine/geom.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
 import { driveReadings } from './engine/drives.mjs';
-import { bodilyCues, driveAdvice } from './engine/resident-turn.mjs';
+import { bodilyCues, driveAdvice, turnsOn } from './engine/resident-turn.mjs';
 import { sheetContext, sheetStamp } from './engine/character-sheet.mjs';
 import { personalArchive } from './knowledge.mjs';
-import { personalRecall } from './engine/personal-recall.mjs';
+import { personalRecall, connectedMemories } from './engine/personal-recall.mjs';
+import { importantReview, reviewModel, tiers, tierAvailable } from './deliberation.mjs';
+import { modelUsage } from './model-usage.mjs';
 import { choosePursuit, offerPursuit } from './engine/pursuits.mjs';
 import { offerCraft, chooseCraft } from './engine/craft-projects.mjs';
 import { likes } from './engine/pastimes.mjs';
 
-export const goalModel = process.env.DALECREST_GOAL_MODEL?.trim() || 'claude-haiku-5-5';
+const configuredModel = process.env.DALECREST_GOAL_MODEL?.trim();
+export const goalModel = configuredModel || reviewModel;
 function reviewLimit(name, fallback) {
   const value = Number(process.env[name]?.trim() || fallback);
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a non-negative integer');
   return value;
 }
-export const goalBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_HOUR', 120000);
-export const goalDailyBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_DAY', 720000);
+export const goalBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_HOUR', 240000);
+export const goalDailyBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_DAY', 1440000);
 // A review is reserved at the most it can cost, so the provider's count, which replaces the reservation
 // when the reply arrives, never takes the hour over its cap. The reply is at most its token limit. A
 // review's JSON runs about a quarter more tokens than a third of its bytes, so half its bytes covers it.
@@ -108,8 +111,11 @@ function recalledForReview(actor, world) {
 
 // Keep the request builder free of I/O so the offline cost check can use
 // the same evidence, instructions, schema and reservation as a live review.
-export function reviewRequest(actor, village, names, archive = [], model = goalModel) {
-  const recalled = personalRecall(actor, village.world, recalledForReview(actor, village.world), archive);
+export function reviewRequest(actor, village, names, archive = [], model = goalModel, { enriched=true, reflect=false }={}) {
+  const base = personalRecall(actor, village.world, recalledForReview(actor, village.world), archive);
+  const extended = enriched && turnsOn(actor,village.world);
+  const recalled = extended ? connectedMemories(actor,village.world,base,archive,
+    {people:activeGoals(actor).map(g=>g.about),extra:6}) : base;
   const input = reviewInput(actor, village, names, recalled);
   const character = sheetContext(actor, village.world);
   if (character) input.personalCues = character.data;
@@ -129,6 +135,12 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
   const personal = offerPursuit(actor, village.world);
   let schema = planOffer ? eveningPlanSchema : reviewSchema;
   let system = reviewInstructions + (planOffer ? eveningPlanInstructions : '');
+  if (extended && reflect) {
+    const feelings = (actor.sheet.turns ?? []).filter(t=>t.minute<=village.world.minute &&
+      t.minute>=village.world.minute-1440).slice(-4).map(t=>({when:villageTime(t.minute),mood:t.mood}));
+    if (feelings.length) input.recentFeelings = feelings;
+    system += '\nReflect on what has changed across the dated experiences, including a promise, a relationship or a personal hope that might still matter. A passing mood or a reported remark proves nothing about a neighbour. Consider what this person might pursue for their own sake if ordinary needs are covered. Keep, change or leave room freely. Use only the offered evidence. Keep private feelings out of the public statement.';
+  }
   if (drives) system += driveAdvice;
   if (character) system += '\nYour personal cues are private. Use them as hints for your own aims and voice. An impression proves nothing about a neighbour. Leave private impressions out of your public statement.';
   if (agencyLevel(village.world)) system += '\nLeave room for things this person enjoys for their own sake. A repeated count of one scarce ingredient tells you little about available meals. Respect a neighbour who explained why work must wait.';
@@ -169,7 +181,7 @@ export async function readReviewSpend(db) {
 
 // Under the clock's lock, admit the oldest eligible review only when its
 // whole reservation fits in BOTH windows. Settlement replaces that same row.
-export async function claimReview(db, village, { budget = goalBudget, dailyBudget = goalDailyBudget, model = goalModel } = {}) {
+export async function claimReview(db, village, { budget = goalBudget, dailyBudget = goalDailyBudget, model:override, enriched=true } = {}) {
   const due = village.actors.filter(a => a.reviewDue).sort((a, b) => a.reviewDue.since - b.reviewDue.since);
   if (!due.length) return null;
   const { spent, daySpent } = await readReviewSpend(db);
@@ -185,13 +197,26 @@ export async function claimReview(db, village, { budget = goalBudget, dailyBudge
     if (prior?.status === 'requested' && prior.recent) continue;
     // A review that failed for this same call waits ten minutes before it is tried again.
     if (prior && prior.status !== 'applied' && Number(prior.observed_minute) >= actor.reviewDue.since && prior.recent) continue;
-    const archive = agencyLevel(village.world) >= 2 ? await personalArchive(db, actor, village.world.minute) : [];
-    const { body, offered, planOffer, personal, craft } = reviewRequest(actor, village, names, archive, model);
-    const estimate = reviewReserve(body);
+    const extended = enriched && turnsOn(actor,village.world);
+    const archive = agencyLevel(village.world) >= 2 ? await personalArchive(db, actor, village.world.minute, extended) : [];
+    let model = override ?? goalModel;
+    let packet = reviewRequest(actor, village, names, archive, model, {enriched});
+    let estimate = reviewReserve(packet.body);
     if (estimate > remaining) return { budgetLimited: true };
+    const reason = extended && !configuredModel && !override && importantReview(actor,village.world.minute);
+    if (reason) {
+      const candidate = reviewRequest(actor,village,names,archive,tiers.review.model,{reflect:true});
+      const charge = reviewReserve(candidate.body);
+      if (charge<=remaining && await tierAvailable(db,'review',actor.id,charge)) {
+        packet = candidate;
+        estimate = charge;
+        model = tiers.review.model;
+      }
+    }
+    const {body, offered, planOffer, personal, craft} = packet;
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
-    return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal, craft,
+    return { id: made.id, body, model, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal, craft,
       ...(quietPilot(village.world, actor) && { mindRebuild: 'quiet', sheetStamp: sheetStamp(actor, village.world) }) };
   }
   return null;
@@ -208,16 +233,19 @@ export async function sendReview(body, key, request = fetch) {
 }
 
 // Reads the model's reply: the review it returned, the tokens it cost, or why it is unusable.
-export function readReply(reply) {
+export function readReply(reply, model) {
   if (reply.status < 200 || reply.status >= 300) return { status: 'http_error', error: 'Goal model HTTP ' + reply.status };
   let parsed;
   try { parsed = JSON.parse(reply.body); } catch { return { status: 'invalid', error: 'Reply was not JSON' }; }
-  const u = parsed.usage || {};
-  const tokens = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-  if (parsed.stop_reason === 'refusal') return { status: 'refused', error: 'The goal model declined', tokens };
-  if (parsed.stop_reason !== 'end_turn') return { status: 'invalid', error: 'The review stopped early: ' + parsed.stop_reason, tokens };
+  const u = parsed?.usage || {};
+  const usage = modelUsage('anthropic', model, u);
+  const total = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  const tokens = Number.isSafeInteger(total) && total > 0 && total <= 2147483647 ? total : 0;
+  const cost = { tokens, ...(model && tokens && { usd:usage?.usd ?? null }) };
+  if (parsed?.stop_reason === 'refusal') return { status: 'refused', error: 'The goal model declined', ...cost };
+  if (parsed?.stop_reason !== 'end_turn') return { status: 'invalid', error: 'The review stopped early: ' + parsed?.stop_reason, ...cost };
   const text = parsed.content?.find(b => b.type === 'text')?.text;
-  try { return { status: 'valid', review: JSON.parse(text), tokens }; } catch { return { status: 'invalid', error: 'The review was not JSON', tokens }; }
+  try { return { status: 'valid', review: JSON.parse(text), ...cost }; } catch { return { status: 'invalid', error: 'The review was not JSON', ...cost }; }
 }
 
 // Converts the schema's empty strings and zeros back to absent fields.
@@ -231,7 +259,7 @@ function cleanDecision(d) {
 
 // Under the clock's lock: applies a received review to the resident it was for. recordEvents is db.mjs's.
 export async function settleReview(db, village, claim, reply, recordEvents) {
-  const read = readReply(reply);
+  const read = readReply(reply, claim.model);
   const actor = village.actors.find(a => a.id === claim.actorId);
   const minute = village.world.minute;
   let status = read.status, result = null, statement = null, eventId = null;
@@ -284,9 +312,10 @@ export async function settleReview(db, village, claim, reply, recordEvents) {
     }
   }
   await db.query(`UPDATE dalecrest.goal_reviews SET status=$2, response_at=clock_timestamp(), http_status=$3, response_body=$4,
-      token_charge=coalesce($5, token_charge), error=$6, applied_minute=$7, result=$8, statement=$9, statement_event_id=$10 WHERE id=$1`,
+      token_charge=coalesce($5, token_charge), error=$6, applied_minute=$7, result=$8, statement=$9, statement_event_id=$10,
+      estimated_usd=$11 WHERE id=$1`,
     [claim.id, status, reply.status, reply.body, read.tokens || null, read.error || null, status === 'applied' ? minute : null,
-      result && JSON.stringify(result), statement, eventId]);
+      result && JSON.stringify(result), statement, eventId, read.usd ?? null]);
   // A review that could not be used leaves the resident's goals as they were, and the review still due.
   return { status, result, statement };
 }

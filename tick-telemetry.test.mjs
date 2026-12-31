@@ -107,7 +107,7 @@ test('PostgreSQL keeps tick timings and table sizes, and the health report reads
       (SELECT (state->>'minute')::int FROM dalecrest.world WHERE id=1)-35)) WHERE id='agnes'`);
     const health = await readAdminHealth(pool, { ...await db.snapshot({ withMap: true }), planner: { state: 'ready' } });
     assert.deepEqual(health.goalReviews, { due:1, oldestWaitMinutes:35,
-      hourUsed:7320, hourlyCap:120000, dayUsed:11820, dailyCap:720000 });
+      hourUsed:7320, hourlyCap:240000, dayUsed:11820, dailyCap:1440000 });
     assert.equal(health.ticks.lastTwoHours.ticks, 3);
     assert.ok(health.ticks.lastTwoHours.meanMs > 0);
     assert.ok(health.ticks.lastTwoHours.phases.residents.maxMs >= health.ticks.lastTwoHours.phases.residents.meanMs);

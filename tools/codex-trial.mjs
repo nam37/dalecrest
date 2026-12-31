@@ -12,7 +12,8 @@ import { actionPacket } from '../decisions.mjs';
 import { configureMindRebuild } from '../engine/agency-mode.mjs';
 import { driveReadings } from '../engine/drives.mjs';
 import { chatGap } from '../engine/visits.mjs';
-import { claimReview, reviewRequest, reviewReserve, settleReview } from '../goal-reviews.mjs';
+import { claimReview, reviewRequest, reviewReserve, settleReview, goalBudget, goalDailyBudget } from '../goal-reviews.mjs';
+import { actionModel, tiers } from '../deliberation.mjs';
 import { writeGoals, writeObservations } from '../knowledge.mjs';
 import { clockPace } from '../engine/clock.mjs';
 import { villageTime } from '../engine/calendar.mjs';
@@ -24,7 +25,9 @@ import { likes } from '../engine/pastimes.mjs';
 import { currentFood } from '../engine/arrival-food.mjs';
 import { wellbeingOf } from '../engine/wellbeing.mjs';
 
-export const roles = Object.freeze({ action: 'gpt-6-luna', review: 'gpt-6.1-terra' });
+export const roles = Object.freeze({ action:actionModel, review:tiers.action.model });
+export const validRole = (kind,model) => Object.hasOwn(roles,kind) &&
+  (model===roles[kind] || (kind==='action' && model===tiers.action.model));
 const sum = list => list.reduce((n, x) => n + x, 0);
 const round = n => Math.round(n * 100) / 100;
 const inc = (obj, key, n = 1) => { obj[key] = (obj[key] ?? 0) + n; };
@@ -35,7 +38,7 @@ const personal = new Set(['pastime', 'gift', 'knack', 'performance', 'lesson', '
 // standing instructions, review evidence and stale offer checks. This adapter
 // supplies only the records those paths need. It never forwards any SQL.
 function trialStore(capture) {
-  const { actions = [], reviews = [], archive = {}, ids = {} } = capture;
+  const { actions = [], reviews = [], archive = {}, ids = {}, extendedArchive = {} } = capture;
   const traces = new Map(), offers = new Map();
   let actionId = Number(ids.action ?? 0), reviewId = Number(ids.review ?? 0), eventId = Number(ids.event ?? 0);
   const store = { now: 0, traces, actions, reviews, peakAction: 0, peakReview: 0,
@@ -46,6 +49,12 @@ function trialStore(capture) {
 
   store.query = async (sql, p = []) => {
     const q = sql.trim().replace(/\s+/g, ' ');
+    if (q.includes(' AS premium_tokens') && q.includes(' AS recent_calls')) {
+      const list = q.includes('dalecrest.goal_reviews') ? reviews : actions;
+      const hour = recent(list), deeper = hour.filter(r=>r.model===p[0]);
+      return result([{recent_calls:hour.length, deeper:deeper.length, own:deeper.filter(r=>r.actor_id===p[1]).length,
+        premium_tokens:sum(recent(list,86400).filter(r=>r.model===p[0]).map(r=>r.token_charge))}]);
+    }
     if (q.startsWith('SELECT DISTINCT ON (actor_id) actor_id, decision_since')) {
       return result(last(actions.filter(r => r.decision_since != null)).map(r => ({ ...r, cooling: r.at > store.now - 60 })));
     }
@@ -70,36 +79,40 @@ function trialStore(capture) {
       return result(last(reviews).map(r => ({ ...r, recent: r.at > store.now - 600 })));
     }
     if (q.startsWith('SELECT seq AS id') && q.includes('dalecrest.observations')) {
-      return result((archive[p[0]] ?? []).filter(m => m.minute <= p[1]));
+      const rows = (p[3] && extendedArchive[p[0]]) || archive[p[0]] || [];
+      return result(rows.filter(m => m.minute <= p[1]));
     }
     if (q.startsWith('INSERT INTO dalecrest.observations(')) {
       for (const r of JSON.parse(p[0])) {
         const a = r.actor_id;
-        const rows = (archive[a] ?? []).filter(m => m.id > r.seq-240 && m.id !== r.seq);
         const { happening, toldBy } = r.details;
-        if (r.kind === 'life' || r.kind === 'fieldnote' || personal.has(happening)) {
-          rows.unshift({ id:r.seq, minute:r.minute, text:r.text, kind:r.kind, actorIds:r.actor_ids,
-            importance:r.importance, source:r.source, place:r.place, happening, toldBy });
+        for (const [history,depth,limit] of [[extendedArchive,480,40],[archive,240,16]]) {
+          const rows = (history[a] ?? archive[a] ?? []).filter(m => m.id > r.seq-depth && m.id !== r.seq);
+          if (r.kind === 'life' || r.kind === 'fieldnote' || personal.has(happening) ||
+              (history===extendedArchive && happening==='opening')) {
+            rows.unshift({ id:r.seq, minute:r.minute, text:r.text, kind:r.kind, actorIds:r.actor_ids,
+              importance:r.importance, source:r.source, place:r.place, happening, toldBy });
+          }
+          history[a] = rows.slice(0,limit);
         }
-        archive[a] = rows.slice(0, 16);
       }
       return result([]);
     }
     if (q.startsWith('INSERT INTO dalecrest.decision_traces ')) {
-      const [actor_id, observed_minute, , , request_body, decision_since, token_charge, , , menu_audit] = p;
+      const [actor_id, observed_minute, model, , request_body, decision_since, token_charge, , , menu_audit] = p;
       const id = String(++actionId);
       const row = { id, actor_id, observed_minute, decision_since, token_charge, at:store.now,
-        status:'requested', doorstep:!!menu_audit.doorstep, model:roles.action, request_body, menu_audit };
+        status:'requested', doorstep:!!menu_audit.doorstep, model, request_body, menu_audit };
       traces.set(id, row);
       actions.push(row);
       store.peakAction = Math.max(store.peakAction, sum(recent(actions).map(r => r.token_charge)));
       return result([{ id }]);
     }
     if (q.startsWith('INSERT INTO dalecrest.goal_reviews(')) {
-      const [actor_id, observed_minute, , , , offered, token_charge] = p;
+      const [actor_id, observed_minute, , model, , offered, token_charge] = p;
       const id = String(++reviewId);
       offers.set(id, offered);
-      reviews.push({ id, actor_id, observed_minute, token_charge, at:store.now, status:'requested' });
+      reviews.push({ id, actor_id, observed_minute, model, token_charge, at:store.now, status:'requested' });
       store.peakReview = Math.max(store.peakReview, sum(recent(reviews).map(r => r.token_charge)));
       return result([{ id }]);
     }
@@ -161,7 +174,9 @@ function queueSummary(data, db) {
   const spent = sum(db.reviews.filter(r => r.at > db.now-3600).map(r => r.token_charge ?? 0));
   const daySpent = sum(db.reviews.filter(r => r.at > db.now-86400).map(r => r.token_charge ?? 0));
   const head = queue[0];
-  const request = head && reviewRequest(head, {world, actors, map}, locationsOf(map,actors), archive[head.id] ?? []);
+  const enriched = meta.enriched === true;
+  const request = head && reviewRequest(head, {world, actors, map}, locationsOf(map,actors),
+    (enriched && data.extendedArchive?.[head.id]) || archive[head.id] || [],undefined,{enriched});
   const eligible = a => !!offerCraft(a, {world, actors, map}, likes);
   const simultaneous = head ? queue.filter(a => a.reviewDue.since === head.reviewDue.since) : [];
   return { pending:queue.length, reasons, spent, remaining:meta.goalBudget-spent,
@@ -195,7 +210,7 @@ function observeVisits(turns, actors, world, lastChat) {
   }
 }
 
-export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMode, onStart=()=>{} } = {}) {
+export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMode, policy, onStart=()=>{} } = {}) {
   assert.ok(Number.isInteger(minutes) && minutes > 0 && minutes <= 360, 'Use 1 to 360 village minutes');
   assert.ok(Number.isInteger(maxTurns) && maxTurns > 0 && maxTurns <= 180, 'Invalid decision cap');
   // Isolate even a caller that passes the same loaded object to multiple trials.
@@ -203,6 +218,20 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
   const { actors, world:w, map, meta } = data;
   assert.ok(data.version === 1 && w.minute === meta.start && actors.length === meta.adults);
   assert.ok(meta.pending === 0 && meta.planner === 'openai', 'Capture again between open model requests');
+  assert.ok(!policy || ['control','expanded'].includes(policy),'Unknown decision policy');
+  if (policy) {
+    assert.ok(Number.isSafeInteger(meta.goalDailyBudget), 'Use a capture with 24 hours of review history');
+    meta.enriched = policy === 'expanded';
+    if (meta.enriched) {
+      meta.goalBudget = goalBudget;
+      meta.goalDailyBudget = goalDailyBudget;
+    } else {
+      // Reproduce the pre-expansion defaults even on a new capture.
+      meta.goalBudget = 120000;
+      meta.goalDailyBudget = 720000;
+    }
+  }
+  const enriched = meta.enriched === true;
   const sourceMode = w.mindRebuild;
   if (mindMode) {
     assert.ok(['projects','drives','turns'].includes(mindMode),'Unknown Mind Rebuild mode');
@@ -224,10 +253,14 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
     ...(mindMode && {sun:daylight(start),weather:weatherAt(start,map.seed).phrase}),
     adults:actors.length, children:totalChildren(w), sheets:actors.filter(a => sheetReady(a,w)).length,
     initialProjects:actors.filter(active).length, openingFoodDays:round(currentFood(v).readyDays), models:roles,
+    ...(enriched && {enriched:true, actionUpgrade:tiers.action.model}),
     openingReviews:queueSummary(data,db) };
   const totals = { actions:0, reviews:0, actionLimitedMinutes:0, reviewLimitedMinutes:0,
     highHunger:0, severeHunger:0, twoHourEpisodes:0, standing:0, handsOn:0, jobMinutes:0 };
   const turns = [], moments = [], minutesByActivity = {}, eventKinds = {};
+  const measure = Boolean(policy || enriched);
+  const reviewArrivals = [];
+  const pending = new Map();
   let low = overview.openingFoodDays;
   onStart(overview);
 
@@ -235,13 +268,16 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
     const number = turns.length + 1;
     assert.ok(number <= maxTurns, 'Trial stopped at the decision cap. Resume with an explicit larger cap.');
     const question = packet(kind, request);
-    const model = roles[kind];
+    const apiModel = JSON.parse(request).model;
+    const model = kind==='action' ? apiModel : roles.review;
+    assert.ok(validRole(kind,model),'Unknown trial model');
     const ref = { number, kind, model, actor:actor.id, minute:w.minute };
     const key = digest([meta.at, ref, question]);
     const reply = await decide({ ...ref, key, ...question });
     validateReply(question.schema, reply);
     const o = question.observation;
     const turn = { ...ref, time:villageTime(w.minute), hunger:o.needs?.hunger ?? Math.round(actor.needs.hunger), requestDigest:digest(request),
+      ...(measure && {apiModel,requestBytes:Buffer.byteLength(request),answerBytes:Buffer.byteLength(JSON.stringify(reply))}),
       ...(o.drives && {drives:o.drives, bodilyWarnings:o.body?.length ?? 0, rawNeeds:!!o.needs, rememberedThought:!!o.lastThought}),
       personalCues:!!o.personalCues, handwork:!!o.handwork, memories:(o.recentMemories ?? o.observations ?? []).length };
     turns.push(turn);
@@ -250,7 +286,7 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
 
   async function review() {
     // Older captures only recorded an hour of history and had no daily cap.
-    const claim = await claimReview(db, v, { budget:meta.goalBudget, dailyBudget:meta.goalDailyBudget ?? Infinity });
+    const claim = await claimReview(db, v, { budget:meta.goalBudget, dailyBudget:meta.goalDailyBudget ?? Infinity,enriched });
     if (!claim) return false;
     if (claim.budgetLimited) { totals.reviewLimitedMinutes++; return false; }
     const actor = actors.find(a => a.id === claim.actorId);
@@ -260,6 +296,10 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
     turn.reserved = reviewReserve(claim.body);
     const settled = await settleReview(db, v, claim, { status:200, body }, db.record);
     assert.equal(settled.status, 'applied');
+    if (pending.has(actor.id)) {
+      pending.get(actor.id).reviewedAt = w.minute;
+      pending.delete(actor.id);
+    }
     const { result } = settled;
     Object.assign(turn, { reason:question.observation.whyThisReview, changes:result.applied.map(d => d.action),
       rejected:result.rejected.length, statement:settled.statement, projectOffer:!!claim.craft,
@@ -272,7 +312,7 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
   }
 
   async function action() {
-    const request = await reserveAction(db, v, meta.hourlyActionBudget);
+    const request = await reserveAction(db, v, meta.hourlyActionBudget,{enriched});
     if (!request) return false;
     if (request.budgetLimited) { totals.actionLimitedMinutes++; return false; }
     const trace = db.traces.get(request.id);
@@ -284,6 +324,7 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
     trace.status = status;
     const kind = id.split(':')[0];
     const audit = trace.menu_audit;
+    if (enriched) Object.assign(turn,{ extraMemories:audit.extraMemories?.length ?? 0, deliberation:audit.deliberation });
     if (reply.action) {
       const last = actor.sheet.turns.at(-1);
       assert.equal(last.trace,trace.id);
@@ -327,6 +368,17 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
     const records = [], songDrafts = [];
     const events = stepVillage(v, { minutes:1, externalActions:true, records, songDrafts, allowImmigration:false });
     assert.equal(actors.length, overview.adults, 'Population changed during a fixed-cohort trial');
+    // Record the cause while the triggering observation is still present.
+    // No memory text, thought, or goal is copied into the report.
+    if (measure) for (const a of actors) {
+      if (!a.reviewDue || a.reviewDue.since <= start || pending.has(a.id)) continue;
+      const {since,why} = a.reviewDue;
+      const event = why === 'learned something consequential' &&
+        a.memories.findLast(m=>m.minute===since && m.happening!=='opening' && m.importance>=8 && m.kind!=='goal');
+      const arrival = { minute:since, cause:event?.happening || event?.kind || why };
+      pending.set(a.id,arrival);
+      reviewArrivals.push(arrival);
+    }
     if (lastChat) observeVisits(turns, actors, w, lastChat);
     const log = await db.record(db, events);
     await addMemory(db, actors, log);
@@ -401,6 +453,7 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
   }
   assert.equal(sum(Object.values(minutesByActivity)), minutes * overview.adults);
   return { overview, totals, turns, people, minutesByActivity, moments, eventKinds,
+    ...(measure && {reviewArrivals}),
     close:{ minute:w.minute, children:totalChildren(w), projects:actors.filter(active).length,
       pendingReviews:actors.filter(a => !!a.reviewDue).length, reviews:queueSummary(data,db),
       foodDays:round(currentFood(v).readyDays),
@@ -411,7 +464,7 @@ export async function simulate(save, decide, { minutes=180, maxTurns=72, mindMod
 }
 
 async function main() {
-  const [path, duration='180', limit='72',mindMode] = process.argv.slice(2);
+  const [path, duration='180', limit='72',mindMode,policy] = process.argv.slice(2);
   assert.ok(path, 'Expected a private snapshot path or - for a first line on stdin');
   const lines = createInterface({ input:process.stdin, crlfDelay:Infinity });
   const source = lines[Symbol.asyncIterator]();
@@ -428,7 +481,7 @@ async function main() {
       const response = await read();
       assert.equal(response.key, request.key, 'Stale or mismatched decision');
       return response.answer;
-    }, { minutes:Number(duration), maxTurns:Number(limit), mindMode, onStart:overview => send({ type:'start', overview }) });
+    }, { minutes:Number(duration), maxTurns:Number(limit), mindMode, policy, onStart:overview => send({ type:'start', overview }) });
     send({ type:'complete', final });
   } finally { lines.close(); process.stdin.pause(); }
 }

@@ -134,6 +134,14 @@ Send `GET /admin/api/agent/metrics` with the same header for the chart data desc
 
 **Reports → Village health** shows the OpenAI action budget alongside the goal review queue and both Anthropic review allowances. The queue counts residents who still have a review due, including any being reviewed. The oldest wait is in village minutes. Token totals include outstanding reservations, use real time and exclude the Daily. The health response provides `goalReviews.due`, `oldestWaitMinutes`, `hourUsed`, `hourlyCap`, `dayUsed` and `dailyCap`. The 24-hour allowance rolls continuously. It never resets at village dawn or at midnight.
 
+### Monthly AI spending
+
+**Reports → Monthly AI spending** shows the current Eastern calendar month for OpenAI and Anthropic. Each provider has a $50 planning target and a $60 warning. Neither threshold pauses work. The cards show estimated dollars before credits, total tokens and the past week's use of Terra for resident turns or Sonnet for goal reviews. The Daily contributes to spend but stays outside those upgrade counts.
+
+The [forecast](../ai-spending.mjs) adds this month's recorded usage to the trailing 168-hour average multiplied by the real time left in the month. The trailing window can cross a month boundary. It includes the Daily, actions, goal reviews, song drafts, remarks and civic accounts. This covers only the village's ledgers. Check provider billing for credits, account-wide use and actual charges.
+
+The app saves estimated USD with new priced replies for actions, reviews and the Daily. [Rates](../model-usage.mjs) account for output and cache reads and writes. A known model with only a total token count uses a blended estimate, including outstanding reservations. An unknown price leaves the token count intact and marks the dollar figure partial. The `spending` field of the metrics response contains aggregate totals only.
+
 ### Village interactions
 
 The signed-in panel opens **Village interactions** on **Resident follow-through**. Pick a resident and a village date to see their recorded experiences. Expand one to see later applied choices through the pilot cutoff. Each choice shows the actual alternatives, the selected action and any recorded outcome. A named teller comes from the handoff record. A memory counts as recalled when its audit entry and the text sent to the chooser match the event. An option on the same matter is shown separately. An experience can have no later linked choice.

@@ -21,13 +21,18 @@ try {
     FROM dalecrest.world w JOIN dalecrest.map m ON m.id = w.id WHERE w.id=1`);
   const actors = await readResidents(db);
   const archive = {};
-  for (const actor of actors) archive[actor.id] = await personalArchive(db, actor, world.minute);
-  const { rows: actions } = await db.query(`SELECT id, actor_id, decision_since, observed_minute, status,
+  const extendedArchive = {};
+  for (const actor of actors) {
+    archive[actor.id] = await personalArchive(db, actor, world.minute);
+    extendedArchive[actor.id] = await personalArchive(db, actor, world.minute,true);
+  }
+  const { rows: actions } = await db.query(`SELECT id, model, actor_id, decision_since, observed_minute, status,
       menu_audit ? 'doorstep' AS doorstep, token_charge, extract(epoch FROM requested_at-now())::float8 AS at
     FROM dalecrest.decision_traces
-    WHERE requested_at > now()-interval '1 hour' AND (decision_since IS NOT NULL OR token_charge IS NOT NULL)
+    WHERE (requested_at > now()-interval '1 hour' OR (model='gpt-6.1-terra' AND requested_at > now()-interval '24 hours'))
+      AND (decision_since IS NOT NULL OR token_charge IS NOT NULL)
     ORDER BY id`);
-  const { rows: reviews } = await db.query(`SELECT id, actor_id, observed_minute, status, token_charge,
+  const { rows: reviews } = await db.query(`SELECT id, model, actor_id, observed_minute, status, token_charge,
       extract(epoch FROM requested_at-now())::float8 AS at
     FROM dalecrest.goal_reviews WHERE requested_at > now()-interval '24 hours' ORDER BY id`);
   const { rows: [ids] } = await db.query(`SELECT
@@ -40,11 +45,11 @@ try {
     children: Object.values(world.cottages ?? {}).reduce((n, c) => n + (c.children?.length ?? 0), 0),
     agency: world.personalAgency, mode: world.mindRebuild, sheets: actors.filter(a => sheetReady(a, world)).length,
     happenings: !!world.happenings, interests: !!world.interests, pace, hourlyActionBudget, goalBudget, goalDailyBudget,
-    planner: process.env.PLANNER_PROVIDER, waiting: actors.filter(a => a.action.kind === 'waiting').length,
+    enriched:true, planner: process.env.PLANNER_PROVIDER, waiting: actors.filter(a => a.action.kind === 'waiting').length,
     // Older abandoned attempts still cost tokens but cannot be in flight.
-    pending: [...actions, ...reviews.filter(r => r.at > -600)].filter(r => ['requested','received'].includes(r.status)).length };
+    pending: [...actions.filter(r=>r.at > -3600), ...reviews.filter(r => r.at > -600)].filter(r => ['requested','received'].includes(r.status)).length };
   console.error(JSON.stringify(meta));
-  process.stdout.write(JSON.stringify({ version: 1, meta, world, actors, map, archive, actions, reviews, ids }));
+  process.stdout.write(JSON.stringify({ version: 1, meta, world, actors, map, archive, extendedArchive, actions, reviews, ids }));
 } finally {
   await db.end();
 }

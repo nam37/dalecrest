@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validTurn } from '../engine/resident-turn.mjs';
-import { roles, validateReply } from './codex-trial.mjs';
+import { validRole, validateReply } from './codex-trial.mjs';
 
 const binary = process.platform === 'win32' ? 'codex.exe' : 'codex';
 const parse = filename => JSON.parse(readFileSync(filename, 'utf8'));
@@ -23,7 +23,7 @@ function cliEnvironment() {
 }
 
 export function codexInput(t) {
-  assert.ok(Object.hasOwn(roles,t.kind) && t.model === roles[t.kind], 'Unexpected decision role');
+  assert.ok(validRole(t.kind,t.model), 'Unexpected decision role');
   const job = t.kind === 'action' ? (t.schema.properties.action ?
     'Choose one offered action and write the resident’s turn according to the supplied schema.' :
     'Select exactly one offered choice value.') :
@@ -100,7 +100,7 @@ export function journal(dir, { choose, maxTurns=72, maxTokens=900000 } = {}) {
   return { totals, counts, async respond(t) {
     assert.ok(Number.isInteger(t.number) && t.number === totals.replayed + totals.fresh + 1, 'Out-of-order turn');
     assert.ok(t.number <= maxTurns, 'Decision cap reached');
-    assert.ok(Object.hasOwn(roles,t.kind) && roles[t.kind] === t.model && /^[0-9a-f]{64}$/.test(t.key));
+    assert.ok(validRole(t.kind,t.model) && /^[0-9a-f]{64}$/.test(t.key));
     const path = join(dir, 'turn-' + String(t.number).padStart(3,'0') + '.json');
     let row;
     if (existsSync(path)) {
@@ -187,6 +187,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const dir = value('--dir');
   assert.ok(dir && (sep !== -1 || value('--save')), 'Supply --dir and --save, or --dir and -- followed by the offline engine command.');
   const engine = sep === -1 ? [process.execPath, fileURLToPath(new URL('codex-trial.mjs',import.meta.url)),
-    resolve(value('--save')),minutes,String(maxTurns),value('--mind','')] : args.slice(sep+1);
+    resolve(value('--save')),minutes,String(maxTurns),value('--mind',''),value('--policy','')] : args.slice(sep+1);
   await runSession({ engine, dir:resolve(dir), codex:params.includes('--codex'), maxTurns, maxTokens });
 }

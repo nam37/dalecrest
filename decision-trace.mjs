@@ -13,7 +13,8 @@ export async function initializeTraces(db) {
     );
     CREATE INDEX IF NOT EXISTS decision_traces_actor ON dalecrest.decision_traces (actor_id,id DESC);
     ALTER TABLE dalecrest.decision_traces ADD COLUMN IF NOT EXISTS decision_since bigint,
-      ADD COLUMN IF NOT EXISTS token_charge integer;
+      ADD COLUMN IF NOT EXISTS token_charge integer,
+      ADD COLUMN IF NOT EXISTS estimated_usd numeric(18,9);
     CREATE UNIQUE INDEX IF NOT EXISTS decision_action_pending ON dalecrest.decision_traces(actor_id)
       WHERE decision_since IS NOT NULL AND status IN ('requested','received');
     CREATE INDEX IF NOT EXISTS decision_tokens_by_time ON dalecrest.decision_traces(requested_at) WHERE token_charge IS NOT NULL;

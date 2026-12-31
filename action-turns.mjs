@@ -18,6 +18,7 @@ import { hasOutlook, outlookDay } from './engine/personal-recall.mjs';
 import { personalActivity, supplyDecision } from './engine/own-time.mjs';
 import { personalArchive } from './knowledge.mjs';
 import { activePursuit, pursuitKey } from './engine/pursuits.mjs';
+import { importantChoice, tierAvailable, tiers } from './deliberation.mjs';
 
 const villageHourlyCeiling = 480000;
 export const hourlyActionBudget = Math.min(villageHourlyCeiling, Number(process.env.OPENAI_ACTION_TOKENS_PER_HOUR || villageHourlyCeiling));
@@ -25,7 +26,7 @@ const residentHourlyBudget = 48000;
 export const estimateActionTokens = body => Math.ceil(Buffer.byteLength(body) / 3) + (body.includes('"name":"resident_turn"') ? 384 : 80);
 
 // Both reservation and application run under the same world-row lock used by ticks.
-export async function reserveAction(db, village, hourlyBudget) {
+export async function reserveAction(db, village, hourlyBudget, { enriched=true }={}) {
   const waiting = village.actors.filter(a => a.action.kind === 'waiting' || collectionVisit(a, village));
   if (!waiting.length) return;
   const { rows } = await db.query(`SELECT DISTINCT ON (actor_id) actor_id, decision_since, observed_minute, status, menu_audit ? 'doorstep' AS doorstep,
@@ -80,16 +81,31 @@ export async function reserveAction(db, village, hourlyBudget) {
       const here = Object.values(names).find(p=>Math.hypot(p.x-actor.position.x,p.y-actor.position.y)<=3);
       context.where = here?.name ?? 'On the way';
     }
-    const archive = outlook ? await personalArchive(db, actor, village.world.minute) : [];
-    const recalled = recalledFor(actor, village.world, archive, audit);
-    const body = actionBody(actor, village.world, menu, names, weather, context, audit, recalled);
+    const extended = enriched && turns;
+    const archive = outlook || extended ? await personalArchive(db, actor, village.world.minute, extended) : [];
+    const recalled = recalledFor(actor, village.world, archive, audit, extended);
+    const build = model => actionBody(actor, village.world, menu, names, weather, context, audit, recalled, model);
+    let model = DECISIONS_MODEL;
+    let body = build(model);
     // Reserve before sending. The provider's reported total replaces this estimate when available.
-    const estimate = estimateActionTokens(body);
+    let estimate = estimateActionTokens(body);
     const allowance = actor.id === 'robin' ? 60000 : residentHourlyBudget;
-    if ((usage.by_actor[actor.id] || 0) + estimate > allowance || usage.spent + estimate > hourlyBudget ||
-        usage.debt + estimate > Math.max(estimate, hourlyBudget / 4)) {
+    const fits = n => (usage.by_actor[actor.id] || 0) + n <= allowance && usage.spent + n <= hourlyBudget &&
+      usage.debt + n <= Math.max(n, hourlyBudget / 4);
+    if (!fits(estimate)) {
       limited = true;
       continue;
+    }
+    const reason = extended && importantChoice(actor,menu);
+    if (reason) {
+      const candidate = build(tiers.action.model);
+      const charge = estimateActionTokens(candidate);
+      if (fits(charge) && await tierAvailable(db,'action',actor.id,charge)) {
+        model = tiers.action.model;
+        body = candidate;
+        estimate = charge;
+        audit.deliberation = reason;
+      }
     }
     const goals = activeGoals(actor).map(g => goalKey(actor, g));
     const intention = activePursuit(actor, village.world);
@@ -125,7 +141,7 @@ export async function reserveAction(db, village, hourlyBudget) {
     const result = await db.query(`INSERT INTO dalecrest.decision_traces
       (actor_id,observed_minute,model,endpoint,request_body,decision_since,token_charge,goal_keys,observation_keys,menu_audit)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [actor.id, village.world.minute, DECISIONS_MODEL, turns ? RESPONSES_URL : DECISIONS_URL, body, visit?.since ?? actor.action.since, estimate, goals, seen, audit]);
+      [actor.id, village.world.minute, model, turns ? RESPONSES_URL : DECISIONS_URL, body, visit?.since ?? actor.action.since, estimate, goals, seen, audit]);
     return { id: result.rows[0].id, body };
   }
   if (limited) return { budgetLimited: true };

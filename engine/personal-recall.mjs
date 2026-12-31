@@ -34,9 +34,52 @@ export function rememberMoment(actor, minute) {
   }
 }
 
+const utf8 = new TextEncoder();
+
+// Preserve the original ranked set (especially appointments and urgent
+// concerns). The extra places are for a varied selection of the resident's
+// own dated experiences. A heard remark is evidence of speech only.
+export function connectedMemories(actor, world, chosen, archive=[], { people=[], extra=4, audit }={}) {
+  const pursuit = activePursuit(actor, world);
+  const ties = new Set([...people, actor.spouse, actor.agency?.craft?.about,
+    pursuit?.origin?.witnessId].filter(id => id && id !== actor.id));
+  const places = new Set([pursuit?.target, actor.action?.target].filter(Boolean));
+  const basis = new Set([...(pursuit?.basis ?? []), ...(actor.agency?.craft?.basis ?? [])]);
+  const ids = new Set(chosen.map(m=>String(m.id))), texts = new Set(chosen.map(m=>m.text));
+  const candidates = [];
+  for (const m of [...actor.memories, ...(actor.agency?.moments ?? []), ...archive]) {
+    if (!Number.isSafeInteger(m.id) || !Number.isSafeInteger(m.minute) || m.minute > world.minute ||
+        !m.actorIds?.includes(actor.id) || !m.text || m.text.length>240 || ids.has(String(m.id)) ||
+        texts.has(m.text) || m.routineCount || m.observation?.unchanged) continue;
+    const age = (world.minute-m.minute)/DAY, linked = basis.has(memoryKey(actor,m));
+    if (!linked && age>14) continue;
+    const familiar = m.actorIds.some(id=>ties.has(id));
+    const place = places.has(m.place);
+    const kind = m.happening ?? m.kind;
+    const meaningful = personal(m) || m.missedMeeting || ['opening','rift','promise','discovery'].includes(kind);
+    if (!linked && !meaningful && !(familiar && (m.importance ?? 0)>=6)) continue;
+    const score = (linked?9:0) + (familiar?4:0) + (place?2:0) + (meaningful?2:0) +
+      (m.importance ?? 0)/5 - age/5;
+    candidates.push({m,score,kind});
+  }
+  const added = [], counts = new Map();
+  let room = extra*180;
+  for(const {m,kind} of candidates.sort((a,b)=>b.score-a.score || b.m.id-a.m.id)) {
+    const size = utf8.encode(m.text).length;
+    if (size>room || ids.has(String(m.id)) || texts.has(m.text) || (counts.get(kind)??0)>=2) continue;
+    added.push(m);
+    ids.add(String(m.id)); texts.add(m.text);
+    counts.set(kind,(counts.get(kind)??0)+1);
+    room-=size;
+    if (added.length>=extra) break;
+  }
+  if (!added.length) return chosen;
+  if (audit) audit.extraMemories = added.map(m=>memoryKey(actor,m));
+  return [...chosen,...added].sort((a,b)=>a.minute-b.minute || a.id-b.id);
+}
+
 // One voluntary, relevant memory can displace an old request, never a
 // current obligation, a missed appointment, or a consequential life event.
-const utf8 = new TextEncoder();
 export function personalRecall(actor, world, chosen, archive = [], audit) {
   if (agencyLevel(world) < 2 || chosen.length < 2) return chosen;
   const old = chosen.find(m => (m.requestId || m.exchange || m.observation?.flour != null) &&

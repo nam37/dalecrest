@@ -23,6 +23,7 @@ export const knowledgeSchema = `
     response_at timestamptz, http_status integer, response_body text, token_charge integer, error text,
     applied_minute bigint, result jsonb, statement text, statement_event_id bigint REFERENCES dalecrest.events(id)
   );
+  ALTER TABLE dalecrest.goal_reviews ADD COLUMN IF NOT EXISTS estimated_usd numeric(18,9);
   CREATE INDEX IF NOT EXISTS goal_reviews_actor ON dalecrest.goal_reviews (actor_id, id DESC);
   CREATE INDEX IF NOT EXISTS goal_reviews_spend ON dalecrest.goal_reviews (requested_at) WHERE token_charge IS NOT NULL;
   CREATE TABLE IF NOT EXISTS dalecrest.goal_versions (
@@ -72,15 +73,16 @@ export async function writeObservations(db, actors, chronicle = []) {
 
 // Read through the resident/sequence primary key. A bounded scan keeps a
 // busy resident's entire history out of the clock lock and the model input.
-export async function personalArchive(db, actor, minute) {
+export async function personalArchive(db, actor, minute, extended = false) {
   const { rows } = await db.query(`SELECT seq AS id, minute::int AS minute, kind, text,
       actor_ids AS "actorIds", place, importance, source, details->>'happening' AS happening,
       details->>'toldBy' AS "toldBy"
     FROM (SELECT * FROM dalecrest.observations
-      WHERE actor_id=$1 AND minute <= $2 ORDER BY seq DESC LIMIT 240) AS mine
+      WHERE actor_id=$1 AND minute <= $2 ORDER BY seq DESC LIMIT $3) AS mine
     WHERE kind IN ('life','fieldnote') OR details->>'happening' IN
       ('pastime','gift','knack','performance','lesson','walkStory','thanks','peace')
-    ORDER BY seq DESC LIMIT 16`, [actor.id, minute]);
+      OR ($4 AND details->>'happening'='opening')
+    ORDER BY seq DESC LIMIT $5`, [actor.id, minute, extended ? 480 : 240, extended, extended ? 40 : 16]);
   return rows;
 }
 

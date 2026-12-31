@@ -166,6 +166,7 @@ function auth(viewer) {
     $('changes').replaceChildren();
     chartsChecked = 0;
     clearCharts();
+    showSpending(null);
     show('charts', false);
     say('charts-message', '');
     say('clock-message', '');
@@ -414,6 +415,49 @@ function renderHistory(changes) {
   }));
 }
 
+const monthlyDollars = new Intl.NumberFormat('en-US',{ style:'currency', currency:'USD' });
+const compactTokens = new Intl.NumberFormat('en-US',{ notation:'compact', maximumFractionDigits:2 });
+
+function showSpending(data) {
+  const cards = $('spending-providers');
+  cards.replaceChildren();
+  show('spending-providers', !!data);
+  show('spending-note', !!data);
+  say('spending-period', data ? data.month + ' · Eastern time' : '');
+  say('spending-status', data ? '' : 'Spending estimates are unavailable.');
+  if (!data) return;
+  const states = { under:'Under $' + data.target, watch:'At or above $' + data.target,
+    warning:'At or above $' + data.warning, partial:'Partial estimate' };
+  for (const [key,name,upgrade,work] of [['openai','OpenAI','Terra','resident turns'],['anthropic','Anthropic','Sonnet','goal reviews']]) {
+    const { projected, monthToDate, week, status, partial, eligible, upgraded } = data[key];
+    const card = document.createElement('article');
+    card.className = 'card';
+    card.dataset.status = status;
+    const add = (tag,text,parent=card) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    };
+    const heading = add('div','');
+    heading.className = 'heading';
+    add('h3',name,heading);
+    add('span',states[status],heading);
+    add('strong',(partial ? 'At least ' : '') + monthlyDollars.format(projected.usd) + ' projected');
+    add('p',compactTokens.format(projected.tokens) + ' tokens expected by month end');
+    add('p',monthlyDollars.format(monthToDate.usd) + ' so far · ' + compactTokens.format(monthToDate.tokens) + ' tokens');
+    add('p',monthlyDollars.format(week.usd) + ' over the past week · ' + (eligible
+      ? upgrade + ' handled ' + number(upgraded) + ' of ' + number(eligible) + ' ' + work
+      : 'No ' + work + ' recorded')).className = 'mix';
+    if (partial) add('p','Prices are missing for some tokens. Their cost is excluded.');
+    if (monthToDate.blendedTokens || week.blendedTokens) add('p','Includes blended rates for calls without a recorded price.');
+    cards.append(card);
+  }
+  say('spending-note','Each API has a $' + data.target + ' monthly target and a $' + data.warning +
+    ' warning. Estimates include the Daily and outstanding reservations, before credits. The forecast adds the last ' +
+    data.paceDays + ' days’ average for the time left this month.');
+}
+
 async function refreshCharts() {
   if (chartsLoading || Date.now() - chartsChecked < 60000) return;
   const started = generation;
@@ -423,6 +467,7 @@ async function refreshCharts() {
   try {
     const data = await api('metrics');
     if (started !== generation) return;
+    showSpending(data.spending);
     show('charts', true);
     renderCharts(data);
     for (const [kind, { key }] of Object.entries(commodityReports)) renderCommodityReport(kind, data[key]);
@@ -431,6 +476,7 @@ async function refreshCharts() {
   } catch {
     if (started === generation) {
       say('charts-message', 'Village trends could not be refreshed.');
+      say('spending-status', 'Spending estimates could not be refreshed. Earlier figures may be out of date.');
       say('traffic-status', 'Page counts could not be refreshed. Earlier figures may be out of date.');
       for (const [kind, { label }] of Object.entries(commodityReports)) {
         say(kind + '-report-message', label + ' activity could not be refreshed.');
