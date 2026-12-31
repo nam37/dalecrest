@@ -71,6 +71,11 @@ test('PostgreSQL gives each stage’s measures from the village’s own records'
     await event(m + 95, 'work', [b], 'Mabel Ash drew five loaves from the oven.', null);
     // A village day has passed since the window opened, and the allowance was open throughout.
     await q(`UPDATE dalecrest.world SET state = jsonb_set(jsonb_set(state, '{minute}', to_jsonb($1::bigint)), '{allowanceSince}', '0')`, [m + 1440]);
+    // At the first event inside the report, prior spending still matters.
+    await q(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,requested_at,token_charge)
+      VALUES ('agnes',1,'fixture','test','{}',now()-interval '30 hours',10000),
+             ('agnes',1,'fixture','test','{}',now()-interval '24 hours 5 minutes',6200),
+             ('agnes',1,'fixture','test','{}',now()-interval '23 hours 55 minutes',6400)`);
 
     const report = await readout(db.pool, { hours: 24, tick: 3 });
     const find = what => report.stages.flatMap(s => s.lines).find(l => l.what.startsWith(what));
@@ -86,6 +91,8 @@ test('PostgreSQL gives each stage’s measures from the village’s own records'
     assert.equal(find('Oven counts that found flour and no firewood').verdict, 'met');
     assert.match(find('Action tokens').value, /^1000 on 2 requests, 1 applied/);
     assert.equal(find('Most action tokens in any rolling hour').value, '1000');
+    assert.equal(find('Most review tokens in any rolling hour').value, '12600');
+    assert.equal(find('Most review tokens in any rolling 24 hours').value, '22600');
     assert.equal(find('Mornings a hearth went cold').value, '1, 2 cold hearths in all');
     assert.equal(find('Meals chosen at a hunger under').verdict, 'not met');
     assert.equal(find('Loaves drawn per resident per village day').value, (3 / residents).toFixed(2));

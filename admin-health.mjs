@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { formatDate } from './engine/calendar.mjs';
 import { clockPace, DAY_START, NIGHT_START } from './engine/clock.mjs';
 import { hourlyActionBudget } from './action-turns.mjs';
+import { goalBudget, goalDailyBudget, readReviewSpend } from './goal-reviews.mjs';
 import { readTickTimings, readTableSizes } from './tick-telemetry.mjs';
 import { commodityStatus, readCommodityMonitoring } from './admin-commodities.mjs';
 
@@ -50,9 +51,12 @@ export async function readAdminHealth(db, village, { revision, lastBackup } = {}
   const { rows: [usage] } = await db.query(`SELECT
     coalesce(sum(token_charge),0)::float8 AS tokens,
     count(*) FILTER (WHERE status IN ('requested','received'))::int AS pending,
+    (SELECT count(*)::int FROM dalecrest.actors WHERE state#>>'{reviewDue,since}' IS NOT NULL) AS due,
+    (SELECT min((state#>>'{reviewDue,since}')::bigint)::float8 FROM dalecrest.actors) AS earliest,
     (SELECT greatest(0, extract(epoch FROM statement_timestamp() - next_tick) * 1000)::float8
        FROM dalecrest.world WHERE id=1) AS overdue
     FROM dalecrest.decision_traces WHERE requested_at > now()-interval '1 hour'`);
+  const { spent, daySpent } = await readReviewSpend(db);
   const waiting = village.actors.filter(actor => actor.action.kind === 'waiting');
   const oldest = waiting.reduce((minute, actor) => Math.min(minute, actor.action.since ?? village.world.minute), village.world.minute);
   // A release older than the telemetry tables, or a slow catalogue, leaves these out rather than the whole report.
@@ -75,6 +79,8 @@ export async function readAdminHealth(db, village, { revision, lastBackup } = {}
     planner: { state: village.planner.state, model: village.planner.model, waiting: waiting.length,
       oldestWaitMinutes: waiting.length ? village.world.minute - oldest : null, pending: usage.pending },
     actionTokens: { used: usage.tokens, hourlyCap: hourlyActionBudget },
+    goalReviews: { due: usage.due, oldestWaitMinutes: usage.earliest == null ? null : Math.max(0,village.world.minute-usage.earliest),
+      hourUsed: spent, hourlyCap: goalBudget, dayUsed: daySpent, dailyCap: goalDailyBudget },
     deployment: { revision: revision || null, lastBackup: lastBackup || null },
     ticks,
     storage,

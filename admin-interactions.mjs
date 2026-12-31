@@ -63,18 +63,24 @@ async function readTraces(db, start, end, { resident, trace, summary = false } =
     params.push(trace);
     filter = ' AND id=$3';
   }
-  const { rows } = await db.query(`WITH scoped AS MATERIALIZED (
+  const { rows } = await db.query(`WITH requests AS MATERIALIZED (
     SELECT id, actor_id, observed_minute, applied_minute, ended_minute, status, choice, menu_audit, request_body::jsonb AS body
     FROM dalecrest.decision_traces WHERE choice IS NOT NULL AND menu_audit ? 'happeningMemories'
-    AND observed_minute >= $1 AND observed_minute < $2 ${filter})
+    AND observed_minute >= $1 AND observed_minute < $2 ${filter}),
+    scoped AS (
+      SELECT *, CASE WHEN body#>>'{text,format,name}'='resident_turn'
+        THEN (body->>'input')::jsonb->'choices' ELSE body#>'{questions,0,choices}' END AS options_shown,
+        CASE WHEN body#>>'{text,format,name}'='resident_turn'
+        THEN (body->>'input')::jsonb->'observation' ELSE body#>'{input,0,content,0,data}' END AS observation
+      FROM requests)
     SELECT scoped.id::text, actor_id AS actor, observed_minute::int AS observed, applied_minute::int AS applied,
       ended_minute::int AS ended, status, choice, coalesce(a.state->>'name', actor_id) AS name,
-      ${summary ? `coalesce((SELECT jsonb_agg(o) FROM jsonb_array_elements(body #> '{questions,0,choices}') o
-        WHERE o->>'value' ~ '^(pastime|matter):'), '[]')` : `body #> '{questions,0,choices}'`} AS options
+      ${summary ? `coalesce((SELECT jsonb_agg(o) FROM jsonb_array_elements(options_shown) o
+        WHERE o->>'value' ~ '^(pastime|matter):'), '[]')` : `options_shown`} AS options
       ${summary ? '' : `, menu_audit->'happeningMemories' AS memories,
         coalesce(menu_audit->'happeningMatterIds', '[]') AS "matterIds",
-        coalesce(body #> '{input,0,content,0,data,recentMemories}', '[]') AS recent,
-        coalesce(body #> '{input,0,content,0,data,openMatters}', '[]') AS matters`}
+        coalesce(observation->'recentMemories', '[]') AS recent,
+        coalesce(observation->'openMatters', '[]') AS matters`}
     FROM scoped LEFT JOIN dalecrest.actors a ON a.id=scoped.actor_id
     ORDER BY observed_minute DESC, scoped.id DESC`, params);
   return rows;

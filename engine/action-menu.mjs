@@ -20,6 +20,7 @@ import { busyForVisits, companyVenue } from './visits.mjs';
 import { familiarSeat } from './customs.mjs';
 import { breakfastStillShort } from './households.mjs';
 import { ownTimeOffer } from './own-time.mjs';
+import { driveReadings, personalPull } from './drives.mjs';
 import { quietPilot } from './agency-mode.mjs';
 import { commitmentsOn } from './commitments.mjs';
 
@@ -297,6 +298,21 @@ export function shapeActionMenu(actor, state, feasible, ownTrade) {
   // meal, an inspection, a trip to the river, or the resident's own trade.
   if (festival.length && !short) {
     for (const id of festivalShortlist(actor, minute, festival, feasible)) offerCare(id, 'festival');
+  }
+  const drives = driveReadings(actor,state.world);
+  // Retain one highly relevant personal opportunity when ordinary stock
+  // reports would otherwise crowd it out. Never drop a protected choice.
+  if (drives && !short && !isNight(minute) && !tooIll(actor)) {
+    const pull = id => personalPull(actor,feasible.get(id),drives);
+    const better = [...visiting,...company,...other].filter(id=>!selected.has(id) && pull(id)>=5)
+      .sort((a,b)=>pull(b)-pull(a))[0];
+    if (better) {
+      const spare = [...selected].find(id=>telling.includes(id) && !protectedChoices.has(id));
+      if (spare || selected.size<target) {
+        if (spare) { selected.delete(spare); omitted.set(spare,'personal_interest'); }
+        selected.add(better);
+      }
+    }
   }
   const menu = new Map(rows.filter(([id]) => selected.has(id)));
   const audit = {

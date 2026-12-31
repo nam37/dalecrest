@@ -2,7 +2,7 @@
 // The simulation still owns all facts. A sheet cannot create a skill,
 // change a bond, finish a goal, give away a keepsake or install a motive.
 import { goalKey } from './goals.mjs';
-import { quietPilot } from './agency-mode.mjs';
+import { projectMode, quietPilot } from './agency-mode.mjs';
 
 const DAY = 1440;
 const knownBy = (row, minute) => Number.isSafeInteger(row.minute) && row.minute <= minute;
@@ -187,7 +187,7 @@ export function sheetReady(actor, world) {
 
 export function sheetStamp(actor, world) {
   const s = actor.sheet;
-  return sheetReady(actor, world) ? [s.version, s.asOf, s.reviewRevision].join('.') + (world.mindRebuild === 'projects' ? '.projects' : '') : null;
+  return sheetReady(actor, world) ? [s.version, s.asOf, s.reviewRevision].join('.') + (projectMode(world) ? '.' + world.mindRebuild : '') : null;
 }
 
 // Give the owner a few cues on an existing funded turn. No raw archive,

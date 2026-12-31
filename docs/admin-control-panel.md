@@ -132,6 +132,8 @@ Send `GET /admin/api/agent/metrics` with the same header for the chart data desc
 
 ## Decision reports
 
+**Reports → Village health** shows the OpenAI action budget alongside the goal review queue and both Anthropic review allowances. The queue counts residents who still have a review due, including any being reviewed. The oldest wait is in village minutes. Token totals include outstanding reservations, use real time and exclude the Daily. The health response provides `goalReviews.due`, `oldestWaitMinutes`, `hourUsed`, `hourlyCap`, `dayUsed` and `dailyCap`. The 24-hour allowance rolls continuously. It never resets at village dawn or at midnight.
+
 ### Village interactions
 
 The signed-in panel opens **Village interactions** on **Resident follow-through**. Pick a resident and a village date to see their recorded experiences. Expand one to see later applied choices through the pilot cutoff. Each choice shows the actual alternatives, the selected action and any recorded outcome. A named teller comes from the handoff record. A memory counts as recalled when its audit entry and the text sent to the chooser match the event. An option on the same matter is shown separately. An experience can have no later linked choice.

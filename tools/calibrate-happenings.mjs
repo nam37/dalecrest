@@ -22,6 +22,12 @@ const CALLS = Number(flag('calls', 80)), DAYS = Number(flag('days', 4)), variant
 const state = JSON.parse(readFileSync(args[0], 'utf8'));
 state.world.seed = (state.world.seed + variant * 7919) >>> 0;
 state.world.happenings = true;
+// This calibration needs menu probabilities, which structured replies do not
+// supply. Keep the five drives, but use the classifier in this offline copy.
+if (state.world.mindRebuild === 'turns') {
+  console.error('Calibrating the drives menu. Use tools/codex-run.mjs for structured resident turns.');
+  state.world.mindRebuild = 'drives';
+}
 let seed = 4242 + variant;
 const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
 const rates = {}, examples = [];

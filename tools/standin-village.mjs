@@ -6,6 +6,7 @@
 //   VILLAGE_SECONDS_PER_MINUTE  real seconds per village minute (default 2 here, to see days pass)
 //   STANDIN_REPLY_SECONDS       how long the stand-in takes to answer a request (default 4)
 import pg from 'pg';
+import { actionPacket } from '../decisions.mjs';
 
 const name = process.env.STANDIN_DATABASE || 'dalecrest_standin';
 if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error('STANDIN_DATABASE must be a plain lowercase database name.');
@@ -34,13 +35,14 @@ const replyAfter = Number(process.env.STANDIN_REPLY_SECONDS || 4) * 1000;
 
 // A plausible resident: eat when hungry, sleep at night, go to the moot, otherwise work, visit or walk.
 function choose(request) {
-  const seen = request.input[0].content[0].data, ids = request.questions[0].choices.map(c => c.value);
+  const { observation:seen, choices } = actionPacket(request), ids = choices.map(c => c.value);
+  const time = seen.time.slice(-5);
   const pick = prefix => ids.find(id => id.startsWith(prefix));
-  const hour = Number(seen.time.slice(0, 2)), night = hour >= 21 || hour < 6;
-  const turn = Number(seen.time.slice(3)) + seen.name.length;
-  return pick('meeting:') || (seen.needs.hunger > 55 && pick('food:')) || (night && pick('rest:')) || pick('work:build:')
+  const hour = Number(time.slice(0, 2)), night = hour >= 21 || hour < 6;
+  const turn = Number(time.slice(3)) + seen.name.length;
+  return pick('meeting:') || ((seen.needs?.hunger > 55 || seen.body?.some(s=>/hungry|meal/iu.test(s))) && pick('food:')) || (night && pick('rest:')) || pick('work:build:')
     || (seen.role === 'Baker' && (pick('work:bake:') || ((!seen.lastOvenCheck || seen.lastOvenCheck.minutesAgo >= 180) && pick('inspect:'))))
-    || (turn % 3 === 0 && seen.needs.loneliness > 30 && pick('social:')) || (turn % 3 !== 1 && pick('work:')) || pick('leisure:') || ids[0];
+    || (turn % 3 === 0 && (seen.needs?.loneliness ?? seen.drives?.belonging) > 30 && pick('social:')) || (turn % 3 !== 1 && pick('work:')) || pick('leisure:') || ids[0];
 }
 
 let busy = false;
@@ -54,7 +56,11 @@ setInterval(async () => {
     await db.pool.query("UPDATE dalecrest.decision_traces SET model='the stand-in script' WHERE id=$1", [ticket.id]);
     const request = JSON.parse(ticket.body), choice = choose(request);
     setTimeout(() => db.recordReply(ticket.id, { status: 200, requestId: 'standin-' + ticket.id, redacted: false,
-      body: JSON.stringify({ answers: [{ type: 'choice', name: 'next_action', choice, confidence: 1 }], usage: { total_tokens: Math.ceil(ticket.body.length / 3) + 80 } }) })
+      body: JSON.stringify({ ...(actionPacket(request).turn ?
+        {status:'completed',output:[{role:'assistant',type:'message',content:[{type:'output_text',text:JSON.stringify({
+          action:choice,thought:'This is a scripted rehearsal.',mood:'calm',say:'',topic:''})}]}]} :
+        {answers: [{ type: 'choice', name: 'next_action', choice, confidence: 1 }]}),
+        usage: { total_tokens: Math.ceil(ticket.body.length / 3) + 80 } }) })
       .catch(() => console.error('The stand-in could not record a reply.')), replyAfter);
   } catch { console.error('The stand-in could not claim a turn. Retrying.'); }
   finally { busy = false; }

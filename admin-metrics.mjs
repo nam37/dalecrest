@@ -155,9 +155,12 @@ export async function readDecisionReports(db, hours = decisionHours) {
 
   // Only the questions part of each request is read: the menu, in the order it was offered.
   const { rows: traces } = await db.query(`SELECT t.actor_id AS id, coalesce(a.state->>'name', t.actor_id) AS name, t.choice,
-      CASE WHEN strpos(t.request_body, '"questions":') > 0
+      CASE WHEN t.endpoint='https://api.openai.com/v1/responses'
+        THEN '"questions":' || jsonb_build_array(jsonb_build_object('name','next_action','choices',
+          (t.request_body::jsonb->>'input')::jsonb->'choices'))::text || '}'
+        WHEN strpos(t.request_body, '"questions":') > 0
         THEN substring(t.request_body from strpos(t.request_body, '"questions":')) END AS questions,
-      t.response_body AS reply
+      CASE WHEN t.endpoint='https://api.openai.com/v1/responses' THEN '{}' ELSE t.response_body END AS reply
     FROM dalecrest.decision_traces t LEFT JOIN dalecrest.actors a ON a.id = t.actor_id
     WHERE t.token_charge IS NOT NULL AND t.requested_at > now() - make_interval(hours => $1)
       AND t.decision_since IS NOT NULL AND t.choice IS NOT NULL AND t.response_body IS NOT NULL

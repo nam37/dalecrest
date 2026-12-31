@@ -72,6 +72,8 @@ import { finishPerformance, performMinute, skillChoices } from './engine/skill-a
 import { finishSkillWork, skillWorkChoices } from './engine/skill-work.mjs';
 import { shelfReservations } from './engine/skills.mjs';
 import { recordChoice } from './engine/interests.mjs';
+import { greetAtWork, hearOpening } from './engine/resident-turn.mjs';
+import { inclinedChoices, noteDriveExperiences } from './engine/drives.mjs';
 import { startWellbeing, sustain, noteExperiences, localPreference } from './engine/wellbeing.mjs';
 import { aftermath, nightfall } from './engine/storylines.mjs';
 import './engine/arcs.mjs';
@@ -681,7 +683,7 @@ function choose(actor, state, menu, diagnostics) {
   // The model-driven village makes its own decision from the feasible menu.
   const pressing = night || ill || chilled || hunger >= standing.PILOT.mealAt ||
     Math.max(fatigue, loneliness, actor.needs.cold ?? 0) >= standing.PILOT.urgent;
-  const { score, ...chosen } = pressing ? choices[0] : localPreference(actor, choices);
+  const { score, ...chosen } = pressing ? choices[0] : localPreference(actor, inclinedChoices(actor, world, choices));
   recordChoice(actor, pastimes, chosen.pastime);
   chosen.phase = chosen.onSpot ? 'working' : 'travelling';
   actor.action = chosen;
@@ -1633,6 +1635,10 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     const met = varied && !raised && meet(actor, other, state, { where, site: here }, emit);
     if (met) {
       const moment = events[beforeMeeting]?.outcome;
+      if (met!=='cold' && moment?.happening!=='silence') {
+        hearOpening(actor,other,state,emit);
+        hearOpening(other,actor,state,emit);
+      }
       if (met !== 'cold' && moment?.happening && moment.tone !== 'sour' && moment.happening !== 'silence') {
         recordCompany(state, emit, actor, other);
         recallFestival(actor, other, world, emit);
@@ -1654,10 +1660,17 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
     }
     emit(type, text, ids, raised?.details);
     if (!raised && !shortage) {
+      hearOpening(actor,other,state,emit);
+      hearOpening(other,actor,state,emit);
       recordCompany(state, emit, actor, other);
       recallFestival(actor, other, world, emit);
     }
     maybeCourt(actor, other, state, emit);
+  }
+  if (world.mindRebuild==='turns') for (const guest of guests) {
+    if (!guest.action.workplaceVisit) continue;
+    const host=actors.find(a=>a.id===guest.action.friendId);
+    greetAtWork(guest,host,state,emit);
   }
   tickChildren(state, sky, emit);
   if (world.ballotRound) civic.collectBallots(state, externalActions);
@@ -1676,6 +1689,7 @@ function stepMinute(state, events, externalActions, records, pilot, songDrafts, 
   if (recent.some(event => event.outcome?.chore === 'kindling')) postWoodPlan(state);
   recordArrivalFood(world, recent);
   noteExperiences(actors, minute, recent);
+  noteDriveExperiences(actors, world, recent);
   if (agencyLevel(world) >= 2 && recent.length) for (const a of actors) rememberMoment(a, minute);
   if (externalActions) {
     // A shift and its outcomes count before deciding whether to repeat it.

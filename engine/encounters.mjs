@@ -5,6 +5,7 @@
 // tomorrow. See happenings.mjs for the shared rules.
 import { roll, chance, pick, draw, first, has, affinity, bond, trust, feel, feels, unfeel, spirits, troubled, talk, fresh, told, tally, third, vary,
   openMatter, closeMatter, matterBetween, mattersOf, defineMatter, byId, nudge, quirk, book, relieve, together } from './happenings.mjs';
+import { driveReadings } from './drives.mjs';
 import { warmthOf } from './bonds.mjs';
 import { weatherAt } from './seasons.mjs';
 import { place, placesOf } from './roads.mjs';
@@ -333,7 +334,15 @@ export function meet(actor, other, state, { where, site }, emit) {
   // Two who are at odds do not fall into easy talk.
   const atOdds = matterBetween(world, a, b, 'rift');
   const cold = atOdds && chance(world, 0.7);
-  const kind = late || (atOdds && !cold) ? KINDS[0] : cold ? KINDS.find(k => k.key === 'coldShoulder') : draw(world, KINDS.map(k => [k.weight(a, b, x), k])) || KINDS[0];
+  const mischief = driveReadings(a,world)?.mischief;
+  // In a willing encounter, a playful resident may be readier for a joke.
+  // A disabled wager or any other zero weight stays at zero.
+  const weight = k => {
+    const usual = k.weight(a,b,x);
+    if (mischief == null || !['banter','riddle','wager','tease'].includes(k.key)) return usual;
+    return usual * (0.5 + mischief/50);
+  };
+  const kind = late || (atOdds && !cold) ? KINDS[0] : cold ? KINDS.find(k => k.key === 'coldShoulder') : draw(world, KINDS.map(k => [weight(k), k])) || KINDS[0];
   const result = kind.run(a, b, x);
   if (result !== false && kind.key !== 'news' && kind.key !== 'silence') for (const p of [a, b]) relieve(p, 5);
   return result === false ? false : result || true;

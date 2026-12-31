@@ -315,7 +315,7 @@ export async function readWelfare(db) {
     )
     SELECT actor, start, least(finish, t.ended_minute)::int AS end, kind, coalesce(job,split_part(t.choice,':',2)) AS job,
       basis, "ownTime", waited,
-      CASE WHEN s.rn=1 THEN t.request_body::jsonb #> '{input,0,content,0,data,wellbeing}' END AS score
+      CASE WHEN s.rn=1 THEN CASE WHEN t.endpoint='https://api.openai.com/v1/responses' THEN (t.request_body::jsonb->>'input')::jsonb#>'{observation,wellbeing}' ELSE t.request_body::jsonb#>'{input,0,content,0,data,wellbeing}' END END AS score
     FROM starts s LEFT JOIN dalecrest.decision_traces t ON t.id=s.trace_id AND s.basis='fresh'`,
   [from - 180, minute, DAY]);
   return villageWelfare(state, events, starts);

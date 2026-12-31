@@ -7,7 +7,7 @@ import { appointReporter } from './engine/reporting.mjs';
 import { reserveAction, startChosenAction } from './action-turns.mjs';
 import { createVillage, stepVillage, adoptVillage, welcomeResidents, FOCUSES, DEFAULT_SEED } from './sim.mjs';
 import { POPULATION_LIMIT } from './engine/people.mjs';
-import { DECISIONS_MODEL, DECISIONS_URL, interpretDecision } from './decisions.mjs';
+import { DECISIONS_MODEL, DECISIONS_URL, interpretAction } from './decisions.mjs';
 import { salienceOf, PUBLIC } from './engine/chronicle.mjs';
 import { knowledgeSchema, writeGoals, writeObservations } from './knowledge.mjs';
 import { claimReview, goalModel, sendReview, settleReview } from './goal-reviews.mjs';
@@ -482,9 +482,9 @@ async function lockedVillage(db) {
 
 // One goal review: claimed and recorded under the clock's lock, sent without it, and applied under it
 // again. Without a key nothing is sent and residents keep the goals they have.
-export async function reviewGoalsOnce({ key = process.env.CLAUDE_KEY?.trim(), request = fetch, budget, model } = {}) {
+export async function reviewGoalsOnce({ key = process.env.CLAUDE_KEY?.trim(), request = fetch, budget, dailyBudget, model } = {}) {
   if (!key) return;
-  const claim = await transaction(async db => claimReview(db, await lockedVillage(db), { budget, model }));
+  const claim = await transaction(async db => claimReview(db, await lockedVillage(db), { budget, dailyBudget, model }));
   if (!claim || claim.budgetLimited) return claim;
   let reply;
   try { reply = await sendReview(claim.body, key, request); }
@@ -557,11 +557,11 @@ export async function applyRecordedDecision(id) {
       WHERE id=$1 AND status='received' FOR UPDATE`, [id])).rows[0];
     if (!trace) return;
     const request = JSON.parse(trace.request_body);
-    const parsed = interpretDecision(request.input[0].content[0].data, {status: trace.http_status, body: trace.response_body}, request.questions[0]);
+    const parsed = interpretAction(request, {status: trace.http_status, body: trace.response_body});
     let result = parsed;
     if (!parsed.error) {
       result = trace.decision_since != null
-        ? await startChosenAction(db, trace, parsed.focus, village, recordEvents)
+        ? await startChosenAction(db, trace, parsed.focus, village, recordEvents, parsed.turn)
         : await persistPlan(db, minute, trace.actor_id, Number(trace.observed_minute), parsed.focus, parsed.reason, trace.model, 'choice');
     }
     await db.query(`UPDATE dalecrest.decision_traces SET status=$2, error=$3, choice=$4, confidence=$5,

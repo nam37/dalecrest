@@ -218,6 +218,11 @@ function renderHealth(status) {
   say('waiting', health ? number(health.planner.waiting) + ' residents waiting · ' + number(health.planner.pending) + ' open requests' : '—');
   say('oldest', Number.isFinite(health?.planner.oldestWaitMinutes) ? 'Oldest wait ' + number(health.planner.oldestWaitMinutes) + ' village minutes' : '');
   say('tokens', health ? number(health.actionTokens.used) + ' / ' + number(health.actionTokens.hourlyCap) : '—');
+  const reviews = health?.goalReviews;
+  say('review-due', reviews ? number(reviews.due) + ' due' : '—');
+  say('review-oldest', !reviews ? '' : reviews.due ? 'Oldest wait ' + number(reviews.oldestWaitMinutes) + ' village minutes' : 'Queue clear');
+  say('review-hour', reviews ? number(reviews.hourUsed) + ' / ' + number(reviews.hourlyCap) : '—');
+  say('review-day', reviews ? number(reviews.dayUsed) + ' / ' + number(reviews.dailyCap) + ' tokens in 24 real hours' : '');
   say('release', health?.deployment.revision?.slice(0, 12) ?? '—');
   say('backup', health?.deployment.lastBackup ? 'Last backup ' + date(health.deployment.lastBackup) : 'Backup time unavailable');
   const ticks = health?.ticks?.lastTwoHours;

@@ -2,6 +2,25 @@
 
 Every new attempt to ask `gpt-6-luna` for a decision has one row in `dalecrest.decision_traces`. An applied decision also has a timeline in `dalecrest.decision_steps`. Read both with a PostgreSQL connection that has SELECT access. These queries run against stored history and never call the model. Earlier village history predates tracing and has no retained model exchange.
 
+## Resident turns
+
+[Stage 7I.4](mind-turns.md) can use the Responses API for a fresh choice. The same decision trace stores the original request, response and applied action. In a structured request, parse the JSON string in `input` for `observation` and `choices`. The new format leaves the confidence column empty. Stage 7I.3 still uses the menu-only format.
+
+Keep the raw exchange private. It may contain the resident’s previous thought, unspoken words and a personal purpose. For a review without private prose, list only the turns, chosen actions, drives and any meeting that actually delivered speech.
+
+```sql
+SELECT t.id, t.actor_id, t.observed_minute, t.status, t.choice, t.menu_audit->'drives' AS drives,
+       e.minute AS heard_at, e.outcome->>'heardBy' AS listener
+FROM dalecrest.decision_traces t
+LEFT JOIN dalecrest.events e ON e.outcome->>'happening' = 'opening'
+  AND e.outcome->>'actionTraceId' = t.id::text
+  AND e.minute BETWEEN t.applied_minute AND t.applied_minute + 180
+WHERE t.actor_id = 'agnes' AND t.menu_audit ? 'drives'
+ORDER BY t.id DESC LIMIT 10;
+```
+
+An empty `heard_at` can mean no line was offered, screening removed it, the visit is underway or the people missed each other. A cancelled or superseded choice cannot deliver a line.
+
 ## Find an exchange
 
 In `psql`, list a resident’s attempts, then set `trace_id` to the ID you want to inspect. Remove the resident filter to see the whole village.
@@ -45,7 +64,7 @@ WHERE s.trace_id = :trace_id
 ORDER BY s.minute, s.id;
 ```
 
-For a direct action trace, `decision_since` is the village minute the actor entered the queue. The stored question is named `next_action`. Compare its returned `choice` to `details->'action'->>'choiceId'` on the `selected` step. They are committed together with the resident's new activity. The selection carries a chronicle event ID. Read later steps to see arrival, activity end and any meal, work or encounter. A successful start can still encounter a later shortage. The trace closes when that activity ends. The waiting snapshot includes the previous activity under `action.previous`.
+For a direct action trace, `decision_since` is the village minute the actor entered the queue. A menu-only request names the question `next_action` and returns a `choice`. A resident turn returns the same ID as `action`. Compare that ID to `details->'action'->>'choiceId'` on the `selected` step. They are committed together with the resident's new activity. The selection carries a chronicle event ID. Read later steps to see arrival, activity end and any meal, work or encounter. A successful start can still encounter a later shortage. The trace closes when that activity ends. The waiting snapshot includes the previous activity under `action.previous`.
 
 Older traces with a NULL `decision_since` used the priority planner. They show an intention and later activities until that intention expired or was replaced. Alice's original food priority is an example of that historical behavior.
 
@@ -138,7 +157,9 @@ LEFT JOIN LATERAL (
   SELECT t.id, t.choice FROM dalecrest.decision_traces t
   WHERE t.actor_id = 'mabel' AND t.decision_since IS NOT NULL
     AND t.observed_minute >= e.minute
-    AND (t.request_body::jsonb #>> '{input,0,content,0,data,lastOvenCheck,minute}')::bigint = e.minute
+    AND (CASE WHEN t.endpoint='https://api.openai.com/v1/responses'
+       THEN (t.request_body::jsonb->>'input')::jsonb #>> '{observation,lastOvenCheck,minute}'
+       ELSE t.request_body::jsonb #>> '{input,0,content,0,data,lastOvenCheck,minute}' END)::bigint = e.minute
   ORDER BY t.id LIMIT 1
 ) next_turn ON true
 WHERE e.kind = 'observation' AND e.actor_ids = ARRAY['mabel']
@@ -259,7 +280,9 @@ Each motion settled at the hall has a resolution event. Its roll call contains o
 SELECT e.id AS resolution, e.outcome->>'mootId' AS moot, e.outcome->>'title' AS motion,
        b->>'actorId' AS voter, b->>'choice' AS vote,
        t.id AS trace, t.goal_keys, t.observation_keys,
-       t.request_body::jsonb #> '{input,0,content,0,data}' AS voter_context
+       CASE WHEN t.endpoint='https://api.openai.com/v1/responses'
+         THEN (t.request_body::jsonb->>'input')::jsonb->'observation' - 'lastThought'
+         ELSE t.request_body::jsonb #> '{input,0,content,0,data}' END AS voter_context
 FROM dalecrest.events e
 CROSS JOIN LATERAL jsonb_array_elements(e.outcome->'ballots') b
 JOIN dalecrest.decision_traces t ON t.id::text = b #>> '{trace,traceId}'

@@ -1,5 +1,6 @@
 // A personal goal may inspire a piece of work. The review decides the purpose,
 // an action takes one real sitting, and only a meeting can transfer the item.
+import { projectMode } from './agency-mode.mjs';
 import { sheetReady } from './character-sheet.mjs';
 import { activeGoals, goalKey, screenStatement } from './goals.mjs';
 import { closeMatter, keep, openMatter } from './happenings.mjs';
@@ -13,7 +14,7 @@ export const MAKES = {
 };
 
 const live = p => p && (p.status === 'active' || p.status === 'paused');
-export const projectsOn = (actor, world) => world.mindRebuild === 'projects' && !actor.child && sheetReady(actor, world);
+export const projectsOn = (actor, world) => projectMode(world) && !actor.child && sheetReady(actor, world);
 const work = (actor, key) => actor.pastimes?.work?.[key];
 const piece = p => MAKES[p.key][p.item];
 const pieceId = p => p.key + '-' + p.item;

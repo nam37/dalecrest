@@ -36,7 +36,7 @@ WITH bounds AS (
     CASE WHEN s.kind='pastime' THEN split_part(t.choice, ':', 2) END AS pastime,
     least(t.ended_minute, b.hi) AS stop,
     CASE WHEN activity.phase='working' THEN s.at ELSE activity.arrived END AS working,
-    CASE WHEN s.rn=1 THEN t.request_body::jsonb#>'{input,0,content,0,data,wellbeing}' END AS score,
+    CASE WHEN s.rn=1 THEN CASE WHEN t.endpoint='https://api.openai.com/v1/responses' THEN (t.request_body::jsonb->>'input')::jsonb#>'{observation,wellbeing}' ELSE t.request_body::jsonb#>'{input,0,content,0,data,wellbeing}' END END AS score,
     f.finished, f.interrupted, t.menu_audit ? 'recall' AS recalled,
     t.menu_audit->>'mindRebuild' AS pilot,
     CASE WHEN split_part(t.choice, ':', 1) = 'share' THEN activity.phase = 'travelling' END AS trip,

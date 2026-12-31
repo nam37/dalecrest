@@ -14,7 +14,7 @@ import { clockPace } from './engine/clock.mjs';
 import { PUBLIC } from './engine/chronicle.mjs';
 import { forageNames } from './engine/fresh-food.mjs';
 import { ALLOWANCE, MEAL_FLOOR } from './engine/storehouse.mjs';
-import { goalBudget } from './goal-reviews.mjs';
+import { goalBudget, goalDailyBudget } from './goal-reviews.mjs';
 
 // The village's hourly ceiling on action tokens, as action-turns.mjs sets it.
 export const ACTION_CEILING = 480000;
@@ -162,9 +162,14 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
   const reviews = await one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE applied_minute IS NOT NULL)::int AS applied,
       coalesce(sum(token_charge), 0)::bigint AS tokens, count(statement_event_id)::int AS words
     FROM dalecrest.goal_reviews WHERE requested_at > ${since}`, [hours]);
-  const reviewPeak = await one(`SELECT max(s)::bigint AS peak FROM (SELECT sum(token_charge) OVER (ORDER BY requested_at
-      RANGE BETWEEN interval '1 hour' PRECEDING AND CURRENT ROW) AS s
-    FROM dalecrest.goal_reviews WHERE token_charge IS NOT NULL AND requested_at > ${since}) x`, [hours]);
+  // Include the previous day's reservations when calculating a rolling peak
+  // at the start of the report. Match the worker's exclusive lower bounds.
+  const reviewPeak = await one(`SELECT max(h)::bigint AS peak, max(d)::bigint AS day_peak FROM (
+    SELECT requested_at,
+      sum(token_charge) OVER (ORDER BY requested_at RANGE BETWEEN interval '1 hour -1 microsecond' PRECEDING AND CURRENT ROW) AS h,
+      sum(token_charge) OVER (ORDER BY requested_at RANGE BETWEEN interval '24 hours -1 microsecond' PRECEDING AND CURRENT ROW) AS d
+    FROM dalecrest.goal_reviews WHERE token_charge IS NOT NULL AND requested_at > ${since} - interval '24 hours'
+    ) x WHERE requested_at > ${since}`, [hours]);
   const settled = Object.fromEntries((await all(`SELECT status, count(*)::int AS n FROM dalecrest.goal_versions
     WHERE settled_minute >= $1 GROUP BY status`, [from])).map(r => [r.status, r.n]));
   const revised = await one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE about IS NOT NULL)::int AS about_others
@@ -176,8 +181,10 @@ export async function readout(db, { hours = 168, tick = tickSeconds() } = {}) {
     line('Goal reviews', reviews.n + ', ' + reviews.applied + ' applied', 'known', reviews.n ? 'met' : 'no data',
       reviews.n ? fixed(per(reviews.n, residents * days), 2) + ' per resident per village day, '
         + fixed(per(Number(reviews.tokens), reviews.n), 0) + ' tokens each.' : null),
-    line('Most review tokens in any rolling hour', String(num(reviewPeak.peak) ?? '—'), 'under ' + goalBudget,
+    line('Most review tokens in any rolling hour', String(num(reviewPeak.peak) ?? '—'), 'at most ' + goalBudget,
       reviewPeak.peak == null ? 'no data' : Number(reviewPeak.peak) <= goalBudget ? 'met' : 'not met'),
+    line('Most review tokens in any rolling 24 hours', String(num(reviewPeak.day_peak) ?? '—'), 'at most ' + goalDailyBudget,
+      reviewPeak.day_peak == null ? 'no data' : Number(reviewPeak.day_peak) <= goalDailyBudget ? 'met' : 'not met'),
     line('Goals the engine settled from the record', Object.entries(settled).map(([s, n]) => n + ' ' + s).join(', ') || '0',
       'at least one', settledCount ? 'met' : 'no data'),
     line('Goal versions written by reviews', revised.n + ', ' + revised.about_others + ' about another resident', 'at least one',

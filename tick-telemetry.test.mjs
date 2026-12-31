@@ -99,7 +99,15 @@ test('PostgreSQL keeps tick timings and table sizes, and the health report reads
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM dalecrest.table_sizes WHERE measured_at < now() - interval '35 days'")).rows[0].n, 0);
 
     await telemetry.writeTimings(pool, { sizes: 1234 }); // Older releases recorded size sampling as a tick phase.
+    await pool.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,requested_at,token_charge)
+      VALUES ('agnes',1,'fixture','test','{}',now()-interval '10 minutes',7320),
+             ('agnes',1,'fixture','test','{}',now()-interval '5 hours',4500)`);
+    await pool.query(`UPDATE dalecrest.actors SET state=state-'reviewDue'`);
+    await pool.query(`UPDATE dalecrest.actors SET state=jsonb_set(state,'{reviewDue}',jsonb_build_object('since',
+      (SELECT (state->>'minute')::int FROM dalecrest.world WHERE id=1)-35)) WHERE id='agnes'`);
     const health = await readAdminHealth(pool, { ...await db.snapshot({ withMap: true }), planner: { state: 'ready' } });
+    assert.deepEqual(health.goalReviews, { due:1, oldestWaitMinutes:35,
+      hourUsed:7320, hourlyCap:120000, dayUsed:11820, dailyCap:720000 });
     assert.equal(health.ticks.lastTwoHours.ticks, 3);
     assert.ok(health.ticks.lastTwoHours.meanMs > 0);
     assert.ok(health.ticks.lastTwoHours.phases.residents.maxMs >= health.ticks.lastTwoHours.phases.residents.meanMs);

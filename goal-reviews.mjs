@@ -11,6 +11,8 @@ import { acceptEveningPlan, offerEveningPlan, songwritingContext } from './engin
 import { villageTime } from './engine/exchanges.mjs';
 import { r2 } from './engine/geom.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
+import { driveReadings } from './engine/drives.mjs';
+import { bodilyCues, driveAdvice } from './engine/resident-turn.mjs';
 import { sheetContext, sheetStamp } from './engine/character-sheet.mjs';
 import { personalArchive } from './knowledge.mjs';
 import { personalRecall } from './engine/personal-recall.mjs';
@@ -19,7 +21,13 @@ import { offerCraft, chooseCraft } from './engine/craft-projects.mjs';
 import { likes } from './engine/pastimes.mjs';
 
 export const goalModel = process.env.DALECREST_GOAL_MODEL?.trim() || 'claude-haiku-5-5';
-export const goalBudget = Number(process.env.GOAL_REVIEW_TOKENS_PER_HOUR || 30000);
+function reviewLimit(name, fallback) {
+  const value = Number(process.env[name]?.trim() || fallback);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + ' must be a non-negative integer');
+  return value;
+}
+export const goalBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_HOUR', 120000);
+export const goalDailyBudget = reviewLimit('GOAL_REVIEW_TOKENS_PER_DAY', 720000);
 // A review is reserved at the most it can cost, so the provider's count, which replaces the reservation
 // when the reply arrives, never takes the hour over its cap. The reply is at most its token limit. A
 // review's JSON runs about a quarter more tokens than a third of its bytes, so half its bytes covers it.
@@ -105,6 +113,13 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
   const input = reviewInput(actor, village, names, recalled);
   const character = sheetContext(actor, village.world);
   if (character) input.personalCues = character.data;
+  const drives = driveReadings(actor,village.world);
+  if (drives) {
+    input.drives = drives;
+    delete input.needs;
+    const body = bodilyCues(actor);
+    if (body.length) input.body = body;
+  }
   const songwriting = songwritingContext(actor, village.world);
   if (songwriting) input.songwriting = songwriting;
   const planOffer = offerEveningPlan(actor, village.world);
@@ -114,6 +129,7 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
   const personal = offerPursuit(actor, village.world);
   let schema = planOffer ? eveningPlanSchema : reviewSchema;
   let system = reviewInstructions + (planOffer ? eveningPlanInstructions : '');
+  if (drives) system += driveAdvice;
   if (character) system += '\nYour personal cues are private. Use them as hints for your own aims and voice. An impression proves nothing about a neighbour. Leave private impressions out of your public statement.';
   if (agencyLevel(village.world)) system += '\nLeave room for things this person enjoys for their own sake. A repeated count of one scarce ingredient tells you little about available meals. Respect a neighbour who explained why work must wait.';
   if (personal) {
@@ -140,14 +156,25 @@ export function reviewRequest(actor, village, names, archive = [], model = goalM
   return { body, offered, planOffer, personal, craft };
 }
 
-// Under the clock's lock: picks the resident whose review has waited longest, if the hour's cap allows,
-// and records the request before it is sent. Returns { id, body } or nothing.
-export async function claimReview(db, village, { budget = goalBudget, model = goalModel } = {}) {
+// One ledger, including outstanding reservations and failures without a usage
+// report. Both windows run on real time and survive restarts and clock changes.
+export async function readReviewSpend(db) {
+  const { rows: [usage] } = await db.query(`SELECT
+    coalesce(sum(token_charge) FILTER (WHERE requested_at > now() - interval '1 hour'),0)::float8 AS spent,
+    coalesce(sum(token_charge),0)::float8 AS "daySpent"
+    FROM dalecrest.goal_reviews
+    WHERE token_charge IS NOT NULL AND requested_at > now() - interval '24 hours'`);
+  return usage;
+}
+
+// Under the clock's lock, admit the oldest eligible review only when its
+// whole reservation fits in BOTH windows. Settlement replaces that same row.
+export async function claimReview(db, village, { budget = goalBudget, dailyBudget = goalDailyBudget, model = goalModel } = {}) {
   const due = village.actors.filter(a => a.reviewDue).sort((a, b) => a.reviewDue.since - b.reviewDue.since);
   if (!due.length) return null;
-  const { rows: [spend] } = await db.query(`SELECT coalesce(sum(token_charge),0)::int AS spent FROM dalecrest.goal_reviews
-    WHERE token_charge IS NOT NULL AND requested_at > now() - interval '1 hour'`);
-  if (spend.spent >= budget) return { budgetLimited: true };
+  const { spent, daySpent } = await readReviewSpend(db);
+  const remaining = Math.min(budget - spent, dailyBudget - daySpent);
+  if (!(remaining > 0)) return { budgetLimited: true };
   const { rows } = await db.query(`SELECT DISTINCT ON (actor_id) actor_id, status, observed_minute,
       requested_at > now() - interval '10 minutes' AS recent FROM dalecrest.goal_reviews
     WHERE actor_id = ANY($1) ORDER BY actor_id, id DESC`, [due.map(a => a.id)]);
@@ -161,7 +188,7 @@ export async function claimReview(db, village, { budget = goalBudget, model = go
     const archive = agencyLevel(village.world) >= 2 ? await personalArchive(db, actor, village.world.minute) : [];
     const { body, offered, planOffer, personal, craft } = reviewRequest(actor, village, names, archive, model);
     const estimate = reviewReserve(body);
-    if (spend.spent + estimate > budget) return { budgetLimited: true };
+    if (estimate > remaining) return { budgetLimited: true };
     const { rows: [made] } = await db.query(`INSERT INTO dalecrest.goal_reviews(actor_id,observed_minute,why,model,request_body,offered,token_charge)
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [actor.id, village.world.minute, actor.reviewDue.why, model, body, offered, estimate]);
     return { id: made.id, body, actorId: actor.id, since: actor.reviewDue.since, planOffer, personal, craft,

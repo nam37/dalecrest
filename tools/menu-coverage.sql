@@ -18,7 +18,9 @@ WITH traces AS (
     length(opts::text)::numeric / length(t.request_body) AS menu_text_share,
     opts, nullif(to_jsonb(t)->'menu_audit', 'null'::jsonb) AS audit
   FROM dalecrest.decision_traces t
-  CROSS JOIN LATERAL (VALUES (t.request_body::jsonb #> '{questions,0,choices}')) AS m(opts)
+  CROSS JOIN LATERAL (VALUES (CASE WHEN t.endpoint='https://api.openai.com/v1/responses'
+      THEN (t.request_body::jsonb->>'input')::jsonb->'choices'
+      ELSE t.request_body::jsonb #> '{questions,0,choices}' END)) AS m(opts)
   WHERE t.requested_at >= :'since'::timestamptz AND t.decision_since IS NOT NULL
 ), options AS (
   SELECT t.id, o->>'value' AS id_shown

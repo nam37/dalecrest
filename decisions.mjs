@@ -9,6 +9,8 @@ import { storehouseContext } from './engine/storehouse.mjs';
 import { recall } from './engine/memory.mjs';
 import { hasOutlook, personalRecall } from './engine/personal-recall.mjs';
 import { agencyLevel, quietPilot } from './engine/agency-mode.mjs';
+import { driveReadings, draws } from './engine/drives.mjs';
+import { turnSchema, turnInstructions, driveAdvice, bodilyCues, earlierThought, turnsOn, validTurn } from './engine/resident-turn.mjs';
 import { sheetContext } from './engine/character-sheet.mjs';
 import { commitmentContext } from './engine/commitments.mjs';
 import { activePursuit, pursuitContext, pursuitKey } from './engine/pursuits.mjs';
@@ -28,12 +30,13 @@ import { wellbeingOf, lowStamina, lowMorale, quietPastime } from './engine/wellb
 // open requests concern and on where they are, weighed against recency and importance.
 export function recalledFor(actor, world, archive, audit) {
   const people = [...new Set([...activeGoals(actor).map(g => g.about), actor.spouse,
+    ...(audit?.present ?? []),
     ...Object.values(actor.helpBook || {}).filter(r => agencyLevel(world) < 2 || ['asked', 'accepted'].includes(r.status))
       .flatMap(r => [r.askerId, r.helperId])])].filter(id => id && id !== actor.id);
   // Feelings, pending matters and the offered hobbies already supply context.
   // Keep the strongest memories (including a missed meeting) in the action
   // request. The full goal review has a larger allowance.
-  const limit = happeningsOn(world) ? 3 : 6;
+  const limit = turnsOn(actor,world) ? 4 : happeningsOn(world) ? 3 : 6;
   const options = { minute: world.minute, people, place: actor.action.target, limit, omitRoutine: quietPilot(world, actor) };
   const memories = recall(actor, options);
   const missed = recentMissedMeeting(actor, world.minute);
@@ -65,6 +68,24 @@ const choices = [
 ];
 
 export const DECISIONS_URL = 'https://api.openai.com/v1/decisions';
+export const RESPONSES_URL = 'https://api.openai.com/v1/responses';
+
+// Keep the exact wire request in the trace. All consumers, including the
+// Codex trial, read the same information regardless of the transport.
+export function actionPacket(request) {
+  if (request.text?.format?.name==='resident_turn') {
+    const {observation,choices} = JSON.parse(request.input);
+    return { observation, choices, schema:request.text.format.schema, instructions:request.instructions, turn:true };
+  }
+  const {choices,instructions}=request.questions[0];
+  return { observation:request.input[0].content[0].data, choices, instructions };
+}
+
+function structuredTurn(observation, choices, instructions) {
+  return JSON.stringify({ model:DECISIONS_MODEL, store:false, reasoning:{effort:'none'}, max_output_tokens:384,
+    instructions:turnInstructions+' '+instructions, input:JSON.stringify({observation,choices}),
+    text:{format:{ type:'json_schema', name:'resident_turn', strict:true, schema:turnSchema(choices) }} });
+}
 
 // names maps a place ID to what residents call it, so a model never reads "cottage-3".
 export function actionDescription(action, names = {}) {
@@ -163,13 +184,29 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   };
   const p = activePursuit(actor, world);
   const outlook = hasOutlook(actor, world, menu);
-  const character = outlook && sheetContext(actor, world);
+  const drives = driveReadings(actor, world);
+  const fullTurn = turnsOn(actor,world);
+  const character = (outlook || fullTurn) && sheetContext(actor, world);
+  if (drives) {
+    observation.drives = drives;
+    delete observation.needs;
+    const body = bodilyCues(actor);
+    if (body.length) observation.body = body;
+    if (audit) audit.drives = drives;
+    if (fullTurn) observation.background = actor.backstory?.slice(0,225);
+    const earlier = earlierThought(actor,world);
+    if (earlier) observation.lastThought = earlier;
+    const relevant = [...menu.values()].some(a=>a.kind==='food' || a.requestId || a.commitmentId || a.householdBreakfast);
+    if (!relevant && !body.length) delete observation.breadAllowance;
+    if (!relevant && !restocking && !processingOptions.length) delete observation.lastStorehouseCount;
+    if (![...menu.values()].some(a=>a.kind==='inspect' || ['bake','mill'].includes(a.job) || a.requestId)) delete observation.lastOvenCheck;
+  }
   if (character) {
     observation.personalCues = character.data;
     if (audit) audit.sheetBasis = character.basis;
   }
   const follow = p && [...menu.values()].some(a => a.pursuitKey === pursuitKey(actor, p));
-  if (outlook && p) observation.personalPlan = pursuitContext(actor, world);
+  if ((outlook || fullTurn) && p) observation.personalPlan = pursuitContext(actor, world);
   if (p && audit && (outlook || follow)) {
     audit.pursuit = { goal: pursuitKey(actor, p), basis: p.basis, outlook, follow };
   }
@@ -180,7 +217,11 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
     if (audit) audit.project = { goal: project.projectKey, done: p.done, basis: p.basis };
   }
   const options = Array.from(menu, ([value, action]) => ({
-    value, description: actionDescription(action, names)
+    value, description: actionDescription(action, names),
+    ...(fullTurn && action.kind==='social' && action.friendId && { listener:action.friendId,
+      ...(actor.goalBook?.some(g=>g.status==='active' && g.kind==='evidence' && g.about===action.friendId) && { concernsAnAim:true }),
+      impression:actor.sheet.impressions.opinions.find(o=>o.who===action.friendId)?.feeling }),
+    ...(drives && draws(action).length && { appealsTo: draws(action) })
   }));
   if (pastimes && lowStamina(actor)) {
     const quiet = [...menu.values()].filter(quietPastime).map(action => action.label);
@@ -193,16 +234,18 @@ export function actionBody(actor, world, menu, names = {}, weather, menuContext 
   const children = observation.ownHousehold?.children?.length ? ' Consider children’s activities and needs at home.' : '';
   const supper = preparedMealNearby ? ' If eating, favor the nearby prepared meal while fresh and save bread.' : '';
   const lead = [...menu.values()].some(action => action.leadKey) ? ' Consider which observation Robin would personally want to follow. An open lead can wait for another day. Weigh whether the conversation or a song is worth his time, and put the lead aside if it no longer interests him. Consider his responsibilities and urgent needs.' : '';
+  const personal = drives ? 'Choose the next thing this resident actually wants to do now, in light of their own aims, unfinished business and memories. Care for urgent needs, family and commitments. If these are met, a private interest, useful work, company or time alone are equally legitimate. A report may be stale.'+driveAdvice : '';
+  const instructions = ballot
+    ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.' +
+      (commitments ? ' Weigh your earlier position. You can change your mind.' : '')
+    : (personal || 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).') +
+      (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + (drives ? '' : resupply) + review + lead +
+      (commitments ? ' Consider following through on what matters to you. You may defer or reconsider.' : '') +
+      (outlook && agencyLevel(world) === 3 ? ' Consider what you want from today. Weigh your interests against duties and rest. Use stamina for effort and morale for ambition. You may leave time open.' : '');
+  if (fullTurn) return structuredTurn(observation,options,instructions);
   return JSON.stringify({
     model: DECISIONS_MODEL, input: [{ role: 'user', content: [{ type: 'input_json', data: observation }] }],
-    questions: [{ type: 'choice', name: 'next_action', choices: options,
-      instructions: ballot
-        ? 'Cast this resident’s ballot on the motion before the moot. Choose support, opposition or abstention in light of their goals, obligations and observations. Consider who witnessed each claim and who passed it on. A report can be mistaken.' +
-          (commitments ? ' Weigh your earlier position. You can change your mind.' : '')
-        : 'Choose now by goals, needs (100 urgent), time, weather and memories. Oven counts are personal, possibly stale (null if unchecked).' +
-          (review ? '' : wellbeingGuidance(observation.wellbeing)) + children + supper + resupply + review + lead +
-          (commitments ? ' Consider following through on what matters to you. You may defer or reconsider.' : '') +
-          (outlook && agencyLevel(world) === 3 ? ' Consider what you want from today. Weigh your interests against duties and rest. Use stamina for effort and morale for ambition. You may leave time open.' : '') }]
+    questions: [{ type: 'choice', name: 'next_action', choices: options, instructions }]
   });
 }
 
@@ -217,7 +260,8 @@ export function decisionBody(observation) {
 }
 
 export async function sendDecision(body, apiKey, request = fetch) {
-  const response = await request(DECISIONS_URL, {
+  const url = JSON.parse(body).text?.format?.name === 'resident_turn' ? RESPONSES_URL : DECISIONS_URL;
+  const response = await request(url, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
     body,
@@ -228,6 +272,23 @@ export async function sendDecision(body, apiKey, request = fetch) {
   const redacted = text.includes(apiKey);
   return { status: response.status, requestId: response.headers.get('x-request-id'),
     body: redacted ? text.replaceAll(apiKey, '[credential redacted]') : text, redacted };
+}
+
+export function interpretAction(request, reply) {
+  const packet=actionPacket(request);
+  if (!packet.turn) return interpretDecision(packet.observation,reply,request.questions[0]);
+  if (reply.status<200 || reply.status>=300) return {status:'http_error',error:'OpenAI HTTP '+reply.status};
+  try {
+    const message = JSON.parse(reply.body);
+    const content = message.output.filter(item=>item.type==='message' && item.role==='assistant').flatMap(item=>item.content);
+    if (content.some(c=>c.type==='refusal')) return {status:'refused',error:'Resident turn refused'};
+    if (message.status==='completed' && content.length===1 && content[0].type==='output_text') {
+      const turn=JSON.parse(content[0].text);
+      if (validTurn(turn,packet.choices.map(c=>c.value)))
+        return {status:'valid',focus:turn.action,confidence:null,turn};
+    }
+  } catch { /* Avoid logging model output. */ }
+  return {status:'invalid_response',error:'Invalid resident turn'};
 }
 
 export function interpretDecision(observation, reply, question = { name: 'priority', choices }) {

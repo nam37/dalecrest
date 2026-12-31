@@ -157,7 +157,9 @@ export function dueReview(actor, minute, why) {
 
 // Called each minute: something consequential learned, or a long time without direction, calls a review.
 export function watchGoals(actor, minute) {
-  const latest = actor.memories?.at(-1);
+  // An attributed opening accompanies an encounter. Do not let it hide a
+  // quarrel or other consequential memory from that same meeting.
+  const latest = actor.memories?.findLast(m=>m.happening!=='opening');
   if (latest && latest.minute === minute && latest.importance >= 8 && latest.kind !== 'goal') dueReview(actor, minute, 'learned something consequential');
   // A resident whose goals are still the ones they were founded with has never had a review.
   const unreviewed = actor.goalBook && !actor.goalBook.some(g => g.source === 'review') && !(actor.goalHistory || []).length;

@@ -14,7 +14,9 @@ CROSS JOIN LATERAL jsonb_array_elements(t.menu_audit->'happeningMemories') m
 JOIN dalecrest.events origin ON origin.minute = (m->>'minute')::bigint
   AND origin.outcome->>'happening' = m->>'kind'
   AND EXISTS (
-    SELECT 1 FROM jsonb_array_elements_text(t.request_body::jsonb #> '{input,0,content,0,data,recentMemories}') recalled(line)
+    SELECT 1 FROM jsonb_array_elements_text(CASE WHEN t.endpoint='https://api.openai.com/v1/responses'
+      THEN (t.request_body::jsonb->>'input')::jsonb#>'{observation,recentMemories}'
+      ELSE t.request_body::jsonb #> '{input,0,content,0,data,recentMemories}' END) recalled(line)
     WHERE right(recalled.line, length(origin.description) + 2) = ': ' || origin.description
   )
   AND origin.outcome->>'thread' = m->>'thread' AND t.actor_id = ANY(origin.actor_ids)
